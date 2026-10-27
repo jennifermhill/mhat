@@ -204,7 +204,7 @@ def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
 
 #     return fragments
 
-def get_segmentation(output_root, thresholds, outfile, neighborhood=None):
+def get_segmentation(output_root, threshold, outfile, neighborhood=None):
     """Agglomerate the fragments frame by frame and record the merge history.
 
     The affinities are handed to waterz as stored, so ``neighborhood`` must be
@@ -238,7 +238,7 @@ def get_segmentation(output_root, thresholds, outfile, neighborhood=None):
         segmentation, merge_history = agglomerate_frame(
             affs=affinities[t],
             fragments=fragments[t],
-            thresholds=thresholds,
+            threshold=threshold,
             neighborhood=neighborhood,
             # scoring_function="ContactArea<RegionGraphType>",
         )
@@ -292,7 +292,7 @@ if __name__ == "__main__":
     generate_fragments(data_dir, output_root, config["seg_params"])
     generate_fluorescent_affinities(data_dir, output_root, config["affinity_params"])
 
-    threshold = config["merge_thresholds"]
+    threshold = config["merge_threshold"]
 
     merge_history_file = output_dir / "merge_history.csv"
     get_segmentation(

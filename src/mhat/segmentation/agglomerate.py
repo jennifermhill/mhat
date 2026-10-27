@@ -104,7 +104,7 @@ def pad_2d_for_waterz(affs: np.ndarray, fragments: np.ndarray):
     return affs_3d, fragments_3d
 
 
-def agglomerate_frame(affs, fragments, thresholds, neighborhood, **kwargs):
+def agglomerate_frame(affs, fragments, threshold, neighborhood, **kwargs):
     """``waterz.agglomerate`` on one frame, of either rank.
 
     3D frames are passed straight through. 2D frames are padded with
@@ -114,13 +114,13 @@ def agglomerate_frame(affs, fragments, thresholds, neighborhood, **kwargs):
     Args:
         affs: (n_edges, *frame_shape) float32 affinities in waterz layout.
         fragments: (*frame_shape) fragment labels.
-        thresholds: Merge thresholds, passed through to waterz.
+        threshold: Merge threshold, passed through to waterz.
         neighborhood: The offset of each affinity channel, checked against
             :data:`WATERZ_NEIGHBORHOOD` for this rank.
         **kwargs: Passed through to ``waterz.agglomerate``.
 
     Returns:
-        (segmentation, merge_history) for the first threshold, with the
+        (segmentation, merge_history) for the threshold, with the
         segmentation at the same rank as ``fragments``.
     """
     import waterz  # type: ignore  # no type stubs
@@ -137,7 +137,7 @@ def agglomerate_frame(affs, fragments, thresholds, neighborhood, **kwargs):
         waterz.agglomerate(
             affs=affs_wz,
             fragments=fragments_wz,
-            thresholds=thresholds,
+            thresholds=[threshold],
             return_merge_history=True,
             **kwargs,
         )

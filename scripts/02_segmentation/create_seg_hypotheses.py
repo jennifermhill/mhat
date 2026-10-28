@@ -21,7 +21,11 @@ from mhat.segmentation.agglomerate import (
 from mhat.segmentation.threshold_labeling import threshold_labeling
 from mhat.segmentation.cellpose import segment_with_cellpose
 from mhat.segmentation.labels import offset_labels
-from mhat.segmentation.affinities import compute_affinities, compute_fluorescent_affinities
+from mhat.segmentation.affinities import (
+    compute_affinities,
+    compute_fluorescent_affinities,
+    unwritten_mask,
+)
 from mhat.utils import get_axes_metadata, seg_chunks
 
 def generate_fragments(data_zarr: Path, output_root, config):
@@ -156,6 +160,11 @@ def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
         affinities = (affinities - min_val) / (max_val - min_val)
     
     affinities = 1.0 - affinities
+
+    # Planes with no voxel one neighborhood step back were never computed. 
+    # They came out of the inversion as perfect affinity; make them perfect
+    # dissimilarity instead.
+    affinities[:, unwritten_mask(spatial_shape, neighborhood)] = 0.0
 
     output_root['affinities'][:] = affinities
 

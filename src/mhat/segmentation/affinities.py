@@ -24,6 +24,25 @@ def _offset_slices(shape, offset):
     return near, far
 
 
+def unwritten_mask(shape, nhood):
+    """Voxels of each affinity channel that no edge was computed for.
+
+    For a step ``s`` along an axis these are the first ``s`` planes, which have
+    no voxel ``s`` back. They hold 0 in the dissimilarity array, which
+    inverts to the strongest possible affinity, so the caller sets them to
+    dissimilar after inverting. waterz skips plane 0 but reads planes
+    1..s-1 as real edges, so this only matters for a step above 1.
+
+    Returns:
+        An (n_edges, *shape) bool array, True where nothing was written.
+    """
+    mask = np.ones((len(nhood), *shape), dtype=bool)
+    for e, offset in enumerate(np.array(nhood)):
+        _, far = _offset_slices(shape, offset)
+        mask[(e, *far)] = False
+    return mask
+
+
 def compute_affinities(seg: np.ndarray, nhood: list):
     """Per-edge label-agreement affinities for a segmentation frame.
 

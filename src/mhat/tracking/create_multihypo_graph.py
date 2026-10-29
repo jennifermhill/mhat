@@ -1,4 +1,5 @@
 import csv
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,19 @@ def normalize_costs(merge_history: np.ndarray) -> np.ndarray:
     costs = merge_history[:, 3]
     min_cost = np.min(costs)
     max_cost = np.max(costs)
+    if max_cost == min_cost:
+        # A single merge, or merges that all cost the same: (c - min) / 0 would
+        # give NaN, and every `cost >= min_cost` test would then be False, so
+        # every merge would silently stop being a candidate. With no spread
+        # there is nothing to rank, so call them all the cheapest.
+        if len(costs) > 1:
+            warnings.warn(
+                f"All {len(costs)} merge costs are equal ({min_cost}); "
+                "normalized costs are set to 0.",
+                stacklevel=2,
+            )
+        merge_history[:, 3] = 0.0
+        return merge_history
     normalized_costs = (costs - min_cost) / (max_cost - min_cost)
     merge_history[:, 3] = normalized_costs
 
@@ -173,7 +187,14 @@ def nodes_from_fragments(
         merge_history (np.ndarray): The merge history array with shape (4, N)
             where N is the number of merges. The columns are a, b, c, cost.
             It must already be renumbered so all cs are unique, and must also
-            be sorted from lowest to highest cost.
+            be sorted from lowest to highest cost. The cost window
+            (min_cost, max_cost) assumes a merge's cost is never lower than
+            the costs of the merges below it in the tree, so that the rows
+            outside the window form a prefix and a suffix of the history.
+            Mean-affinity scoring guarantees this. Non-monotone scoring (e.g.
+            size-based) breaks it: a kept node can then have a child outside
+            the window, and its exclusion sets miss that child's descendants,
+            letting overlapping nodes be selected together.
         min_cost (float, optional): Excludes candidates that are merged with a
             cost lower than min_cost from the graph. Defaults to 0.0.
         max_cost (float, optional): Exclude candidates that are merged with a
@@ -245,7 +266,7 @@ def nodes_from_fragments(
         next_costs[b] = cost
         leaf_counts[c] = leaf_counts.get(a, 1) + leaf_counts.get(b, 1)
 
-        if cost >= min_cost and cost < max_cost:
+        if min_cost <= cost <= max_cost:
             # add the new node to the graph, measuring it in its box only
             if sl is not None:
                 sub = fragments[sl]

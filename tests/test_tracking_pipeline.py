@@ -182,3 +182,36 @@ def test_a_cost_is_skipped_only_when_weight_and_constant_are_both_zero():
     add_costs(solver, config)
 
     assert solver.names == ["base_edge", "area", None, None]
+
+
+def test_merge_costs_without_spread_are_not_nan():
+    """One merge (or all-equal costs) used to normalize to NaN, so every
+    `cost >= min_cost` test failed and the merge silently stopped being a
+    candidate."""
+    one = np.array([[1, 2, 3, 0.4, 0]], dtype=float)
+    assert create_multihypo_graph.normalize_costs(one)[0, 3] == 0.0
+
+
+def test_the_most_expensive_merge_is_a_candidate_at_max_cost_one():
+    """Normalized costs span exactly [0, 1]; a strict `cost < max_cost` dropped
+    the top merge of the movie at the default max_merge_cost = 1.0."""
+    fragments = np.zeros((8, 8), dtype=np.uint64)
+    fragments[1:4, 1:4] = 1
+    fragments[1:4, 4:7] = 2
+    merge_history = np.array(
+        [[1, 2, 3, 0.0, 0], [3, 4, 5, 1.0, 0]], dtype=float
+    )
+    fragments[5:8, 1:4] = 4  # merged with 3 by the cost-1.0 row
+
+    graph, _ = create_multihypo_graph.nodes_from_fragments(
+        fragments,
+        merge_history,
+        min_cost=0.0,
+        max_cost=1.0,
+        raw_img=np.ones(fragments.shape, dtype=np.float32),
+        size_threshold=0,
+        timepoint=0,
+        scale=[1.0, 1.0, 1.0],
+    )
+
+    assert 5 in graph.nodes

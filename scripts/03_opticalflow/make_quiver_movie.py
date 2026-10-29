@@ -49,7 +49,7 @@ from matplotlib.colors import Normalize
 from matplotlib.figure import Figure
 from matplotlib.patches import Wedge
 from mhat.dataset import RAW_RECORD, Dataset, absolute_path, require_dir
-from mhat.opticalflow.utils import open_flow_raw
+from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.utils import get_axes_metadata
 from mhat.visualization.timestamps import time_formatter
 from mhat.visualization.video_frames import (
@@ -108,7 +108,9 @@ class QuiverConfig:
     xyz_scale_unit: str | None = None
     t_scale_unit: str | None = None
     # Thresholding
-    confidence_percentile: float = 90
+    # Minimum confidence score in [0, 1], ranked within each frame's volume: 0.9
+    # shows about the most confident 10% of voxels.
+    min_confidence: float = 0.9
     # Visualization
     z_slice: int | None = None
     gap: int = 2
@@ -312,7 +314,8 @@ def render_frame(
     width, height = x_range[1] - x_range[0], y_range[1] - y_range[0]
 
     # --- Confidence mask ---
-    conf_mask = conf_frame > np.percentile(conf_frame, cfg.confidence_percentile)
+    # conf_frame is a confidence score (high = confident), see confidence_score.
+    conf_mask = conf_frame >= cfg.min_confidence
 
     # Components are in axis order, (vz, vy, vx) for 3D flow, so the in-plane
     # pair is the last two. Masked and zero vectors become NaN (not drawn);
@@ -375,7 +378,7 @@ def render_frame(
 
 def default_output(cfg: QuiverConfig, flow_run: Path) -> Path:
     stem = (
-        f"quiver_z{cfg.z_slice}_conf{cfg.confidence_percentile:g}"
+        f"quiver_z{cfg.z_slice}_conf{cfg.min_confidence:g}"
         f"_gap{cfg.gap}_scale{cfg.quiver_scale:g}"
     )
     return flow_run / "videos" / f"{stem}.mp4"
@@ -429,7 +432,6 @@ def main():
     conf = da.from_zarr(data_dir / "confidence")
     n_time = flow.shape[0]
     flow_slice = flow[:, cfg.z_slice]  # [T, Y, X, C]
-    conf_slice = conf[:, cfg.z_slice]  # [T, Y, X]
 
     # Every frame, the trailing all-zero placeholder included (drawn without
     # arrows), so the movie has as many frames as the raw movie.
@@ -457,7 +459,9 @@ def main():
         img = render_frame(
             cfg,
             flow_slice[t].compute(),
-            conf_slice[t].compute(),
+            # Scored over the frame's whole volume, then cut to the slice, so
+            # the score means the same as in tracking.
+            confidence_score(conf[t].compute())[cfg.z_slice],
             time_label(t),
         )
         iio.imwrite(frame_path, even_crop(img))

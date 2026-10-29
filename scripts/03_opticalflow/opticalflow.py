@@ -3,14 +3,12 @@ import toml
 from pathlib import Path
 
 import dask.array as da
-import numpy as np
 import zarr
 from tqdm import tqdm
 
 from mhat.dataset import Dataset
 from mhat.opticalflow.utils import create_flow_store, frame_average, rename_flow_uid
 from mhat.opticalflow.farneback import compute_farneback_flow_2d, compute_farneback_flow_3d
-from mhat.opticalflow.visualization import generate_flow_frames
 from mhat.utils import get_axes_metadata
 
 
@@ -53,17 +51,12 @@ def calculate_flow(config, zarr_path: Path, output_dir: Path, do_3d: bool = Fals
         do_3d=do_3d,
     )
     
-    flow = flow_function(config, zarr_img, output_zarr)
+    flow_function(config, zarr_img, output_zarr)
     
     frame_averaging = config['hyperparams'].get('frame_averaging', 0)
     if frame_averaging > 0:
         frame_average(flow_zarr=output_zarr, frame_avg=frame_averaging)
 
-    generate_flow_frames(flow_zarr=output_zarr, color_wheel=True)
-
-    if do_3d:
-        output_zarr.create_dataset('flow_frames_Z', shape=(T, *spatial_shape), chunks=plane_chunks, dtype=np.float32)
-        output_zarr['flow_frames_Z'][:] = flow[..., 0]  # vz is component 0
 
 
 if __name__ == "__main__":

@@ -25,9 +25,15 @@ import numpy as np
 import pytest
 import zarr
 
-from mhat.opticalflow.farneback import min_size_for_farneback_3d
+from mhat.opticalflow.farneback import (
+    downsample_antialiased,
+    min_size_for_farneback_3d,
+    pad_to_pyramid_minimum,
+    upsample_linear,
+)
 from mhat.opticalflow.utils import (
     FLOW_CHANNEL_ORDER,
+    confidence_score,
     create_flow_store,
     open_flow_raw,
 )
@@ -102,6 +108,17 @@ def run_flow(compute, config, movie, tmp_path, do_3d):
 )
 def test_min_size_matches_measured_minimum(scale, levels, poly_n, expected):
     assert min_size_for_farneback_3d(scale, levels, poly_n) == expected
+
+
+@pytest.mark.parametrize(
+    "size, ds, min_size", [(20, 2, 14), (20, 1, 14), (30, 3, 6), (7, 4, 3)]
+)
+def test_pad_is_the_least_that_leaves_min_size_after_subsampling(size, ds, min_size):
+    """The pyramid minimum applies to ``[::ds]``, not to the full axis."""
+    pad = pad_to_pyramid_minimum(size, ds, min_size)
+    assert len(range(0, size + pad, ds)) >= min_size
+    if pad:
+        assert len(range(0, size + pad - 1, ds)) < min_size
 
 
 def test_compute_3d_warns_when_padding_dominates(tmp_path):
@@ -210,6 +227,58 @@ def test_2d_components_are_axis_ordered(tmp_path, monkeypatch):
     np.testing.assert_allclose(flow[..., 1], VX, err_msg="vx (component 1)")
 
 
+@pytest.mark.parametrize("ds, n, size", [(2, 5, 10), (4, 6, 22), (3, 5, 14)])
+def test_upsample_puts_sample_k_at_original_index_k_times_ds(ds, n, size):
+    """A field holding its own original position must come back as that position.
+
+    ``scipy.ndimage.zoom`` stretches first-to-last sample and so reads the flow
+    from up to ``ds - 1`` pixels away at the far edge: finite, smooth, and wrong
+    by an amount that grows with distance, which nothing downstream notices.
+    """
+    ramp = (np.arange(n) * ds).astype(np.float32)
+    field = ramp[:, None] * np.ones((1, 3), np.float32)
+    up = upsample_linear(field[..., None], (ds, 1), (size, 3))
+
+    want = np.minimum(np.arange(size), (n - 1) * ds)  # past the last sample: held
+    np.testing.assert_allclose(up[:, 0, 0], want, atol=1e-5)
+    assert up.shape == (size, 3, 1)
+
+
+def test_confidence_score_is_high_for_small_residuals():
+    """opticalflow3D's confidence is a signed residual, smaller |c| = better.
+
+    Gating on the raw value (|c| above a threshold) kept the *least* confident
+    voxels, and nothing failed. The score must rank by |c|, ignore sign, give
+    tied zeros the top score together, and zero out a placeholder frame.
+    """
+    conf = np.array([[0.0, 0.0, 0.5], [-0.1, 0.1, -2.0]], dtype=np.float32)
+    score = confidence_score(conf)
+
+    assert score.shape == conf.shape and score.dtype == np.float32
+    np.testing.assert_allclose(score[0, :2], 1.0)  # tied zeros share the best rank
+    assert score[1, 0] == score[1, 1]  # sign does not matter
+    assert score[0, 0] > score[1, 0] > score[0, 2] > score[1, 2]  # |c| ordering
+    np.testing.assert_allclose(score[1, 2], 1 / conf.size)  # worst: 1/n, not 0
+
+    np.testing.assert_array_equal(confidence_score(np.zeros((2, 3))), 0.0)
+
+
+def test_confidence_score_mask_ranks_only_inside_it():
+    """Background residuals are tiny; ranked against them, every object voxel
+    with a nonzero residual would score near 0 and one gate fits all thresholds.
+    """
+    conf = np.array([1e-12, 2e-12, 3e-12, 0.0, 1e-3, 2e-3, 3e-3, 0.0])
+    inside = np.array([False] * 3 + [True] * 5)
+
+    whole = confidence_score(conf)
+    masked = confidence_score(conf, mask=inside)
+
+    assert whole[4:7].max() < 0.5  # object voxels crushed to the bottom
+    np.testing.assert_allclose(masked[:3], 0.0)  # outside the mask: never passes
+    np.testing.assert_allclose(masked[[3, 7]], 1.0)  # tied zeros, best rank
+    np.testing.assert_allclose(masked[4:7], [0.6, 0.4, 0.2])  # 1 - rank / 5
+
+
 # TODO(publish): delete along with the legacy read path in
 # mhat.opticalflow.utils once every flow store has been regenerated.
 @pytest.mark.parametrize("ndim", [2, 3], ids=["2d", "3d"])
@@ -242,3 +311,34 @@ def test_legacy_store_is_reversed_on_read(tmp_path, ndim):
     # Selecting a component in the same subscript would defeat the reversal.
     with pytest.raises(IndexError):
         eager[0, ..., 0]
+
+
+def test_downsample_blurs_detail_finer_than_the_coarse_grid():
+    """Alternating columns carry no coarse structure: plain ``[::2]`` keeps one
+    phase of them (all 0 or all 255), a blurred subsample averages to the middle."""
+    import dask.array as da
+
+    cols = np.tile(np.array([0.0, 255.0], dtype=np.float32), 16)
+    movie = np.broadcast_to(cols, (2, 32, 32)).copy()  # (t, y, x), stripes along x
+
+    out = downsample_antialiased(da.from_array(movie, chunks=(1, 32, 32)), (2, 2))
+    out = out.compute()
+
+    assert out.shape == (2, 16, 16)
+    interior = out[:, 2:-2, 2:-2]
+    assert np.all(np.abs(interior - 127.5) < 30)  # plain slicing gives 0 or 255
+
+
+def test_normalize_scales_by_global_range_and_rejects_a_constant_movie():
+    import dask.array as da
+
+    from mhat.opticalflow.farneback import normalize_to_uint8
+
+    movie = np.array([[[10.0, 20.0]], [[30.0, 50.0]]], dtype=np.float32)  # (t, y, x)
+    out = normalize_to_uint8(da.from_array(movie, chunks=(1, 1, 2))).compute()
+    assert out.dtype == np.uint8
+    assert out.min() == 0 and out.max() == 255
+    assert out[0, 0, 1] == int((20 - 10) / 40 * 255)  # range spans both frames
+
+    with pytest.raises(ValueError, match="constant"):
+        normalize_to_uint8(da.from_array(np.full((2, 1, 2), 7.0), chunks=-1))

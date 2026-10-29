@@ -87,11 +87,11 @@ def threshold_labeling(
     image = np.asarray(image)
 
     # blur and detect local maxima to use as watershed seeds
-    blurred_spots = gaussian(image, spot_sigma)
+    blurred_spots = gaussian(image, spot_sigma, preserve_range=True)
     spot_centroids = local_maxima(blurred_spots)
 
     # blur and threshold to get the foreground mask
-    blurred_outline = gaussian(image, outline_sigma)
+    blurred_outline = gaussian(image, outline_sigma, preserve_range=True)
     thresh = compute_threshold(blurred_outline, method, threshold=threshold, mad_k=mad_k)
     binary = blurred_outline > thresh
 

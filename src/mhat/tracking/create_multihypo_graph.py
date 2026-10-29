@@ -148,7 +148,7 @@ def nodes_from_fragments(
     flow_2d: np.ndarray | None = None,
     flow_3d: np.ndarray | None = None,
     confidence_3d: np.ndarray | None = None,
-    z_flow_conf_threshold: float | None = None,
+    z_flow_min_confidence: float | None = None,
     z_flow_min_pass_pixels: int = 10,
     size_threshold: int | None = None,
     timepoint: int | None = None,
@@ -227,7 +227,7 @@ def nodes_from_fragments(
                 fragments, raw_img=raw_img,
                 flow_3d=flow_3d, flow_2d=flow_2d,
                 confidence_3d=confidence_3d,
-                z_flow_conf_threshold=z_flow_conf_threshold,
+                z_flow_min_confidence=z_flow_min_confidence,
                 z_flow_min_pass_pixels=z_flow_min_pass_pixels,
                 size_threshold=size_threshold,
                 tp=tp, scale=scale
@@ -256,7 +256,7 @@ def nodes_from_fragments(
                     flow_2d=flow_2d[sl] if flow_2d is not None else None,
                     confidence_3d=(
                         confidence_3d[sl] if confidence_3d is not None else None),
-                    z_flow_conf_threshold=z_flow_conf_threshold,
+                    z_flow_min_confidence=z_flow_min_confidence,
                     z_flow_min_pass_pixels=z_flow_min_pass_pixels,
                     size_threshold=size_threshold,
                     tp=tp, scale=scale
@@ -307,7 +307,7 @@ def nodes_from_fragments(
             fragments, raw_img=raw_img,
             flow_3d=flow_3d, flow_2d=flow_2d,
             confidence_3d=confidence_3d,
-            z_flow_conf_threshold=z_flow_conf_threshold,
+            z_flow_min_confidence=z_flow_min_confidence,
             z_flow_min_pass_pixels=z_flow_min_pass_pixels,
             size_threshold=size_threshold,
             tp=timepoint, scale=scale,

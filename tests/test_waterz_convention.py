@@ -27,7 +27,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from mhat.segmentation.affinities import compute_fluorescent_affinities
+from mhat.segmentation.affinities import (
+    compute_fluorescent_affinities,
+    unwritten_mask,
+)
 from mhat.segmentation.agglomerate import (
     WATERZ_NEIGHBORHOOD,
     check_waterz_neighborhood,
@@ -90,3 +93,16 @@ def test_bug_reproducing_neighborhoods_are_rejected(neighborhood, ndim):
     """Each of these would agglomerate without error and be wrong."""
     with pytest.raises(AssertionError):
         check_waterz_neighborhood(neighborhood, ndim)
+
+
+def test_unwritten_planes_are_the_first_step_planes_of_each_axis():
+    """For step s the first s planes along the channel's axis were never
+    computed; inverted they would read as perfect affinity unless masked."""
+    mask = unwritten_mask((6, 5), [[2, 0], [0, 1]])
+
+    want0 = np.zeros((6, 5), bool)
+    want0[:2] = True
+    want1 = np.zeros((6, 5), bool)
+    want1[:, :1] = True
+    np.testing.assert_array_equal(mask[0], want0)
+    np.testing.assert_array_equal(mask[1], want1)

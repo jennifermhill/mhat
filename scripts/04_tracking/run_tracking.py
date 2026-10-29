@@ -15,7 +15,7 @@ import geff
 import networkx as nx
 
 from mhat.dataset import Dataset, require_dir
-from mhat.opticalflow.utils import open_flow_raw
+from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.tracking import create_multihypo_graph, solve_with_motile, utils
 from mhat.tracking.utils import report_graph_statistics
 from mhat.utils import get_axes_metadata, seg_chunks
@@ -243,17 +243,24 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
             merge_history, max_node_id
         )
 
-    z_flow_conf_threshold = config.get("z_flow_conf_threshold", None)
+    if "z_flow_conf_threshold" in config:
+        raise ValueError(
+            "z_flow_conf_threshold is gone: it gated on |confidence| above a "
+            "raw value, which kept the least confident voxels. Use "
+            "z_flow_min_confidence, a score in [0, 1] (0.9 keeps about the most "
+            "confident 10% of each timepoint's voxels); the old values do not carry over."
+        )
+    z_flow_min_confidence = config.get("z_flow_min_confidence", None)
     z_flow_min_pass_pixels = config.get("z_flow_min_pass_pixels", 10)
-    if ndim == 2 and z_flow_conf_threshold is not None:
+    if ndim == 2 and z_flow_min_confidence is not None:
         print(
-            "Warning: z_flow_conf_threshold / z_flow_min_pass_pixels filter the "
+            "Warning: z_flow_min_confidence / z_flow_min_pass_pixels filter the "
             "axial flow component, which 2D data does not have. Ignoring them."
         )
-        z_flow_conf_threshold = None
-    if confidence_3d is not None and z_flow_conf_threshold is not None:
+        z_flow_min_confidence = None
+    if confidence_3d is not None and z_flow_min_confidence is not None:
         print(
-            f"Confidence-based Z flow filtering enabled: threshold={z_flow_conf_threshold}, "
+            f"Confidence-based Z flow filtering enabled: min confidence={z_flow_min_confidence}, "
             f"min passing pixels={z_flow_min_pass_pixels}"
         )
 
@@ -266,6 +273,14 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
         flow_2d_tp = load_timepoint(flow_2d_zarr, timepoint)
         flow_3d_tp = load_timepoint(flow_3d_zarr, timepoint)
         conf_3d_tp = load_timepoint(confidence_3d_zarr, timepoint)
+        if conf_3d_tp is not None:
+            # Ranked among the candidate voxels (fragments) by default, since
+            # background residuals are orders of magnitude smaller than the
+            # ones inside cells and would otherwise decide every threshold.
+            within = config.get("z_flow_conf_within_fragments", True)
+            conf_3d_tp = confidence_score(
+                conf_3d_tp, mask=(frag_tp > 0) if within else None
+            )
         # Gathered here, while the frame is in hand, instead of in a separate
         # pass over the whole movie
         frag_ids.update(int(v) for v in np.unique(frag_tp))
@@ -276,7 +291,7 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
                 flow_3d=flow_3d_tp,
                 flow_2d=flow_2d_tp,
                 confidence_3d=conf_3d_tp,
-                z_flow_conf_threshold=z_flow_conf_threshold,
+                z_flow_min_confidence=z_flow_min_confidence,
                 z_flow_min_pass_pixels=z_flow_min_pass_pixels,
                 size_threshold=config["size_threshold"],
                 tp=timepoint,
@@ -295,7 +310,7 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
                 flow_2d=flow_2d_tp,
                 flow_3d=flow_3d_tp,
                 confidence_3d=conf_3d_tp,
-                z_flow_conf_threshold=z_flow_conf_threshold,
+                z_flow_min_confidence=z_flow_min_confidence,
                 z_flow_min_pass_pixels=z_flow_min_pass_pixels,
                 size_threshold=config["size_threshold"],
                 timepoint=timepoint,
@@ -308,7 +323,7 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
             all_cand_graph = nx.compose(all_cand_graph, cand_graph)
             all_exclusion_sets.extend(exclusion_sets)
 
-    if confidence_3d is not None and z_flow_conf_threshold is not None:
+    if confidence_3d is not None and z_flow_min_confidence is not None:
         n_total = all_cand_graph.number_of_nodes()
         n_unreliable = sum(
             1 for _, d in all_cand_graph.nodes(data=True)

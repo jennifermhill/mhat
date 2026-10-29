@@ -45,6 +45,10 @@ max_edge_distance = 60
 # fragments smaller than size_threshold will be ignored
 size_threshold = 20
 
-# Confidence-based Z flow filtering
-z_flow_conf_threshold = 1.0e-7
+# Confidence-based Z flow filtering. z_flow_min_confidence is a score in [0, 1]
+# (high = more confident; ranked within each timepoint's volume, so 0.9 keeps
+# about the most confident 10% of voxels). Leave it out to use all of the Z flow.
+# By default the ranking is among fragment voxels only; set
+# z_flow_conf_within_fragments = false to rank the whole volume instead.
+z_flow_min_confidence = 0.5
 z_flow_min_pass_pixels = 10

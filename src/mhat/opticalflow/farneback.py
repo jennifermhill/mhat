@@ -3,8 +3,8 @@ import warnings
 import cv2
 import dask.array as da
 import numpy as np
+from scipy.ndimage import gaussian_filter
 from tqdm import tqdm
-from scipy.ndimage import zoom
 
 from mhat.opticalflow.utils import enhance_contrast_AHE
 
@@ -30,6 +30,88 @@ def _import_farneback_3d():
     return farneback_3d
 
 
+def upsample_linear(arr, factors, out_shape):
+    """Linearly interpolate a field computed on ``[::factor]`` back to full size.
+
+    Sample ``k`` of the downsampled field sits at original index ``k * factor``,
+    so output index ``j`` reads position ``j / factor``; positions past the last
+    sample hold its value. (``scipy.ndimage.zoom`` aligns the first and last
+    samples instead, which agrees at index 0 and drifts by up to ``factor - 1``
+    original pixels at the far end.)
+
+    Args:
+        arr: The downsampled field. Its first ``len(factors)`` axes are the
+            subsampled spatial ones; any trailing axes (flow components) are
+            carried through.
+        factors: The subsampling factor of each of those axes.
+        out_shape: The full-size length of each of those axes.
+
+    Returns:
+        A float32 array of the original size along the spatial axes.
+    """
+    out = np.asarray(arr, dtype=np.float32)
+    for axis, (factor, size) in enumerate(zip(factors, out_shape, strict=True)):
+        if factor == 1:
+            continue
+        n = out.shape[axis]
+        pos = np.arange(size, dtype=np.float32) / factor
+        lo = np.minimum(pos.astype(int), n - 1)
+        hi = np.minimum(lo + 1, n - 1)
+        frac = np.clip(pos - lo, 0.0, 1.0).astype(np.float32)
+        shape = [1] * out.ndim
+        shape[axis] = size
+        frac = frac.reshape(shape)
+        near, far = np.take(out, lo, axis=axis), np.take(out, hi, axis=axis)
+        out = near * (1 - frac) + far * frac
+    return out
+
+
+def downsample_antialiased(frames, factors):
+    """Subsample the trailing axes of a dask movie after a low-pass blur.
+
+    ``factors`` gives the step for the last ``len(factors)`` axes; leading axes
+    (time, and z when flow is computed per plane) are untouched. Each
+    subsampled axis is first smoothed with a Gaussian of sigma ``factor / 2``,
+    so detail finer than the coarse grid is averaged out instead of aliasing
+    into false structure the flow then tracks. Axes with factor 1 are neither
+    blurred nor sliced. The blur is done per leading index on whole planes or
+    volumes (the trailing axes are rechunked to one chunk), so it needs no
+    overlap between chunks and the volume edge uses ``mode="nearest"``.
+    """
+    factors = tuple(int(f) for f in factors)
+    if all(f == 1 for f in factors):
+        return frames
+    n_lead = frames.ndim - len(factors)
+    sigma = (0.0,) * n_lead + tuple(f / 2 if f > 1 else 0.0 for f in factors)
+    frames = frames.rechunk({ax: -1 for ax in range(n_lead, frames.ndim)})
+    blurred = frames.map_blocks(
+        lambda block: gaussian_filter(
+            block.astype(np.float32), sigma=sigma, mode="nearest"
+        ),
+        dtype=np.float32,
+    )
+    keep = (slice(None),) * n_lead + tuple(slice(None, None, f) for f in factors)
+    return blurred[keep]
+
+
+def normalize_to_uint8(frames):
+    """Scale a dask movie to 0-255 ``uint8`` by its global minimum and maximum.
+
+    The two scalars are computed once, here, in a single pass. Left lazy they
+    would sit inside the graph of ``frames``, and every later
+    ``frames[i].compute()`` would redo the reductions over the whole movie.
+    A constant movie has no range to scale (0/0), and a flow on it is
+    meaningless, so it raises.
+    """
+    min_val, max_val = da.compute(frames.min(), frames.max())
+    if max_val == min_val:
+        raise ValueError(
+            f"Cannot normalize a constant movie (every value is {min_val}); "
+            "optical flow on it is undefined."
+        )
+    return ((frames - min_val) / (max_val - min_val) * 255).astype(np.uint8)
+
+
 def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     """In-plane Farneback flow, computed independently on every 2D plane.
 
@@ -39,27 +121,12 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     """
     T, *lead, Y, X = zarr_img.shape
 
-    # Check if Y, or X dims are odd, and pad if so
-    pad_y = 0
-    pad_x = 0
-    if Y % 2 != 0:
-        pad_y = 1
-    if X % 2 != 0:
-        pad_x = 1
-    if pad_y != 0 or pad_x != 0:
-        pad_width = ((0, 0),) * (1 + len(lead)) + ((0, pad_y), (0, pad_x))
-        zarr_img = da.pad(zarr_img, pad_width, mode='edge')
-
     ds_factor = config.get('downsample_factor', 1)
 
-    leading = (slice(None),) * (1 + len(lead))
-    frames_ds = zarr_img[(*leading, slice(None, None, ds_factor),
-                          slice(None, None, ds_factor))]
+    frames_ds = downsample_antialiased(zarr_img, (ds_factor, ds_factor))
 
     print("Normalizing all frames...")
-    max_val = frames_ds.max()
-    min_val = frames_ds.min()
-    frames_norm = ((frames_ds - min_val) / (max_val - min_val) * 255).astype(np.uint8)
+    frames_norm = normalize_to_uint8(frames_ds)
 
     n_planes = int(np.prod(lead)) if lead else 1
     for plane_no, plane in enumerate(np.ndindex(*lead)):
@@ -101,15 +168,9 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
             prev_flow = flow
 
             if ds_factor > 1:
-                # Zoom factors for Y, X, and components
-                zoom_factors = (ds_factor, ds_factor, 1)
-                flow = zoom(flow, zoom_factors, order=1)  # order=1 is bilinear
+                flow = upsample_linear(flow, (ds_factor, ds_factor), (Y, X))
                 # Displacements were measured in downsampled pixels.
                 flow *= ds_factor
-            
-            # Unpad if necessary
-            if pad_y != 0 or pad_x != 0:
-                flow = flow[:Y, :X, :]
 
             output_zarr['flow_raw'][(i - 1, *plane)] = flow.astype(np.float32)
 
@@ -150,6 +211,16 @@ def min_size_for_farneback_3d(scale, levels, poly_n):
     return size
 
 
+def pad_to_pyramid_minimum(size, ds, min_size):
+    """Edge slices to add to an axis so its subsampled length is ``min_size``.
+
+    The volume is subsampled ``[::ds]`` before it reaches ``farneback_3d``, and
+    the pyramid minimum (:func:`min_size_for_farneback_3d`) applies to what that
+    function sees, so the check is on ``ceil(size / ds)``, not on ``size``.
+    """
+    return max(0, ds * (min_size - 1) + 1 - size)
+
+
 def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     """Volumetric Farneback flow. 3D data only -- there is no 2D analogue.
 
@@ -163,46 +234,42 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     )
     T, Z, Y, X = zarr_img.shape
 
-    # Pad Z up to the smallest length the pyramid can survive (see
-    # min_size_for_farneback_3d). Edge-mode padding adds replicated slices, so
-    # the more of them there are relative to the real ones, the less the
-    # z-flow says about the data.
-    min_z_size = min_size_for_farneback_3d(
-        config['pyr_scale'][0], config['levels'], config['poly_n']
-    )
-    pad_z = max(0, min_z_size - Z)
-    if pad_z >= Z:
-        warnings.warn(
-            f"3D Farneback: the volume has {Z} z slices but pyr_scale in Z ="
-            f"{config['pyr_scale'][0]}, levels={config['levels']}, "
-            f"poly_n={config['poly_n']} need at least {min_z_size}, so {pad_z} "
-            f"replicated edge slices are being added -- at least as many as the "
-            f"real ones. The z component of the flow will be dominated by "
-            f"padding; consider a larger pyr_scale in Z, fewer levels, or a "
-            f"smaller poly_n.",
-            stacklevel=2,
-        )
+    ds_factor = config.get('downsample_factor', [1, 1, 1])
 
-    # Check if Z, Y, or X dims are odd, and pad if so
-    pad_y = 0
-    pad_x = 0
-    if Z % 2 != 0 and pad_z == 0:
-        pad_z = 1
-    if Y % 2 != 0:
-        pad_y = 1
-    if X % 2 != 0:
-        pad_x = 1
+    # Pad each axis up to the smallest length the pyramid can survive (see
+    # min_size_for_farneback_3d), measured after downsampling, which is what
+    # farneback_3d sees. Edge-mode padding adds replicated slices, so the more
+    # of them there are relative to the real ones, the less the flow along that
+    # axis says about the data. Odd sizes are fine and are left alone.
+    pads = []
+    for name, size, ds, scale in zip(
+        "ZYX", (Z, Y, X), ds_factor, config['pyr_scale'], strict=True
+    ):
+        min_size = min_size_for_farneback_3d(scale, config['levels'], config['poly_n'])
+        pad = pad_to_pyramid_minimum(size, ds, min_size)
+        n_real = -(-size // ds)
+        n_padded = -(-(size + pad) // ds) - n_real
+        if n_padded >= n_real:
+            warnings.warn(
+                f"3D Farneback: the volume has {size} {name} voxels ({n_real} "
+                f"after downsampling by {ds}) but pyr_scale in {name} = {scale}, "
+                f"levels={config['levels']}, poly_n={config['poly_n']} need at "
+                f"least {min_size}, so {n_padded} replicated edge slices are "
+                f"being added -- at least as many as the real ones. The {name} "
+                f"component of the flow will be dominated by padding; consider a "
+                f"larger pyr_scale in {name}, fewer levels, a smaller poly_n, or "
+                f"a smaller downsample_factor.",
+                stacklevel=2,
+            )
+        pads.append(pad)
+    pad_z, pad_y, pad_x = pads
     if pad_z != 0 or pad_y != 0 or pad_x != 0:
         zarr_img = da.pad(zarr_img, ((0,0),(0,pad_z),(0,pad_y),(0,pad_x)), mode='edge')
 
-    ds_factor = config.get('downsample_factor', [1, 1, 1])
-
-    frames_ds = zarr_img[:, ::ds_factor[0], ::ds_factor[1], ::ds_factor[2]]
+    frames_ds = downsample_antialiased(zarr_img, ds_factor)
 
     print("Normalizing all frames...")
-    max_val = frames_ds.max()
-    min_val = frames_ds.min()
-    frames_norm = ((frames_ds - min_val) / (max_val - min_val) * 255).astype(np.uint8)
+    frames_norm = normalize_to_uint8(frames_ds)
 
     prev_frame = frames_norm[0].compute()
     if config['hyperparams']['enhance_contrast']:
@@ -246,20 +313,21 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
         prev_flow = flow
 
         if any(f > 1 for f in ds_factor):
-            # Zoom factors follow the array axes, (Z, Y, X, components).
-            zoom_factors = (*ds_factor, 1)
-            flow = zoom(flow, zoom_factors, order=1)  # order=1 is bilinear
-            confidence_np = zoom(confidence_np, ds_factor, order=1)
+            # Back to the original size, not the padded one: the padding is
+            # only there to give the pyramid enough slices.
+            flow = upsample_linear(flow, ds_factor, (Z, Y, X))
+            confidence_np = upsample_linear(confidence_np, ds_factor, (Z, Y, X))
             # Displacements were measured in downsampled voxels. Components are
             # stored in axis order, so this is a plain broadcast.
             flow *= np.asarray(ds_factor, dtype=flow.dtype)
         
-        # Unpad if necessary
-        if pad_z != 0 or pad_y != 0 or pad_x != 0:
-            flow = flow[:Z, :Y, :X, :]
-            confidence_np = confidence_np[:Z, :Y, :X]
+        # Unpad (only needed when nothing was upsampled).
+        flow = flow[:Z, :Y, :X, :]
+        confidence_np = confidence_np[:Z, :Y, :X]
 
         output_zarr['flow_raw'][i-1] = flow.astype(np.float32)
+        # Stored as opticalflow3D returns it (a residual, smaller is better);
+        # readers turn it into a score with utils.confidence_score.
         output_zarr['confidence'][i-1] = confidence_np.astype(np.float32)
 
     # Add empty flow and confidence for the last frame (since we compute flow between pairs of frames)

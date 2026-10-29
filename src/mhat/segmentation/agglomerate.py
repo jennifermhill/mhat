@@ -104,7 +104,7 @@ def pad_2d_for_waterz(affs: np.ndarray, fragments: np.ndarray):
     return affs_3d, fragments_3d
 
 
-def agglomerate_frame(affs, fragments, thresholds, neighborhood, **kwargs):
+def agglomerate_frame(affs, fragments, threshold, neighborhood, **kwargs):
     """``waterz.agglomerate`` on one frame, of either rank.
 
     3D frames are passed straight through. 2D frames are padded with
@@ -114,13 +114,13 @@ def agglomerate_frame(affs, fragments, thresholds, neighborhood, **kwargs):
     Args:
         affs: (n_edges, *frame_shape) float32 affinities in waterz layout.
         fragments: (*frame_shape) fragment labels.
-        thresholds: Merge thresholds, passed through to waterz.
+        threshold: Merge threshold, passed through to waterz.
         neighborhood: The offset of each affinity channel, checked against
             :data:`WATERZ_NEIGHBORHOOD` for this rank.
         **kwargs: Passed through to ``waterz.agglomerate``.
 
     Returns:
-        (segmentation, merge_history) for the first threshold, with the
+        (segmentation, merge_history) for the threshold, with the
         segmentation at the same rank as ``fragments``.
     """
     import waterz  # type: ignore  # no type stubs
@@ -137,7 +137,7 @@ def agglomerate_frame(affs, fragments, thresholds, neighborhood, **kwargs):
         waterz.agglomerate(
             affs=affs_wz,
             fragments=fragments_wz,
-            thresholds=thresholds,
+            thresholds=[threshold],
             return_merge_history=True,
             **kwargs,
         )
@@ -145,34 +145,3 @@ def agglomerate_frame(affs, fragments, thresholds, neighborhood, **kwargs):
     if ndim == 2:
         segmentation = segmentation[0]
     return segmentation, merge_history
-
-
-def agglomerate(fragments: np.ndarray, merge_history: Path, threshold: float):
-    """Takes fragments and a merge history, and merges the fragments up until
-    the threshold. Returns a new numpy array that is a "final" segmentation.
-
-    Args:
-        fragments (np.ndarray): Fragments that have already been run through
-            waterz
-        merge_history (Path): Result of running waterz on fragments with pretty
-            high threshold
-        threshold (float): The cost threshold to merge until. If it is bigger
-            than the largest in the merge history, nothing more will merge.
-
-    Returns:
-        np.ndarray: A segmentation coming from merging the fragments according
-            to the merge history
-    """
-    with open(merge_history) as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            a = int(row["a"])
-            b = int(row["b"])
-            c = int(row["c"])
-            # Support both "cost" (new) and "score" (old) column names
-            cost = float(row.get("cost", row.get("score", 0.0)))
-            if cost <= threshold:
-                fragments[fragments == a] = c
-                fragments[fragments == b] = c
-
-    return fragments

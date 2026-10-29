@@ -10,7 +10,7 @@ from mhat.opticalflow.utils import open_flow_raw
 from mhat.utils import get_axes_metadata
 
 def main(run_dir: Path, raw_path: Path | None = None, compute: bool = False,
-         scale_factor: float = 1.0):
+         scale_factor: float = 0.1):
     # The output directory is found from where the run sits, so this works on
     # any machine; raw comes from raw.toml unless --raw overrides it. Either
     # flow kind's run directory shows both the 2D and 3D flow of that uid.
@@ -88,8 +88,11 @@ def main(run_dir: Path, raw_path: Path | None = None, compute: bool = False,
             print(f"Flow frames Z path does not exist. Creating at: {path_to_flow_frames_3d_Z}")
             flow_raw = open_flow_raw(flow_zarr, dask=True)  # (vz, vy, vx), legacy stores included
             T, Z, Y, X, _ = flow_raw.shape
-            flow_zarr.create_dataset('flow_frames_Z', shape=(T, Z, Y, X), chunks=(1, Z, Y, X), dtype=np.float32)
-            flow_zarr['flow_frames_Z'][:] = flow_raw[..., 0]  # vz is component 0
+            flow_frames_Z = flow_zarr.create_dataset(
+                'flow_frames_Z', shape=(T, Z, Y, X), chunks=(1, Z, Y, X), dtype=np.float32
+            )
+            for i in range(T):  # one timepoint at a time
+                flow_frames_Z[i] = flow_raw[i, ..., 0]  # vz is component 0
         flow_frames_3d_Z = da.from_zarr(path_to_flow_frames_3d_Z)
 
         if compute:
@@ -120,8 +123,8 @@ if __name__ == "__main__":
         help="load the flow arrays into memory instead of viewing them lazily",
     )
     parser.add_argument(
-        "--scale-factor", type=float, default=1.0,
-        help="scale factor applied to the flow vectors when displaying (default: 1.0)",
+        "--scale-factor", type=float, default=0.1,
+        help="scale factor applied to the flow vectors when displaying (default: 0.1)",
     )
     args = parser.parse_args()
     main(args.run, raw_path=args.raw, compute=args.compute,

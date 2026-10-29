@@ -21,7 +21,11 @@ from mhat.segmentation.agglomerate import (
 from mhat.segmentation.threshold_labeling import threshold_labeling
 from mhat.segmentation.cellpose import segment_with_cellpose
 from mhat.segmentation.labels import offset_labels
-from mhat.segmentation.affinities import compute_affinities, compute_fluorescent_affinities
+from mhat.segmentation.affinities import (
+    compute_affinities,
+    compute_fluorescent_affinities,
+    unwritten_mask,
+)
 from mhat.utils import get_axes_metadata, seg_chunks
 
 def generate_fragments(data_zarr: Path, output_root, config):
@@ -157,6 +161,11 @@ def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
     
     affinities = 1.0 - affinities
 
+    # Planes with no voxel one neighborhood step back were never computed. 
+    # They came out of the inversion as perfect affinity; make them perfect
+    # dissimilarity instead.
+    affinities[:, unwritten_mask(spatial_shape, neighborhood)] = 0.0
+
     output_root['affinities'][:] = affinities
 
 # def watershed_from_boundary_distance(
@@ -238,7 +247,7 @@ def scoring_function_expr(waterz_params):
     return SCORING_FUNCTIONS[name]
 
 
-def get_segmentation(output_root, thresholds, outfile, waterz_params, neighborhood=None):
+def get_segmentation(output_root, threshold, outfile, waterz_params, neighborhood=None):
     """Agglomerate the fragments frame by frame and record the merge history.
 
     The affinities are handed to waterz as stored, so ``neighborhood`` must be
@@ -275,7 +284,7 @@ def get_segmentation(output_root, thresholds, outfile, waterz_params, neighborho
         segmentation, merge_history = agglomerate_frame(
             affs=affinities[t],
             fragments=fragments[t],
-            thresholds=thresholds,
+            threshold=threshold,
             neighborhood=neighborhood,
             scoring_function=score_func,
         )
@@ -340,7 +349,7 @@ if __name__ == "__main__":
             writer = csv.DictWriter(f, fieldnames=fields)
             writer.writeheader()
     else:
-        threshold = config["merge_thresholds"]
+        threshold = config["merge_threshold"]
         get_segmentation(
             output_root, threshold, merge_history_file, config.get("waterz_params"),
             neighborhood=config["affinity_params"]["neighborhood"],

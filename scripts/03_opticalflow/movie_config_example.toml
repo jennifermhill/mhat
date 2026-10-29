@@ -15,7 +15,9 @@ flow_kind = "3d"
 # t_scale_unit = 'min'
 
 # Thresholding
-confidence_percentile = 90
+# Minimum confidence score in [0, 1]; 0.9 shows about the most confident 10%
+# of voxels in each frame's volume.
+min_confidence = 0.9
 
 # Visualization
 z_slice = 2

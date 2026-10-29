@@ -9,9 +9,6 @@ output_dir = "/path/to/results/movie/"
 
 rerun_uid = ""
 
-# display params
-color_wheel = true
-
 # 2D flow parameters
 [2d]
 do_2d = true

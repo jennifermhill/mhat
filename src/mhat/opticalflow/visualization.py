@@ -5,7 +5,7 @@ from tqdm import tqdm
 from mhat.opticalflow.utils import open_flow_raw
 
 
-def create_flow_color_wheel(width, height):
+def create_flow_color_wheel(width, height, scale_factor=0.1):
     # make a square legend with padding
     size = min(width, height)
     legend_size = int(size * 0.15) # Legend size as 15% of frame dimension
@@ -52,7 +52,7 @@ def create_flow_color_wheel(width, height):
     # add a thin border around the wheel
     cv2.circle(legend, (center_x, center_y), max_radius, (200, 200, 200), 1)
 
-    # add magnitude labels of 0 and 15 on the circle 
+    # add magnitude labels of 0 and the saturation magnitude on the circle 
     font = cv2.FONT_HERSHEY_SIMPLEX
     font_scale = 0.4
     font_thickness = 1
@@ -60,17 +60,25 @@ def create_flow_color_wheel(width, height):
     text_size = cv2.getTextSize("0", font, font_scale, font_thickness)[0]
     text_x = center_x - text_size[0] // 2
     text_y = center_y + text_size[1] // 2
-    cv2.putText(legend, "0", (text_x, text_y), font, font_scale, (255, 255, 255), font_thickness, cv2.LINE_AA)
+    cv2.putText(
+        legend, "0", (text_x, text_y), font, font_scale,
+        (255, 255, 255), font_thickness, cv2.LINE_AA,
+        )
 
-    text_size = cv2.getTextSize("10", font, font_scale, font_thickness)[0]
+    max_magnitude = 1 / scale_factor  # brightness saturates here
+    label = f"{max_magnitude:.1f}"
+    text_size = cv2.getTextSize(label, font, font_scale, font_thickness)[0]
     edge_x = center_x + max_radius - text_size[0] - 2  
     edge_y = center_y
-    cv2.putText(legend, "10", (edge_x, edge_y), font, font_scale, (255, 255, 255), font_thickness, cv2.LINE_AA)
+    cv2.putText(
+        legend, label, (edge_x, edge_y), font, font_scale,
+        (255, 255, 255), font_thickness, cv2.LINE_AA,
+        )
 
     return legend
 
 
-def generate_flow_frame(flow, scale_factor=1):
+def generate_flow_frame(flow, scale_factor=0.1):
     """Color-wheel image of one flow timepoint, (*lead, y, x, c) -> (*lead, y, x, 3).
 
     ``lead`` is the z axis for 3D flow and empty for 2D, so the HSV->BGR loop
@@ -108,21 +116,21 @@ def generate_flow_frames(flow_zarr, scale_factor=0.1, color_wheel=False):
     # scale_factor = 255.0 / percentile_75
     print(f"Using scale factor for flow visualization: {scale_factor}")
 
-    flow_zarr.create_dataset('flow_frames_XY', shape=(T, *lead, Y, X, 3), chunks=(1, *lead, Y, X, 3), dtype=np.uint8)
-    flow_frames = np.zeros((T, *lead, Y, X, 3), dtype=np.uint8)
-    for i in tqdm(range(T), desc="Generating flow visualization frames"):
-        flow_frame = generate_flow_frame(flow_raw[i, ...], scale_factor=scale_factor)
-        flow_frames[i, ...] = flow_frame
+    flow_frames = flow_zarr.create_dataset(
+        'flow_frames_XY', shape=(T, *lead, Y, X, 3),
+        chunks=(1, *lead, Y, X, 3), dtype=np.uint8,
+    )
 
-        # Add color wheel legend
     if color_wheel:
-        legend = create_flow_color_wheel(X, Y)
+        legend = create_flow_color_wheel(X, Y, scale_factor=scale_factor)
         legend_h, legend_w = legend.shape[:2]
 
-        # position in bottom right
-        pos_x = X - legend_w
-        pos_y = Y - legend_h
+    # One timepoint at a time, so only one RGB frame is in memory.
+    for i in tqdm(range(T), desc="Generating flow visualization frames"):
+        flow_frame = generate_flow_frame(flow_raw[i, ...], scale_factor=scale_factor)
 
-        flow_frames[..., pos_y:pos_y+legend_h, pos_x:pos_x+legend_w, :] = legend
+        if color_wheel:
+            # legend in the bottom right
+            flow_frame[..., Y - legend_h:, X - legend_w:, :] = legend
 
-    flow_zarr['flow_frames_XY'][:] = flow_frames
+        flow_frames[i] = flow_frame

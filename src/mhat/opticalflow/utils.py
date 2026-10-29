@@ -21,6 +21,51 @@ def enhance_contrast_AHE(frame):
     return frame
 
 
+def confidence_score(confidence, mask=None):
+    """Turn opticalflow3D's ``confidence`` into a score where high is better.
+
+    The stored ``confidence`` is the library's residual, ``|h|^2 - v.G h``:
+    near 0 where the Farneback solve converged, either sign, and in an
+    arbitrary scale that depends on the image intensities. The library
+    documents smaller ``|confidence|`` as more confident, so this ranks the
+    voxels of one volume by ``|confidence|`` and returns ``1 - rank / n``:
+    1.0 for the smallest residual, down to ``1 / n`` for the largest, so that
+    ``score >= t`` keeps about the best ``1 - t`` fraction of the volume.
+    Tied voxels share the best rank, so a block of exactly-zero residuals all
+    scores 1.0 and is kept together.
+
+    Pass one whole volume (one timepoint): the ranking is relative to it. With
+    ``mask``, only the voxels inside it are ranked (and the rest score 0).
+    That matters when most of the volume is background: its residuals are
+    orders of magnitude smaller than the ones inside objects, so ranked
+    against the background every object voxel with a nonzero residual lands in
+    the worst few percent, and nearly every threshold gives the same gate.
+
+    A volume whose ranked voxels are all zero is the placeholder written for
+    the last timepoint and scores 0 everywhere, so nothing in it passes a gate.
+
+    Args:
+        confidence: The stored confidence for one volume, any shape.
+        mask: Optional bool array of the same shape; rank only where True.
+
+    Returns:
+        A float32 array of the same shape, in [0, 1].
+    """
+    confidence = np.asarray(confidence)
+    magnitude = np.abs(confidence, dtype=np.float32).ravel()
+    keep = (
+        np.ones(magnitude.size, dtype=bool)
+        if mask is None
+        else np.asarray(mask, dtype=bool).ravel()
+    )
+    ranked = magnitude[keep]
+    score = np.zeros(magnitude.size, dtype=np.float32)
+    if ranked.any():
+        rank = np.searchsorted(np.sort(ranked), ranked, side="left")
+        score[keep] = 1.0 - rank / ranked.size
+    return score.reshape(confidence.shape)
+
+
 def rename_flow_uid(rerun_uid: Path, new_path: Path, exp_uid: str):
     if rerun_uid.exists():
         new_path.parent.mkdir(parents=True, exist_ok=True)
@@ -39,7 +84,17 @@ def rename_flow_uid(rerun_uid: Path, new_path: Path, exp_uid: str):
 
 def frame_average(flow_zarr, frame_avg):
     """Smooth flow over time with a centered sliding window of frame_avg frames.
+
+    The window is centered on each frame, so it spans ``2 * (frame_avg // 2) + 1``
+    frames: an odd ``frame_avg`` is used as is, an even one gets one extra frame
+    (2 averages 3, 4 averages 5). Windows are truncated at the ends of the movie.
     """
+    if frame_avg % 2 == 0:
+        warnings.warn(
+            f"frame_averaging = {frame_avg} is even, but the window is centered "
+            f"on each frame, so it actually averages {frame_avg + 1} frames. ",
+            stacklevel=2,
+        )
     print("Applying frame averaging to flow data...")
     flow = flow_zarr['flow_raw']
     n_real_frames = flow.shape[0] - 1  # last frame is the zero placeholder

@@ -126,11 +126,11 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     # Save the normalized and renumbered merge history
     fields = ["a", "b", "c", "cost", "timepoint"]
 
-    with open(normalized_merge_history_csv_path, "w") as f:
+    with open(normalized_merge_history_csv_path, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(fields)
-        for row in merge_history:
-            writer.writerow(row)
+        for a, b, c, cost, timepoint in merge_history:
+            writer.writerow([int(a), int(b), int(c), cost, int(timepoint)])
 
     if "z_flow_conf_threshold" in config:
         raise ValueError(

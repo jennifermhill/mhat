@@ -260,11 +260,18 @@ def add_cand_edges(
     node_frame_dict = _compute_node_frame_dict(cand_graph)
 
     frames = sorted(node_frame_dict.keys())
-    prev_node_ids = node_frame_dict[frames[0]]
-    prev_kdtree = create_kdtree(cand_graph, prev_node_ids)
+    prev_node_ids = None
+    prev_kdtree = None
     for frame in frames:
         if frame + 1 not in node_frame_dict:
+            # No successor (a gap, or the last frame): the "previous" frame
+            # carried over would be this one, and the next frame with nodes is
+            # not adjacent to it. Rebuild from that frame instead.
+            prev_node_ids = None
             continue
+        if prev_node_ids is None:
+            prev_node_ids = node_frame_dict[frame]
+            prev_kdtree = create_kdtree(cand_graph, prev_node_ids)
         next_node_ids = node_frame_dict[frame + 1]
         next_kdtree = create_kdtree(cand_graph, next_node_ids)
 

@@ -138,3 +138,17 @@ def test_solve_produces_valid_tracks(
     # Tracking is only meaningful if the solution spans more than one timepoint.
     times = {d["time"] for _, d in solution.nodes(data=True)}
     assert len(times) > 1, f"solution confined to a single frame: {times}"
+
+
+def test_candidate_edges_never_span_an_empty_frame():
+    """Frames with nodes at t = 0, 1, 4, 5 (2 and 3 empty): edges 0->1 and 4->5
+    only. A stale "previous" frame used to link frame 1 across the gap to 5 and
+    leave frame 4 with no outgoing edge."""
+    graph = nx.DiGraph()
+    for node, t in {10: 0, 11: 1, 14: 4, 15: 5}.items():
+        graph.add_node(node, time=t, centroid=(0.0, 0.0))
+
+    utils.add_cand_edges(graph, max_edge_distance=5.0, max_children=1)
+
+    assert set(graph.edges) == {(10, 11), (14, 15)}
+

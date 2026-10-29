@@ -43,7 +43,11 @@ from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 
 # 3: the z-flow gate now keeps the most confident voxels (it used to keep the
 # least confident); graphs cached under the old gate must not be reused.
-GRAPH_CACHE_VERSION = 3
+# 4: num_leaves no longer counts leaves under size_threshold, the top merge cost
+# is kept at max_merge_cost, equal merge costs normalize to 0 instead of NaN,
+# candidate edges no longer span an empty frame, and only the last frame is
+# exempt from the disappear cost.
+GRAPH_CACHE_VERSION = 4
 GRAPH_CACHE_SUBDIR = "graph_cache"
 
 GRAPH_CACHE_KEYS = [
@@ -127,12 +131,14 @@ def save_graph_bundle(bundle, key, pkl_path, json_path):
 
 def write_merge_history_csv(path, merge_history, no_merges):
     fields = ["a", "b", "c", "cost", "timepoint"]
-    with open(path, "w") as handle:
+    # The rows are float64; write the ids as integers so that
+    # load_merge_history can read the file back (int("12345.0") raises).
+    with open(path, "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(fields)
         if not no_merges:
-            for row in merge_history:
-                writer.writerow(row)
+            for a, b, c, cost, timepoint in merge_history:
+                writer.writerow([int(a), int(b), int(c), cost, int(timepoint)])
 
 
 def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
@@ -385,7 +391,6 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
         "frag_ids": frag_ids,
         "max_node_id": max_node_id,
         "img_shape": img_shape,
-        "img_shape_scaled": img_shape_scaled,
         "axes": axes,
         "scale": scale,
     }

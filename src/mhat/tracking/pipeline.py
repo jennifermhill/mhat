@@ -92,16 +92,29 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
         flow_3d_zarr = None
         confidence_3d_zarr = None
 
-    def load_timepoint(zarr_arr, timepoint, channel=None):
-        """Load a single timepoint from a zarr, or zeros if it is past the end.
+    def load_timepoint(zarr_arr, timepoint, channel=None, pad_last=False):
+        """Load a single timepoint from a zarr.
 
         Flow zarrs are one frame shorter than the movie (the last frame has no
-        successor), so those timepoints come back as zeros. Passing a channel
-        selects it while reading, so the other channels are never fetched.
+        successor), so with ``pad_last`` that one missing frame comes back as
+        zeros. Anything else past the end raises: a raw movie shorter than the
+        segmentation would otherwise read as all-zero intensity without a word.
+        Passing a channel selects it while reading, so the other channels are
+        never fetched.
         """
         if zarr_arr is None:
             return None
         if timepoint >= zarr_arr.shape[0]:
+            if not (pad_last and timepoint == zarr_arr.shape[0]):
+                raise ValueError(
+                    f"Timepoint {timepoint} was requested, but this array has "
+                    f"only {zarr_arr.shape[0]} frames (shape {zarr_arr.shape})."
+                    + (
+                        " Only the one trailing frame of a flow store may be missing."
+                        if pad_last
+                        else ""
+                    )
+                )
             frame_shape = zarr_arr.shape[1:] if channel is None else zarr_arr.shape[2:]
             return np.zeros(frame_shape, dtype=zarr_arr.dtype)
         return zarr_arr[timepoint] if channel is None else zarr_arr[timepoint, channel]
@@ -124,10 +137,6 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
     assert ndim == 2 or flow_2d is None or flow_3d is not None, (
         "3D data with a 2D flow but no 3D flow: nothing can estimate axial motion"
     )
-    # Node times are frame indices, not world units, so time stays unscaled here.
-    img_shape_scaled = [img_shape[0]] + [
-        int(img_shape[i] * scale[i]) for i in range(1, len(img_shape))
-    ]
 
     merge_history = create_multihypo_graph.load_merge_history(merge_history_csv_path)
     # A cellpose / skip-merges segmentation has no merge hierarchy. Mirror
@@ -159,6 +168,12 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
             "axial flow component, which 2D data does not have. Ignoring them."
         )
         z_flow_min_confidence = None
+    if confidence_3d_zarr is None and z_flow_min_confidence is not None:
+        print(
+            "Warning: z_flow_min_confidence is set, but the 3D flow store has no "
+            "'confidence' array to filter on. Z flow will not be filtered."
+        )
+        z_flow_min_confidence = None
 
     all_cand_graph = None
     all_exclusion_sets: list = []
@@ -166,9 +181,9 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
         # Lazy-load raw, fragment and flow data for this timepoint
         raw_tp = load_timepoint(raw_zarr, t, channel=0)
         frag_tp = load_timepoint(fragments, t)
-        flow_2d_tp = load_timepoint(flow_2d_zarr, t)
-        flow_3d_tp = load_timepoint(flow_3d_zarr, t)
-        conf_3d_tp = load_timepoint(confidence_3d_zarr, t)
+        flow_2d_tp = load_timepoint(flow_2d_zarr, t, pad_last=True)
+        flow_3d_tp = load_timepoint(flow_3d_zarr, t, pad_last=True)
+        conf_3d_tp = load_timepoint(confidence_3d_zarr, t, pad_last=True)
         if conf_3d_tp is not None:
             # Same ranking as run_tracking.py: among the fragment voxels by default.
             within = config.get("z_flow_conf_within_fragments", True)
@@ -223,7 +238,7 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
         all_cand_graph, divisions=config["divisions"]
     )
     utils.add_appear_ignore_attr(all_cand_graph)
-    utils.add_disappear(all_cand_graph, img_shape_scaled)
+    utils.add_disappear_ignore_attr(all_cand_graph, img_shape[0])
     track_graph = motile.TrackGraph(all_cand_graph, frame_attribute="time")
 
     # Either flow is enough to predict motion. On 3D data the assert above

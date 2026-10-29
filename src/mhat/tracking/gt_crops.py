@@ -86,7 +86,7 @@ selected node with no outgoing edge and pays ``disappear_constant`` for it — t
 crop is treated as a standalone dataset, which is what cropping the raw data and
 re-segmenting would have given. This is a real effect, not a bug: expect the
 learned appear/disappear constants to drift downward as the crop shrinks, and read
-them with that in mind. (``add_appear_ignore_attr`` / ``add_disappear`` still
+them with that in mind. (``add_appear_ignore_attr`` / ``add_disappear_ignore_attr`` still
 exempt t=0 and t=T-1 as always; with an XY-only crop the time range is untouched,
 so those stay correct.)
 """

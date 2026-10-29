@@ -296,32 +296,6 @@ def add_cand_edges(
         prev_kdtree = next_kdtree
 
 
-def relabel_segmentation(
-    solution_nx_graph: nx.DiGraph,
-    segmentation: np.ndarray,
-) -> np.ndarray:
-    """Relabel a segmentation based on tracking results so that nodes in same
-    track share the same id. IDs do change at division.
-
-    Args:
-        solution_nx_graph (nx.DiGraph): Networkx graph with the solution to use
-            for relabeling. Nodes not in graph will be removed from seg.
-        segmentation (np.ndarray): Original (potentially multi-hypothesis)
-            segmentation with dimensions (t,h,[z],y,x), where h is 1 for single
-            input segmentation.
-
-    Returns:
-        np.ndarray: Relabeled segmentation array where nodes in same track share same
-            id with shape (t,1,[z],y,x)
-    """
-    tracked_masks = np.zeros_like(segmentation)
-    for node, data in solution_nx_graph.nodes(data=True):
-        time_frame = data["time"]
-        track_id = data["track_id"]
-        tracked_masks[time_frame][segmentation[time_frame] == node] = track_id
-    return tracked_masks
-
-
 def build_merge_dict(merge_history) -> dict[int, list[int]]:
     """Map each merged node id to every leaf fragment id underneath it.
 

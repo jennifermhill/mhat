@@ -138,7 +138,8 @@ PROTECTED_KEYS = {
 # Override keys that legitimately do not appear in a baseline config.
 OPTIONAL_KEYS = {
     "base_edge_constant",
-    "z_flow_conf_threshold",
+    "z_flow_min_confidence",
+    "z_flow_conf_within_fragments",
     "z_flow_min_pass_pixels",
     "max_timepoints",
     "division_weight",

@@ -22,7 +22,7 @@ from mhat.evaluation.evaluate_tracking import (
     read_name_map_and_scale,
     remap_seg_to_track_ids,
 )
-from mhat.opticalflow.utils import open_flow_raw
+from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.tracking import create_multihypo_graph, utils
 from mhat.utils import get_axes_metadata, seg_chunks
 from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
@@ -144,14 +144,21 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
         merge_history = create_multihypo_graph.normalize_costs(merge_history)
         merge_history = create_multihypo_graph.renumber_merge_history(merge_history, max_node_id)
 
-    z_flow_conf_threshold = config.get("z_flow_conf_threshold", None)
+    if "z_flow_conf_threshold" in config:
+        raise ValueError(
+            "z_flow_conf_threshold is gone: it gated on |confidence| above a "
+            "raw value, which kept the least confident voxels. Use "
+            "z_flow_min_confidence, a score in [0, 1] (0.9 keeps about the most "
+            "confident 10% of each timepoint's voxels); the old values do not carry over."
+        )
+    z_flow_min_confidence = config.get("z_flow_min_confidence", None)
     z_flow_min_pass_pixels = config.get("z_flow_min_pass_pixels", 10)
-    if ndim == 2 and z_flow_conf_threshold is not None:
+    if ndim == 2 and z_flow_min_confidence is not None:
         print(
-            "Warning: z_flow_conf_threshold / z_flow_min_pass_pixels filter the "
+            "Warning: z_flow_min_confidence / z_flow_min_pass_pixels filter the "
             "axial flow component, which 2D data does not have. Ignoring them."
         )
-        z_flow_conf_threshold = None
+        z_flow_min_confidence = None
 
     all_cand_graph = None
     all_exclusion_sets: list = []
@@ -162,6 +169,12 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
         flow_2d_tp = load_timepoint(flow_2d_zarr, t)
         flow_3d_tp = load_timepoint(flow_3d_zarr, t)
         conf_3d_tp = load_timepoint(confidence_3d_zarr, t)
+        if conf_3d_tp is not None:
+            # Same ranking as run_tracking.py: among the fragment voxels by default.
+            within = config.get("z_flow_conf_within_fragments", True)
+            conf_3d_tp = confidence_score(
+                conf_3d_tp, mask=(frag_tp > 0) if within else None
+            )
         if no_merges:
             cand_graph = utils.nodes_from_segmentation(
                 frag_tp,
@@ -169,7 +182,7 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
                 flow_3d=flow_3d_tp,
                 flow_2d=flow_2d_tp,
                 confidence_3d=conf_3d_tp,
-                z_flow_conf_threshold=z_flow_conf_threshold,
+                z_flow_min_confidence=z_flow_min_confidence,
                 z_flow_min_pass_pixels=z_flow_min_pass_pixels,
                 size_threshold=config["size_threshold"],
                 tp=t,
@@ -188,7 +201,7 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
                 flow_2d=flow_2d_tp,
                 flow_3d=flow_3d_tp,
                 confidence_3d=conf_3d_tp,
-                z_flow_conf_threshold=z_flow_conf_threshold,
+                z_flow_min_confidence=z_flow_min_confidence,
                 z_flow_min_pass_pixels=z_flow_min_pass_pixels,
                 size_threshold=config["size_threshold"],
                 # A frame with no merges cannot read its timepoint off the (empty)

@@ -41,7 +41,9 @@ from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 # then return a graph built from the old fragments or flow.
 # ---------------------------------------------------------------------------
 
-GRAPH_CACHE_VERSION = 2
+# 3: the z-flow gate now keeps the most confident voxels (it used to keep the
+# least confident); graphs cached under the old gate must not be reused.
+GRAPH_CACHE_VERSION = 3
 GRAPH_CACHE_SUBDIR = "graph_cache"
 
 GRAPH_CACHE_KEYS = [
@@ -49,7 +51,8 @@ GRAPH_CACHE_KEYS = [
     "flow_result",
     "max_timepoints",
     "size_threshold",
-    "z_flow_conf_threshold",
+    "z_flow_min_confidence",
+    "z_flow_conf_within_fragments",
     "z_flow_min_pass_pixels",
     "max_children",
     "max_edge_distance",

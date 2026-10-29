@@ -25,7 +25,10 @@ import numpy as np
 import pytest
 import zarr
 
-from mhat.opticalflow.farneback import min_size_for_farneback_3d
+from mhat.opticalflow.farneback import (
+    min_size_for_farneback_3d,
+    pad_to_pyramid_minimum,
+)
 from mhat.opticalflow.utils import (
     FLOW_CHANNEL_ORDER,
     create_flow_store,
@@ -102,6 +105,17 @@ def run_flow(compute, config, movie, tmp_path, do_3d):
 )
 def test_min_size_matches_measured_minimum(scale, levels, poly_n, expected):
     assert min_size_for_farneback_3d(scale, levels, poly_n) == expected
+
+
+@pytest.mark.parametrize(
+    "size, ds, min_size", [(20, 2, 14), (20, 1, 14), (30, 3, 6), (7, 4, 3)]
+)
+def test_pad_is_the_least_that_leaves_min_size_after_subsampling(size, ds, min_size):
+    """The pyramid minimum applies to ``[::ds]``, not to the full axis."""
+    pad = pad_to_pyramid_minimum(size, ds, min_size)
+    assert len(range(0, size + pad, ds)) >= min_size
+    if pad:
+        assert len(range(0, size + pad - 1, ds)) < min_size
 
 
 def test_compute_3d_warns_when_padding_dominates(tmp_path):

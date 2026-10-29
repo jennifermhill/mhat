@@ -39,17 +39,6 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     """
     T, *lead, Y, X = zarr_img.shape
 
-    # Check if Y, or X dims are odd, and pad if so
-    pad_y = 0
-    pad_x = 0
-    if Y % 2 != 0:
-        pad_y = 1
-    if X % 2 != 0:
-        pad_x = 1
-    if pad_y != 0 or pad_x != 0:
-        pad_width = ((0, 0),) * (1 + len(lead)) + ((0, pad_y), (0, pad_x))
-        zarr_img = da.pad(zarr_img, pad_width, mode='edge')
-
     ds_factor = config.get('downsample_factor', 1)
 
     leading = (slice(None),) * (1 + len(lead))
@@ -107,9 +96,8 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
                 # Displacements were measured in downsampled pixels.
                 flow *= ds_factor
             
-            # Unpad if necessary
-            if pad_y != 0 or pad_x != 0:
-                flow = flow[:Y, :X, :]
+            # Trim any overshoot from upsampling a size ds does not divide.
+            flow = flow[:Y, :X, :]
 
             output_zarr['flow_raw'][(i - 1, *plane)] = flow.astype(np.float32)
 
@@ -150,6 +138,16 @@ def min_size_for_farneback_3d(scale, levels, poly_n):
     return size
 
 
+def pad_to_pyramid_minimum(size, ds, min_size):
+    """Edge slices to add to an axis so its subsampled length is ``min_size``.
+
+    The volume is subsampled ``[::ds]`` before it reaches ``farneback_3d``, and
+    the pyramid minimum (:func:`min_size_for_farneback_3d`) applies to what that
+    function sees, so the check is on ``ceil(size / ds)``, not on ``size``.
+    """
+    return max(0, ds * (min_size - 1) + 1 - size)
+
+
 def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     """Volumetric Farneback flow. 3D data only -- there is no 2D analogue.
 
@@ -163,39 +161,37 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     )
     T, Z, Y, X = zarr_img.shape
 
-    # Pad Z up to the smallest length the pyramid can survive (see
-    # min_size_for_farneback_3d). Edge-mode padding adds replicated slices, so
-    # the more of them there are relative to the real ones, the less the
-    # z-flow says about the data.
-    min_z_size = min_size_for_farneback_3d(
-        config['pyr_scale'][0], config['levels'], config['poly_n']
-    )
-    pad_z = max(0, min_z_size - Z)
-    if pad_z >= Z:
-        warnings.warn(
-            f"3D Farneback: the volume has {Z} z slices but pyr_scale in Z ="
-            f"{config['pyr_scale'][0]}, levels={config['levels']}, "
-            f"poly_n={config['poly_n']} need at least {min_z_size}, so {pad_z} "
-            f"replicated edge slices are being added -- at least as many as the "
-            f"real ones. The z component of the flow will be dominated by "
-            f"padding; consider a larger pyr_scale in Z, fewer levels, or a "
-            f"smaller poly_n.",
-            stacklevel=2,
-        )
+    ds_factor = config.get('downsample_factor', [1, 1, 1])
 
-    # Check if Z, Y, or X dims are odd, and pad if so
-    pad_y = 0
-    pad_x = 0
-    if Z % 2 != 0 and pad_z == 0:
-        pad_z = 1
-    if Y % 2 != 0:
-        pad_y = 1
-    if X % 2 != 0:
-        pad_x = 1
+    # Pad each axis up to the smallest length the pyramid can survive (see
+    # min_size_for_farneback_3d), measured after downsampling, which is what
+    # farneback_3d sees. Edge-mode padding adds replicated slices, so the more
+    # of them there are relative to the real ones, the less the flow along that
+    # axis says about the data. Odd sizes are fine and are left alone.
+    pads = []
+    for name, size, ds, scale in zip(
+        "ZYX", (Z, Y, X), ds_factor, config['pyr_scale'], strict=True
+    ):
+        min_size = min_size_for_farneback_3d(scale, config['levels'], config['poly_n'])
+        pad = pad_to_pyramid_minimum(size, ds, min_size)
+        n_real = -(-size // ds)
+        n_padded = -(-(size + pad) // ds) - n_real
+        if n_padded >= n_real:
+            warnings.warn(
+                f"3D Farneback: the volume has {size} {name} voxels ({n_real} "
+                f"after downsampling by {ds}) but pyr_scale in {name} = {scale}, "
+                f"levels={config['levels']}, poly_n={config['poly_n']} need at "
+                f"least {min_size}, so {n_padded} replicated edge slices are "
+                f"being added -- at least as many as the real ones. The {name} "
+                f"component of the flow will be dominated by padding; consider a "
+                f"larger pyr_scale in {name}, fewer levels, a smaller poly_n, or "
+                f"a smaller downsample_factor.",
+                stacklevel=2,
+            )
+        pads.append(pad)
+    pad_z, pad_y, pad_x = pads
     if pad_z != 0 or pad_y != 0 or pad_x != 0:
         zarr_img = da.pad(zarr_img, ((0,0),(0,pad_z),(0,pad_y),(0,pad_x)), mode='edge')
-
-    ds_factor = config.get('downsample_factor', [1, 1, 1])
 
     frames_ds = zarr_img[:, ::ds_factor[0], ::ds_factor[1], ::ds_factor[2]]
 
@@ -254,10 +250,9 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
             # stored in axis order, so this is a plain broadcast.
             flow *= np.asarray(ds_factor, dtype=flow.dtype)
         
-        # Unpad if necessary
-        if pad_z != 0 or pad_y != 0 or pad_x != 0:
-            flow = flow[:Z, :Y, :X, :]
-            confidence_np = confidence_np[:Z, :Y, :X]
+        # Unpad, and trim any overshoot from upsampling a size ds does not divide.
+        flow = flow[:Z, :Y, :X, :]
+        confidence_np = confidence_np[:Z, :Y, :X]
 
         output_zarr['flow_raw'][i-1] = flow.astype(np.float32)
         output_zarr['confidence'][i-1] = confidence_np.astype(np.float32)

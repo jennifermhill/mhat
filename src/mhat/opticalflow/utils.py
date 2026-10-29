@@ -84,7 +84,17 @@ def rename_flow_uid(rerun_uid: Path, new_path: Path, exp_uid: str):
 
 def frame_average(flow_zarr, frame_avg):
     """Smooth flow over time with a centered sliding window of frame_avg frames.
+
+    The window is centered on each frame, so it spans ``2 * (frame_avg // 2) + 1``
+    frames: an odd ``frame_avg`` is used as is, an even one gets one extra frame
+    (2 averages 3, 4 averages 5). Windows are truncated at the ends of the movie.
     """
+    if frame_avg % 2 == 0:
+        warnings.warn(
+            f"frame_averaging = {frame_avg} is even, but the window is centered "
+            f"on each frame, so it actually averages {frame_avg + 1} frames. ",
+            stacklevel=2,
+        )
     print("Applying frame averaging to flow data...")
     flow = flow_zarr['flow_raw']
     n_real_frames = flow.shape[0] - 1  # last frame is the zero placeholder

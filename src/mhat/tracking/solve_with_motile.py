@@ -58,6 +58,130 @@ def report_solver_backend():
         )
 
 
+def add_costs(solver, config):
+    """Add ILP cost terms to the solver.
+
+    A cost is ablated by setting BOTH its weight and constant to 0. A cost
+    whose weight and constant are both 0 is not added to the solver at all, so
+    it adds no variables or constraints and cannot change the solver's
+    tie-breaking. A cost with weight 0 but a nonzero constant is still added:
+    the constant applies to every edge (or node) as a flat offset.
+
+    ``base_edge_constant`` (default 0) adds a constant-only per-edge selection
+    cost, for the case where every feature cost is zeroed and a negative offset
+    against appear/disappear is needed to get a non-empty solution. It is added
+    whenever nonzero.
+
+    The division cost has a weight only, so it is added when ``division_weight``
+    is nonzero. Appear/disappear costs are always added.
+    """
+
+    def _include(weight_key, const_key):
+        return config.get(weight_key, 0) != 0 or config.get(const_key, 0) != 0
+
+    base_edge_constant = config.get("base_edge_constant", 0.0)
+    if base_edge_constant != 0.0:
+        solver.add_cost(
+            motile.costs.EdgeSelection(
+                weight=0.0,
+                attribute="drift_dist",
+                constant=base_edge_constant,
+            ),
+            name="base_edge",
+        )
+
+    if _include("drift_weight", "drift_constant"):
+        solver.add_cost(
+            motile.costs.EdgeSelection(
+                weight=config["drift_weight"],
+                attribute="drift_dist",
+                constant=config["drift_constant"],
+            ),
+            name="drift",
+        )
+    else:
+        print("Skipping drift cost")
+
+    if _include("area_weight", "area_constant"):
+        solver.add_cost(
+            motile.costs.EdgeSelection(
+                weight=config["area_weight"],
+                attribute="area_diff",
+                constant=config["area_constant"],
+            ),
+            name="area",
+        )
+    else:
+        print("Skipping area cost")
+
+    if _include("intensity_weight", "intensity_constant"):
+        solver.add_cost(
+            motile.costs.EdgeSelection(
+                weight=config["intensity_weight"],
+                attribute="intensity_diff",
+                constant=config["intensity_constant"],
+            ),
+            name="intensity",
+        )
+    else:
+        print("Skipping intensity cost")
+
+    if config.get("division_weight", 0) != 0:
+        solver.add_cost(
+            DivisionCost(weight=config["division_weight"]),
+            name="division",
+        )
+    else:
+        print("Skipping division cost")
+
+    if _include("curvature_weight", "curvature_constant"):
+        solver.add_cost(
+            CurvatureCost(
+                weight=config["curvature_weight"],
+                position_attribute="centroid",
+                constant=config["curvature_constant"],
+            ),
+            name="curvature",
+        )
+    else:
+        print("Skipping curvature cost")
+
+    if _include("cohesion_weight", "cohesion_constant"):
+        solver.add_cost(
+            LeavesScaledNodeSelection(
+                weight=config["cohesion_weight"],
+                attribute="cohesion",
+                constant=config["cohesion_constant"],
+            ),
+            name="cohesion",
+        )
+    else:
+        print("Skipping cohesion cost")
+
+    if _include("adhesion_weight", "adhesion_constant"):
+        solver.add_cost(
+            LeavesScaledNodeSelection(
+                weight=config["adhesion_weight"],
+                attribute="adhesion",
+                constant=config["adhesion_constant"],
+            ),
+            name="adhesion",
+        )
+    else:
+        print("Skipping adhesion cost")
+
+    solver.add_cost(
+        motile.costs.Appear(
+            constant=config["appear_constant"], ignore_attribute="ignore_appear"
+        )
+    )
+    solver.add_cost(
+        motile.costs.Disappear(
+            constant=config["disappear_constant"], ignore_attribute="ignore_disappear"
+        )
+    )
+
+
 def solve_with_motile(config, graph, exclusion_sets):
     """Set up and solve the network flow problem.
 
@@ -72,90 +196,7 @@ def solve_with_motile(config, graph, exclusion_sets):
     solver.add_constraint(motile.constraints.MaxParents(1))
     solver.add_constraint(motile.constraints.MaxChildren(1))
 
-    if config["drift_weight"] != 0:
-        solver.add_cost(
-            motile.costs.EdgeSelection(
-                weight=config["drift_weight"],
-                attribute="drift_dist",
-                constant=config["drift_constant"],
-            ),
-            name="drift",
-        )
-    else:
-        print("Skipping drift cost (weight=0)")
-
-    if config["area_weight"] != 0:
-        solver.add_cost(
-            motile.costs.EdgeSelection(
-                weight=config["area_weight"],
-                attribute="area_diff",
-                constant=config["area_constant"],
-            ),
-            name="area",
-        )
-    else:
-        print("Skipping area cost (weight=0)")
-
-    if config["intensity_weight"] != 0:
-        solver.add_cost(
-            motile.costs.EdgeSelection(
-                weight=config["intensity_weight"],
-                attribute="intensity_diff",
-                constant=config["intensity_constant"],
-            ),
-            name="intensity",
-        )
-    else:
-        print("Skipping intensity cost (weight=0)")
-
-    if config.get("division_weight", 0) != 0:
-        solver.add_cost(
-            DivisionCost(weight=config["division_weight"]),
-            name="division",
-        )
-    else:
-        print("Skipping division cost (weight=0)")
-
-    if config["curvature_weight"] != 0:
-        solver.add_cost(
-            CurvatureCost(
-                weight=config["curvature_weight"],
-                position_attribute="centroid",
-                constant=config["curvature_constant"],
-            ),
-            name="curvature",
-        )
-    else:
-        print("Skipping curvature cost (weight=0)")
-
-    solver.add_cost(
-        LeavesScaledNodeSelection(
-            weight=config["cohesion_weight"],
-            attribute="cohesion",
-            constant=config["cohesion_constant"],
-        ),
-        name="cohesion",
-    )
-
-    solver.add_cost(
-        LeavesScaledNodeSelection(
-            weight=config["adhesion_weight"],
-            attribute="adhesion",
-            constant=config["adhesion_constant"],
-        ),
-        name="adhesion",
-    )
-
-    solver.add_cost(
-        motile.costs.Appear(
-            constant=config["appear_constant"], ignore_attribute="ignore_appear"
-        )
-    )
-    solver.add_cost(
-        motile.costs.Disappear(
-            constant=config["disappear_constant"], ignore_attribute="ignore_disappear"
-        )
-    )
+    add_costs(solver, config)
 
     if config.get("verbose", False):
         report_graph_statistics(config, graph)

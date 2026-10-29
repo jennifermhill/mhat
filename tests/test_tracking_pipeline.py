@@ -26,7 +26,7 @@ import networkx as nx
 import numpy as np
 
 from mhat.tracking import create_multihypo_graph, utils
-from mhat.tracking.solve_with_motile import solve_with_motile
+from mhat.tracking.solve_with_motile import add_costs, solve_with_motile
 
 
 def build_candidate_graph(fragments, raw, merge_history, config, scale):
@@ -148,3 +148,37 @@ def test_candidate_edges_never_span_an_empty_frame():
 
     assert set(graph.edges) == {(10, 11), (14, 15)}
 
+
+def test_a_cost_is_skipped_only_when_weight_and_constant_are_both_zero():
+    """A zero weight with a nonzero constant is a flat per-edge offset, not an
+    ablation. Dropping it silently changes the ILP, and `- Drift` style runs
+    rely on `base_edge_constant` staying active."""
+
+    class RecordingSolver:
+        def __init__(self):
+            self.names = []
+
+        def add_cost(self, cost, name=None):
+            self.names.append(name)
+
+    config = {
+        "drift_weight": 0.0,
+        "drift_constant": 0.0,
+        "area_weight": 0.0,
+        "area_constant": -1000.0,
+        "intensity_weight": 0.0,
+        "intensity_constant": 0.0,
+        "curvature_weight": 0.0,
+        "curvature_constant": 0.0,
+        "cohesion_weight": 0.0,
+        "cohesion_constant": 0.0,
+        "adhesion_weight": 0.0,
+        "adhesion_constant": 0.0,
+        "base_edge_constant": -2000.0,
+        "appear_constant": 1.0,
+        "disappear_constant": 1.0,
+    }
+    solver = RecordingSolver()
+    add_costs(solver, config)
+
+    assert solver.names == ["base_edge", "area", None, None]

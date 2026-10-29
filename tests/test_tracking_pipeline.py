@@ -215,3 +215,31 @@ def test_the_most_expensive_merge_is_a_candidate_at_max_cost_one():
     )
 
     assert 5 in graph.nodes
+
+
+def test_leaves_below_size_threshold_do_not_count_towards_num_leaves():
+    """A leaf under size_threshold is never a candidate, so the ILP cannot pick
+    it instead of the merged node. Counting it made the merged node's
+    cohesion/adhesion cost larger than any selectable combination of leaves."""
+    fragments = np.zeros((10, 10), dtype=np.uint64)
+    fragments[1:4, 1:4] = 1  # 9 px
+    fragments[1:4, 4:7] = 2  # 9 px
+    fragments[7, 1:3] = 3  # 2 px, below the threshold
+    merge_history = np.array(
+        [[1, 2, 4, 0.2, 0], [4, 3, 5, 0.6, 0]], dtype=float
+    )
+
+    graph, _ = create_multihypo_graph.nodes_from_fragments(
+        fragments,
+        merge_history,
+        min_cost=0.0,
+        max_cost=1.0,
+        raw_img=np.ones(fragments.shape, dtype=np.float32),
+        size_threshold=5,
+        timepoint=0,
+        scale=[1.0, 1.0, 1.0],
+    )
+
+    assert 3 not in graph.nodes
+    assert graph.nodes[4]["num_leaves"] == 2
+    assert graph.nodes[5]["num_leaves"] == 2  # not 3

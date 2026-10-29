@@ -9,6 +9,14 @@ class LeavesScaledNodeSelection(NodeSelection):
     as if it represents `num_leaves` underlying fragments. This bakes the scaling
     into the feature matrix so SSVM weight fitting and ILP inference see the
     same effective costs.
+
+    The constant is scaled too: a node's cost is
+    ``num_leaves * (weight * attribute + constant)``, so a merged node pays
+    ``num_leaves`` times the constant. ``num_leaves`` counts the leaves under
+    the node that can themselves be candidates, so leaves removed by
+    ``size_threshold`` are not counted. The scaling exists so the ILP is not
+    biased towards (or away from) a merged node just because the leaves it
+    could be replaced by add up to more (or less) cost.
     """
 
     def apply(self, solver):

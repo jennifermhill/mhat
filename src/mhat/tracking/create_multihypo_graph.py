@@ -204,7 +204,9 @@ def nodes_from_fragments(
         flow_3d (np.ndarray, optional): 3D optical flow array for the timepoint
             of the fragments. Defaults to None.
         size_threshold (int, optional): Exclude candidates with area less than
-            size_threshold pixels from the graph. Defaults to None.
+            size_threshold pixels from the graph. Leaves excluded this way are
+            also left out of each merged node's ``num_leaves`` (never below 1).
+            Defaults to None.
         timepoint (int, optional): The timepoint these fragments come from.
             Normally read from the merge history, which carries it on every
             row; required only when this frame has no merges at all (see the
@@ -229,9 +231,18 @@ def nodes_from_fragments(
     leaf_counts = {}
 
     fragments = fragments.copy()
+    props = skimage.measure.regionprops(fragments)
     # Bounding box of every live label, so a merge only ever touches the
     # sub-volume that can contain the labels involved.
-    bboxes = {int(rp.label): rp.slice for rp in skimage.measure.regionprops(fragments)}
+    bboxes = {int(rp.label): rp.slice for rp in props}
+    # A leaf below size_threshold never enters the graph, so the ILP can never
+    # pick it as an alternative to the merged node above it. It must not count
+    # towards num_leaves, or the merged node would cost more than every
+    # combination of leaves that can actually be selected in its place.
+    leaf_is_candidate = {
+        int(rp.label): not (size_threshold and rp.area < size_threshold)
+        for rp in props
+    }
 
     graph: nx.DiGraph | None = None
     conflict_sets = {}
@@ -264,7 +275,9 @@ def nodes_from_fragments(
         last_costs[c] = cost
         next_costs[a] = cost
         next_costs[b] = cost
-        leaf_counts[c] = leaf_counts.get(a, 1) + leaf_counts.get(b, 1)
+        leaf_counts[c] = leaf_counts.get(
+            a, int(leaf_is_candidate.get(a, True))
+        ) + leaf_counts.get(b, int(leaf_is_candidate.get(b, True)))
 
         if min_cost <= cost <= max_cost:
             # add the new node to the graph, measuring it in its box only
@@ -339,7 +352,10 @@ def nodes_from_fragments(
         adhesion = next_costs.get(node, 1.0)
         graph.nodes[node]["cohesion"] = cohesion
         graph.nodes[node]["adhesion"] = adhesion
-        graph.nodes[node]["num_leaves"] = leaf_counts.get(node, 1)
+        # At least 1: a merged node whose leaves were all below size_threshold
+        # has no candidate leaves to compare against, and a count of 0 would
+        # make its cohesion/adhesion cost vanish.
+        graph.nodes[node]["num_leaves"] = max(1, leaf_counts.get(node, 1))
 
     exclusion_sets = []
 

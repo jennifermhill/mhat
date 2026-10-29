@@ -416,21 +416,19 @@ def _edge_positions(cand_graph, edge) -> tuple[np.ndarray, np.ndarray]:
     return node_position(cand_graph.nodes[u]), node_position(cand_graph.nodes[v])
 
 
-def add_disappear(cand_graph, img_shape):
-    """Mark nodes that may leave the field of view without paying a cost.
+def add_disappear_ignore_attr(cand_graph, n_frames):
+    """Mark the nodes of the last frame as free to disappear.
 
-    ``img_shape`` is (t, *spatial) in world units, so it zips straight against
-    a node's centroid whatever its rank.
+    Nodes in the last frame cannot continue past the end of the movie, so they
+    pay no disappear cost; every other node pays it, wherever it sits relative
+    to the field of view. The appear side is the mirror image
+    (``add_appear_ignore_attr``: first frame only). ``n_frames`` is the number
+    of frames processed.
     """
-    n_frames = img_shape[0]
     for node_id, attrs in cand_graph.nodes(data=True):
         if "time" not in attrs:
             continue  # skip hypernodes
-        out_of_bounds = any(
-            pos > extent
-            for pos, extent in zip(attrs["centroid"], img_shape[1:], strict=True)
-        )
-        if attrs.get("time") == n_frames - 1 or out_of_bounds:
+        if attrs["time"] == n_frames - 1:
             cand_graph.nodes[node_id]["ignore_disappear"] = True
 
 

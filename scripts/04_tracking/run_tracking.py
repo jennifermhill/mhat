@@ -92,8 +92,9 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     confidence_3d = confidence_3d_zarr  # None if no confidence
 
     # max_timepoints truncates the run to a prefix of the movie. img_shape is the
-    # shape actually processed, so the timepoint loops, add_disappear and the
-    # output zarr all follow from it rather than from the zarr on disk.
+    # shape actually processed, so the timepoint loops and the output zarr all
+    # follow from it (and n_frames feeds add_disappear_ignore_attr) rather than
+    # from the zarr on disk.
     img_shape = (n_frames,) + tuple(fragments.shape[1:])
     raw_shape = (n_frames,) + raw_zarr.shape[2:]
     print(f"Raw image shape: {raw_shape}, segmentation shape: {img_shape}, flow_2d shape: {flow_2d_shape if flow_2d_zarr is not None else None}, flow_3d shape: {flow_3d_shape if flow_3d_zarr is not None else None}")
@@ -110,9 +111,6 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     # renumber_merge_history needs the largest fragment id up front; take it one
     # frame at a time rather than holding the whole array.
     max_node_id = max(int(fragments[t].max()) for t in range(n_frames))
-    img_shape_scaled = [img_shape[0]] + [
-        int(img_shape[i] * scale[i]) for i in range(1, len(img_shape))
-    ]
 
     merge_history = create_multihypo_graph.load_merge_history(merge_history_csv_path)
     # Drop merges for timepoints that are not processed. max_node_id above only
@@ -213,7 +211,7 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     all_cand_graph = utils.add_hyperedges(all_cand_graph, divisions=config["divisions"])
     print("Edges after hyperedges: ", all_cand_graph.number_of_edges())
     utils.add_appear_ignore_attr(all_cand_graph)
-    utils.add_disappear(all_cand_graph, img_shape_scaled)
+    utils.add_disappear_ignore_attr(all_cand_graph, n_frames)
     track_graph = motile.TrackGraph(all_cand_graph, frame_attribute="time")
     # Either flow is enough to predict motion. On 3D data this is unchanged in
     # practice -- the assert below refuses a 2D-flow-only 3D run -- but on 2D

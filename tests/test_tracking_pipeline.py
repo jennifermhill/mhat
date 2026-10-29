@@ -68,12 +68,8 @@ def build_candidate_graph(fragments, raw, merge_history, config, scale):
         divisions=config["divisions"],
     )
 
-    img_shape = fragments.shape
-    img_shape_scaled = [img_shape[0]] + [
-        int(img_shape[i] * scale[i]) for i in range(1, len(img_shape))
-    ]
     utils.add_appear_ignore_attr(all_cand_graph)
-    utils.add_disappear(all_cand_graph, img_shape_scaled)
+    utils.add_disappear_ignore_attr(all_cand_graph, fragments.shape[0])
 
     track_graph = motile.TrackGraph(all_cand_graph, frame_attribute="time")
     utils.add_drift_dist_attr(track_graph, drift=0)

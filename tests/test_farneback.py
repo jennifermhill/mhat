@@ -327,3 +327,18 @@ def test_downsample_blurs_detail_finer_than_the_coarse_grid():
     assert out.shape == (2, 16, 16)
     interior = out[:, 2:-2, 2:-2]
     assert np.all(np.abs(interior - 127.5) < 30)  # plain slicing gives 0 or 255
+
+
+def test_normalize_scales_by_global_range_and_rejects_a_constant_movie():
+    import dask.array as da
+
+    from mhat.opticalflow.farneback import normalize_to_uint8
+
+    movie = np.array([[[10.0, 20.0]], [[30.0, 50.0]]], dtype=np.float32)  # (t, y, x)
+    out = normalize_to_uint8(da.from_array(movie, chunks=(1, 1, 2))).compute()
+    assert out.dtype == np.uint8
+    assert out.min() == 0 and out.max() == 255
+    assert out[0, 0, 1] == int((20 - 10) / 40 * 255)  # range spans both frames
+
+    with pytest.raises(ValueError, match="constant"):
+        normalize_to_uint8(da.from_array(np.full((2, 1, 2), 7.0), chunks=-1))

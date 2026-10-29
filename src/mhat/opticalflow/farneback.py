@@ -94,6 +94,24 @@ def downsample_antialiased(frames, factors):
     return blurred[keep]
 
 
+def normalize_to_uint8(frames):
+    """Scale a dask movie to 0-255 ``uint8`` by its global minimum and maximum.
+
+    The two scalars are computed once, here, in a single pass. Left lazy they
+    would sit inside the graph of ``frames``, and every later
+    ``frames[i].compute()`` would redo the reductions over the whole movie.
+    A constant movie has no range to scale (0/0), and a flow on it is
+    meaningless, so it raises.
+    """
+    min_val, max_val = da.compute(frames.min(), frames.max())
+    if max_val == min_val:
+        raise ValueError(
+            f"Cannot normalize a constant movie (every value is {min_val}); "
+            "optical flow on it is undefined."
+        )
+    return ((frames - min_val) / (max_val - min_val) * 255).astype(np.uint8)
+
+
 def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     """In-plane Farneback flow, computed independently on every 2D plane.
 
@@ -108,9 +126,7 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     frames_ds = downsample_antialiased(zarr_img, (ds_factor, ds_factor))
 
     print("Normalizing all frames...")
-    max_val = frames_ds.max()
-    min_val = frames_ds.min()
-    frames_norm = ((frames_ds - min_val) / (max_val - min_val) * 255).astype(np.uint8)
+    frames_norm = normalize_to_uint8(frames_ds)
 
     n_planes = int(np.prod(lead)) if lead else 1
     for plane_no, plane in enumerate(np.ndindex(*lead)):
@@ -253,9 +269,7 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     frames_ds = downsample_antialiased(zarr_img, ds_factor)
 
     print("Normalizing all frames...")
-    max_val = frames_ds.max()
-    min_val = frames_ds.min()
-    frames_norm = ((frames_ds - min_val) / (max_val - min_val) * 255).astype(np.uint8)
+    frames_norm = normalize_to_uint8(frames_ds)
 
     prev_frame = frames_norm[0].compute()
     if config['hyperparams']['enhance_contrast']:

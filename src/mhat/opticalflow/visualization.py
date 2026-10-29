@@ -116,21 +116,21 @@ def generate_flow_frames(flow_zarr, scale_factor=0.1, color_wheel=False):
     # scale_factor = 255.0 / percentile_75
     print(f"Using scale factor for flow visualization: {scale_factor}")
 
-    flow_zarr.create_dataset('flow_frames_XY', shape=(T, *lead, Y, X, 3), chunks=(1, *lead, Y, X, 3), dtype=np.uint8)
-    flow_frames = np.zeros((T, *lead, Y, X, 3), dtype=np.uint8)
-    for i in tqdm(range(T), desc="Generating flow visualization frames"):
-        flow_frame = generate_flow_frame(flow_raw[i, ...], scale_factor=scale_factor)
-        flow_frames[i, ...] = flow_frame
+    flow_frames = flow_zarr.create_dataset(
+        'flow_frames_XY', shape=(T, *lead, Y, X, 3),
+        chunks=(1, *lead, Y, X, 3), dtype=np.uint8,
+    )
 
-        # Add color wheel legend
     if color_wheel:
         legend = create_flow_color_wheel(X, Y, scale_factor=scale_factor)
         legend_h, legend_w = legend.shape[:2]
 
-        # position in bottom right
-        pos_x = X - legend_w
-        pos_y = Y - legend_h
+    # One timepoint at a time, so only one RGB frame is in memory.
+    for i in tqdm(range(T), desc="Generating flow visualization frames"):
+        flow_frame = generate_flow_frame(flow_raw[i, ...], scale_factor=scale_factor)
 
-        flow_frames[..., pos_y:pos_y+legend_h, pos_x:pos_x+legend_w, :] = legend
+        if color_wheel:
+            # legend in the bottom right
+            flow_frame[..., Y - legend_h:, X - legend_w:, :] = legend
 
-    flow_zarr['flow_frames_XY'][:] = flow_frames
+        flow_frames[i] = flow_frame

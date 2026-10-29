@@ -88,8 +88,11 @@ def main(run_dir: Path, raw_path: Path | None = None, compute: bool = False,
             print(f"Flow frames Z path does not exist. Creating at: {path_to_flow_frames_3d_Z}")
             flow_raw = open_flow_raw(flow_zarr, dask=True)  # (vz, vy, vx), legacy stores included
             T, Z, Y, X, _ = flow_raw.shape
-            flow_zarr.create_dataset('flow_frames_Z', shape=(T, Z, Y, X), chunks=(1, Z, Y, X), dtype=np.float32)
-            flow_zarr['flow_frames_Z'][:] = flow_raw[..., 0]  # vz is component 0
+            flow_frames_Z = flow_zarr.create_dataset(
+                'flow_frames_Z', shape=(T, Z, Y, X), chunks=(1, Z, Y, X), dtype=np.float32
+            )
+            for i in range(T):  # one timepoint at a time
+                flow_frames_Z[i] = flow_raw[i, ..., 0]  # vz is component 0
         flow_frames_3d_Z = da.from_zarr(path_to_flow_frames_3d_Z)
 
         if compute:

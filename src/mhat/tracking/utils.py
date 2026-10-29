@@ -260,11 +260,18 @@ def add_cand_edges(
     node_frame_dict = _compute_node_frame_dict(cand_graph)
 
     frames = sorted(node_frame_dict.keys())
-    prev_node_ids = node_frame_dict[frames[0]]
-    prev_kdtree = create_kdtree(cand_graph, prev_node_ids)
+    prev_node_ids = None
+    prev_kdtree = None
     for frame in frames:
         if frame + 1 not in node_frame_dict:
+            # No successor (a gap, or the last frame): the "previous" frame
+            # carried over would be this one, and the next frame with nodes is
+            # not adjacent to it. Rebuild from that frame instead.
+            prev_node_ids = None
             continue
+        if prev_node_ids is None:
+            prev_node_ids = node_frame_dict[frame]
+            prev_kdtree = create_kdtree(cand_graph, prev_node_ids)
         next_node_ids = node_frame_dict[frame + 1]
         next_kdtree = create_kdtree(cand_graph, next_node_ids)
 
@@ -287,32 +294,6 @@ def add_cand_edges(
 
         prev_node_ids = next_node_ids
         prev_kdtree = next_kdtree
-
-
-def relabel_segmentation(
-    solution_nx_graph: nx.DiGraph,
-    segmentation: np.ndarray,
-) -> np.ndarray:
-    """Relabel a segmentation based on tracking results so that nodes in same
-    track share the same id. IDs do change at division.
-
-    Args:
-        solution_nx_graph (nx.DiGraph): Networkx graph with the solution to use
-            for relabeling. Nodes not in graph will be removed from seg.
-        segmentation (np.ndarray): Original (potentially multi-hypothesis)
-            segmentation with dimensions (t,h,[z],y,x), where h is 1 for single
-            input segmentation.
-
-    Returns:
-        np.ndarray: Relabeled segmentation array where nodes in same track share same
-            id with shape (t,1,[z],y,x)
-    """
-    tracked_masks = np.zeros_like(segmentation)
-    for node, data in solution_nx_graph.nodes(data=True):
-        time_frame = data["time"]
-        track_id = data["track_id"]
-        tracked_masks[time_frame][segmentation[time_frame] == node] = track_id
-    return tracked_masks
 
 
 def build_merge_dict(merge_history) -> dict[int, list[int]]:
@@ -409,21 +390,19 @@ def _edge_positions(cand_graph, edge) -> tuple[np.ndarray, np.ndarray]:
     return node_position(cand_graph.nodes[u]), node_position(cand_graph.nodes[v])
 
 
-def add_disappear(cand_graph, img_shape):
-    """Mark nodes that may leave the field of view without paying a cost.
+def add_disappear_ignore_attr(cand_graph, n_frames):
+    """Mark the nodes of the last frame as free to disappear.
 
-    ``img_shape`` is (t, *spatial) in world units, so it zips straight against
-    a node's centroid whatever its rank.
+    Nodes in the last frame cannot continue past the end of the movie, so they
+    pay no disappear cost; every other node pays it, wherever it sits relative
+    to the field of view. The appear side is the mirror image
+    (``add_appear_ignore_attr``: first frame only). ``n_frames`` is the number
+    of frames processed.
     """
-    n_frames = img_shape[0]
     for node_id, attrs in cand_graph.nodes(data=True):
         if "time" not in attrs:
             continue  # skip hypernodes
-        out_of_bounds = any(
-            pos > extent
-            for pos, extent in zip(attrs["centroid"], img_shape[1:], strict=True)
-        )
-        if attrs.get("time") == n_frames - 1 or out_of_bounds:
+        if attrs["time"] == n_frames - 1:
             cand_graph.nodes[node_id]["ignore_disappear"] = True
 
 

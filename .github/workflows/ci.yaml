@@ -116,7 +116,7 @@ jobs:
       - run: uv sync --locked --extra napari
 
       - name: Import the viewer stack
-        # These four are exactly what scripts/04_tracking/visualize_results.py
+        # These three are exactly what scripts/04_tracking/visualize_results.py
         # needs. Before the motile-plugin -> motile-tracker migration, this
         # import failed in every environment we had.
         run: |
@@ -124,7 +124,6 @@ jobs:
           import napari
           from motile_tracker.application_menus import MainApp
           from motile_tracker.data_views.views_coordinator.tracks_viewer import TracksViewer
-          from mhat.visualization.napari_utils import view_run
           print('napari', napari.__version__)
           "
 

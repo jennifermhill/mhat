@@ -255,6 +255,8 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
         confidence_np = confidence_np[:Z, :Y, :X]
 
         output_zarr['flow_raw'][i-1] = flow.astype(np.float32)
+        # Stored as opticalflow3D returns it (a residual, smaller is better);
+        # readers turn it into a score with utils.confidence_score.
         output_zarr['confidence'][i-1] = confidence_np.astype(np.float32)
 
     # Add empty flow and confidence for the last frame (since we compute flow between pairs of frames)

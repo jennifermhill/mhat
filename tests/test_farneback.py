@@ -31,6 +31,7 @@ from mhat.opticalflow.farneback import (
 )
 from mhat.opticalflow.utils import (
     FLOW_CHANNEL_ORDER,
+    confidence_score,
     create_flow_store,
     open_flow_raw,
 )
@@ -222,6 +223,41 @@ def test_2d_components_are_axis_ordered(tmp_path, monkeypatch):
     flow = out["flow_raw"][0]
     np.testing.assert_allclose(flow[..., 0], VY, err_msg="vy (component 0)")
     np.testing.assert_allclose(flow[..., 1], VX, err_msg="vx (component 1)")
+
+
+def test_confidence_score_is_high_for_small_residuals():
+    """opticalflow3D's confidence is a signed residual, smaller |c| = better.
+
+    Gating on the raw value (|c| above a threshold) kept the *least* confident
+    voxels, and nothing failed. The score must rank by |c|, ignore sign, give
+    tied zeros the top score together, and zero out a placeholder frame.
+    """
+    conf = np.array([[0.0, 0.0, 0.5], [-0.1, 0.1, -2.0]], dtype=np.float32)
+    score = confidence_score(conf)
+
+    assert score.shape == conf.shape and score.dtype == np.float32
+    np.testing.assert_allclose(score[0, :2], 1.0)  # tied zeros share the best rank
+    assert score[1, 0] == score[1, 1]  # sign does not matter
+    assert score[0, 0] > score[1, 0] > score[0, 2] > score[1, 2]  # |c| ordering
+    np.testing.assert_allclose(score[1, 2], 1 / conf.size)  # worst: 1/n, not 0
+
+    np.testing.assert_array_equal(confidence_score(np.zeros((2, 3))), 0.0)
+
+
+def test_confidence_score_mask_ranks_only_inside_it():
+    """Background residuals are tiny; ranked against them, every object voxel
+    with a nonzero residual would score near 0 and one gate fits all thresholds.
+    """
+    conf = np.array([1e-12, 2e-12, 3e-12, 0.0, 1e-3, 2e-3, 3e-3, 0.0])
+    inside = np.array([False] * 3 + [True] * 5)
+
+    whole = confidence_score(conf)
+    masked = confidence_score(conf, mask=inside)
+
+    assert whole[4:7].max() < 0.5  # object voxels crushed to the bottom
+    np.testing.assert_allclose(masked[:3], 0.0)  # outside the mask: never passes
+    np.testing.assert_allclose(masked[[3, 7]], 1.0)  # tied zeros, best rank
+    np.testing.assert_allclose(masked[4:7], [0.6, 0.4, 0.2])  # 1 - rank / 5
 
 
 # TODO(publish): delete along with the legacy read path in

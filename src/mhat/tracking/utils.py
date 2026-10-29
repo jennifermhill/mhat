@@ -74,7 +74,7 @@ def nodes_from_segmentation(
     flow_3d: np.ndarray | None = None,
     flow_2d: np.ndarray | None = None,
     confidence_3d: np.ndarray | None = None,
-    z_flow_conf_threshold: float | None = None,
+    z_flow_min_confidence: float | None = None,
     z_flow_min_pass_pixels: int = 10,
     size_threshold: int | None = None,
     tp: int = 0,
@@ -96,15 +96,17 @@ def nodes_from_segmentation(
         flow_2d (np.ndarray | None, optional): A numpy array with 2D flow vectors
             for each pixel in the segmentation. Defaults to None.
 
-        confidence_3d (np.ndarray | None, optional): A per-pixel confidence array
-            corresponding to flow_3d (shape matches flow_3d without the vector axis).
-            If provided with z_flow_conf_threshold, Z flow is computed only over
-            pixels whose |confidence| exceeds the threshold. Nodes with too few
-            passing pixels are marked as z_flow_reliable=False and their drift cost
-            is computed in XY only.
+        confidence_3d (np.ndarray | None, optional): A per-pixel confidence score
+            corresponding to flow_3d (shape matches flow_3d without the vector axis),
+            in [0, 1] with high meaning more confident -- the output of
+            ``mhat.opticalflow.utils.confidence_score`` on this timepoint's stored
+            confidence, not the stored residual itself. If provided with
+            z_flow_min_confidence, Z flow is computed only over pixels whose score
+            is at least that. Nodes with too few passing pixels are marked as
+            z_flow_reliable=False and their drift cost is computed in XY only.
 
-        z_flow_conf_threshold (float | None, optional): Threshold on |confidence|
-            for including a pixel's Z flow in the node average. If None, all in-region
+        z_flow_min_confidence (float | None, optional): Minimum confidence score,
+            in [0, 1], for including a pixel's Z flow in the node average. If None, all in-region
             pixels are included (current default behavior). Defaults to None.
 
         z_flow_min_pass_pixels (int, optional): Minimum number of pixels within a
@@ -178,12 +180,12 @@ def nodes_from_segmentation(
             else:
                 # The axial component exists only in the 3D field, and is the
                 # only one the confidence filter applies to: only in-region
-                # pixels whose |confidence| exceeds z_flow_conf_threshold
-                # contribute to the average.
+                # pixels whose confidence score is at least
+                # z_flow_min_confidence contribute to the average.
                 vz_pixels = flow_3d[sl][region][:, 0]
-                if confidence_3d is not None and z_flow_conf_threshold is not None:
-                    conf_pixels = np.abs(confidence_3d[sl][region])
-                    conf_mask = conf_pixels > z_flow_conf_threshold
+                if confidence_3d is not None and z_flow_min_confidence is not None:
+                    conf_pixels = confidence_3d[sl][region]
+                    conf_mask = conf_pixels >= z_flow_min_confidence
                     n_passing = int(np.sum(conf_mask))
                     if n_passing >= z_flow_min_pass_pixels:
                         flow_z = float(np.mean(vz_pixels[conf_mask]) * scale[1])

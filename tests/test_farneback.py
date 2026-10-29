@@ -26,8 +26,10 @@ import pytest
 import zarr
 
 from mhat.opticalflow.farneback import (
+    downsample_antialiased,
     min_size_for_farneback_3d,
     pad_to_pyramid_minimum,
+    upsample_linear,
 )
 from mhat.opticalflow.utils import (
     FLOW_CHANNEL_ORDER,
@@ -225,6 +227,23 @@ def test_2d_components_are_axis_ordered(tmp_path, monkeypatch):
     np.testing.assert_allclose(flow[..., 1], VX, err_msg="vx (component 1)")
 
 
+@pytest.mark.parametrize("ds, n, size", [(2, 5, 10), (4, 6, 22), (3, 5, 14)])
+def test_upsample_puts_sample_k_at_original_index_k_times_ds(ds, n, size):
+    """A field holding its own original position must come back as that position.
+
+    ``scipy.ndimage.zoom`` stretches first-to-last sample and so reads the flow
+    from up to ``ds - 1`` pixels away at the far edge: finite, smooth, and wrong
+    by an amount that grows with distance, which nothing downstream notices.
+    """
+    ramp = (np.arange(n) * ds).astype(np.float32)
+    field = ramp[:, None] * np.ones((1, 3), np.float32)
+    up = upsample_linear(field[..., None], (ds, 1), (size, 3))
+
+    want = np.minimum(np.arange(size), (n - 1) * ds)  # past the last sample: held
+    np.testing.assert_allclose(up[:, 0, 0], want, atol=1e-5)
+    assert up.shape == (size, 3, 1)
+
+
 def test_confidence_score_is_high_for_small_residuals():
     """opticalflow3D's confidence is a signed residual, smaller |c| = better.
 
@@ -292,3 +311,19 @@ def test_legacy_store_is_reversed_on_read(tmp_path, ndim):
     # Selecting a component in the same subscript would defeat the reversal.
     with pytest.raises(IndexError):
         eager[0, ..., 0]
+
+
+def test_downsample_blurs_detail_finer_than_the_coarse_grid():
+    """Alternating columns carry no coarse structure: plain ``[::2]`` keeps one
+    phase of them (all 0 or all 255), a blurred subsample averages to the middle."""
+    import dask.array as da
+
+    cols = np.tile(np.array([0.0, 255.0], dtype=np.float32), 16)
+    movie = np.broadcast_to(cols, (2, 32, 32)).copy()  # (t, y, x), stripes along x
+
+    out = downsample_antialiased(da.from_array(movie, chunks=(1, 32, 32)), (2, 2))
+    out = out.compute()
+
+    assert out.shape == (2, 16, 16)
+    interior = out[:, 2:-2, 2:-2]
+    assert np.all(np.abs(interior - 127.5) < 30)  # plain slicing gives 0 or 255

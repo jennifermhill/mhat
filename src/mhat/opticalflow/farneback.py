@@ -3,8 +3,8 @@ import warnings
 import cv2
 import dask.array as da
 import numpy as np
+from scipy.ndimage import gaussian_filter
 from tqdm import tqdm
-from scipy.ndimage import zoom
 
 from mhat.opticalflow.utils import enhance_contrast_AHE
 
@@ -30,6 +30,70 @@ def _import_farneback_3d():
     return farneback_3d
 
 
+def upsample_linear(arr, factors, out_shape):
+    """Linearly interpolate a field computed on ``[::factor]`` back to full size.
+
+    Sample ``k`` of the downsampled field sits at original index ``k * factor``,
+    so output index ``j`` reads position ``j / factor``; positions past the last
+    sample hold its value. (``scipy.ndimage.zoom`` aligns the first and last
+    samples instead, which agrees at index 0 and drifts by up to ``factor - 1``
+    original pixels at the far end.)
+
+    Args:
+        arr: The downsampled field. Its first ``len(factors)`` axes are the
+            subsampled spatial ones; any trailing axes (flow components) are
+            carried through.
+        factors: The subsampling factor of each of those axes.
+        out_shape: The full-size length of each of those axes.
+
+    Returns:
+        A float32 array of the original size along the spatial axes.
+    """
+    out = np.asarray(arr, dtype=np.float32)
+    for axis, (factor, size) in enumerate(zip(factors, out_shape, strict=True)):
+        if factor == 1:
+            continue
+        n = out.shape[axis]
+        pos = np.arange(size, dtype=np.float32) / factor
+        lo = np.minimum(pos.astype(int), n - 1)
+        hi = np.minimum(lo + 1, n - 1)
+        frac = np.clip(pos - lo, 0.0, 1.0).astype(np.float32)
+        shape = [1] * out.ndim
+        shape[axis] = size
+        frac = frac.reshape(shape)
+        near, far = np.take(out, lo, axis=axis), np.take(out, hi, axis=axis)
+        out = near * (1 - frac) + far * frac
+    return out
+
+
+def downsample_antialiased(frames, factors):
+    """Subsample the trailing axes of a dask movie after a low-pass blur.
+
+    ``factors`` gives the step for the last ``len(factors)`` axes; leading axes
+    (time, and z when flow is computed per plane) are untouched. Each
+    subsampled axis is first smoothed with a Gaussian of sigma ``factor / 2``,
+    so detail finer than the coarse grid is averaged out instead of aliasing
+    into false structure the flow then tracks. Axes with factor 1 are neither
+    blurred nor sliced. The blur is done per leading index on whole planes or
+    volumes (the trailing axes are rechunked to one chunk), so it needs no
+    overlap between chunks and the volume edge uses ``mode="nearest"``.
+    """
+    factors = tuple(int(f) for f in factors)
+    if all(f == 1 for f in factors):
+        return frames
+    n_lead = frames.ndim - len(factors)
+    sigma = (0.0,) * n_lead + tuple(f / 2 if f > 1 else 0.0 for f in factors)
+    frames = frames.rechunk({ax: -1 for ax in range(n_lead, frames.ndim)})
+    blurred = frames.map_blocks(
+        lambda block: gaussian_filter(
+            block.astype(np.float32), sigma=sigma, mode="nearest"
+        ),
+        dtype=np.float32,
+    )
+    keep = (slice(None),) * n_lead + tuple(slice(None, None, f) for f in factors)
+    return blurred[keep]
+
+
 def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     """In-plane Farneback flow, computed independently on every 2D plane.
 
@@ -41,9 +105,7 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
 
     ds_factor = config.get('downsample_factor', 1)
 
-    leading = (slice(None),) * (1 + len(lead))
-    frames_ds = zarr_img[(*leading, slice(None, None, ds_factor),
-                          slice(None, None, ds_factor))]
+    frames_ds = downsample_antialiased(zarr_img, (ds_factor, ds_factor))
 
     print("Normalizing all frames...")
     max_val = frames_ds.max()
@@ -90,14 +152,9 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
             prev_flow = flow
 
             if ds_factor > 1:
-                # Zoom factors for Y, X, and components
-                zoom_factors = (ds_factor, ds_factor, 1)
-                flow = zoom(flow, zoom_factors, order=1)  # order=1 is bilinear
+                flow = upsample_linear(flow, (ds_factor, ds_factor), (Y, X))
                 # Displacements were measured in downsampled pixels.
                 flow *= ds_factor
-            
-            # Trim any overshoot from upsampling a size ds does not divide.
-            flow = flow[:Y, :X, :]
 
             output_zarr['flow_raw'][(i - 1, *plane)] = flow.astype(np.float32)
 
@@ -193,7 +250,7 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     if pad_z != 0 or pad_y != 0 or pad_x != 0:
         zarr_img = da.pad(zarr_img, ((0,0),(0,pad_z),(0,pad_y),(0,pad_x)), mode='edge')
 
-    frames_ds = zarr_img[:, ::ds_factor[0], ::ds_factor[1], ::ds_factor[2]]
+    frames_ds = downsample_antialiased(zarr_img, ds_factor)
 
     print("Normalizing all frames...")
     max_val = frames_ds.max()
@@ -242,15 +299,15 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
         prev_flow = flow
 
         if any(f > 1 for f in ds_factor):
-            # Zoom factors follow the array axes, (Z, Y, X, components).
-            zoom_factors = (*ds_factor, 1)
-            flow = zoom(flow, zoom_factors, order=1)  # order=1 is bilinear
-            confidence_np = zoom(confidence_np, ds_factor, order=1)
+            # Back to the original size, not the padded one: the padding is
+            # only there to give the pyramid enough slices.
+            flow = upsample_linear(flow, ds_factor, (Z, Y, X))
+            confidence_np = upsample_linear(confidence_np, ds_factor, (Z, Y, X))
             # Displacements were measured in downsampled voxels. Components are
             # stored in axis order, so this is a plain broadcast.
             flow *= np.asarray(ds_factor, dtype=flow.dtype)
         
-        # Unpad, and trim any overshoot from upsampling a size ds does not divide.
+        # Unpad (only needed when nothing was upsampled).
         flow = flow[:Z, :Y, :X, :]
         confidence_np = confidence_np[:Z, :Y, :X]
 

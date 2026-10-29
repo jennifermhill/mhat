@@ -71,16 +71,29 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
         flow_3d_shape = None
         confidence_3d_zarr = None
 
-    def load_timepoint(zarr_arr, timepoint, channel=None):
-        """Load a single timepoint from a zarr, or zeros if it is past the end.
+    def load_timepoint(zarr_arr, timepoint, channel=None, pad_last=False):
+        """Load a single timepoint from a zarr.
 
         Flow zarrs are one frame shorter than the movie (the last frame has no
-        successor), so those timepoints come back as zeros. Passing a channel
-        selects it while reading, so the other channels are never fetched.
+        successor), so with ``pad_last`` that one missing frame comes back as
+        zeros. Anything else past the end raises: a raw movie shorter than the
+        segmentation would otherwise read as all-zero intensity without a word.
+        Passing a channel selects it while reading, so the other channels are
+        never fetched.
         """
         if zarr_arr is None:
             return None
         if timepoint >= zarr_arr.shape[0]:
+            if not (pad_last and timepoint == zarr_arr.shape[0]):
+                raise ValueError(
+                    f"Timepoint {timepoint} was requested, but this array has "
+                    f"only {zarr_arr.shape[0]} frames (shape {zarr_arr.shape})."
+                    + (
+                        " Only the one trailing frame of a flow store may be missing."
+                        if pad_last
+                        else ""
+                    )
+                )
             frame_shape = zarr_arr.shape[1:] if channel is None else zarr_arr.shape[2:]
             return np.zeros(frame_shape, dtype=zarr_arr.dtype)
         return zarr_arr[timepoint] if channel is None else zarr_arr[timepoint, channel]
@@ -165,9 +178,9 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
         # Lazy-load raw, fragment and flow data for this timepoint
         raw_tp = load_timepoint(raw_zarr, timepoint, channel=0)
         frag_tp = load_timepoint(fragments, timepoint)
-        flow_2d_tp = load_timepoint(flow_2d_zarr, timepoint)
-        flow_3d_tp = load_timepoint(flow_3d_zarr, timepoint)
-        conf_3d_tp = load_timepoint(confidence_3d_zarr, timepoint)
+        flow_2d_tp = load_timepoint(flow_2d_zarr, timepoint, pad_last=True)
+        flow_3d_tp = load_timepoint(flow_3d_zarr, timepoint, pad_last=True)
+        conf_3d_tp = load_timepoint(confidence_3d_zarr, timepoint, pad_last=True)
         if conf_3d_tp is not None:
             # Ranked among the candidate voxels (fragments) by default, since
             # background residuals are orders of magnitude smaller than the

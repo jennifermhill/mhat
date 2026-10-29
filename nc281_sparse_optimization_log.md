@@ -160,3 +160,69 @@ Hypothesis: "Within ~0.001 of the old-convention test_full (TE 0.8290 / Purity 0
 TE: 0.8282, TF_mean: 0.8259, Node_Recall: 0.9622, Edge_Recall: 0.9129, Purity: 0.8849
 Verdict: supported — fp 132 (same), fn 100 → 99, fp_edges 183 → 185, fn_edges 211 → 212; the same one-node/one-edge
 ripple as on train. Citable post-fix held-out result.
+
+## Z-flow confidence gate, corrected direction (2026-10-29, cluster, sweep watcher)
+
+Audit item FLOW-2 (`code_audit_2026-10-27.md`), plan `z_conf_sweep_plan.md`. opticalflow3D's
+`confidence` is a residual (`|h|^2 - v.G h`): smaller `|confidence|` = more confident. MHAT stored
+it raw and the old gate kept voxels with `abs(conf) > z_flow_conf_threshold`, so it kept the LEAST
+confident voxels and dropped the best. `confidence_score()` (merged into `experiments` at `fcd6d32`
+/ `7a517eb`) now ranks `|confidence|` within one timepoint — among fragment voxels by default — and
+returns a score in [0, 1] with high = more confident; the gate is `score >= z_flow_min_confidence`.
+`z_flow_conf_threshold` raises. The flow store is unchanged, so nothing was regenerated: these arms
+differ from the wzff runs only in tracking.
+
+Base = wzff's `full_dw100_cw500` (drift 100 / −2000, cohesion −500 / 450, adhesion −100 / 50,
+appear = disappear 50, `size_threshold` 0, seg `2026-07-02_10-32-29_wzfix`, flow `favgfix`), one
+knob varied. Sweep id `zconf`, spec `scratch_configs/sweeps/zconf_nc281_train.toml`, LSF
+155131186-95, `z_flow_min_pass_pixels = 10` throughout except the control. TRAIN only; test not run.
+`none` spells "no gate" as `z_flow_min_confidence = 0.0` with `z_flow_min_pass_pixels = 1`, which is
+exactly the ungated path (score is in [0, 1] so `>= 0.0` is all-True, the masked mean is
+bit-identical to the unmasked one, and a node region always holds >= 1 voxel); it is written that way
+only because the watcher's deployed `launch_sweep.py` snapshot predates the merge and rejects the new
+key as an unknown override. Its reliability line reads `0/2896`, confirming it is ungated.
+
+| label | z_flow_min_confidence | nodes flagged unreliable | TE | TF_mean | Purity | AOGM | fn_edges |
+|---|---|---|---|---|---|---|---|
+| `none` | no gate | 0/2896 (0.0%) | **0.8101** | **0.8326** | **0.9116** | **1804.0** | 250 |
+| `c010` | 0.1 | 208/2896 (7.2%) | 0.8062 | 0.8293 | 0.9112 | 1807.5 | 253 |
+| `c025` | 0.25 | 208/2896 (7.2%) | 0.8062 | 0.8293 | 0.9112 | 1807.5 | 253 |
+| `c050` | 0.5 | 232/2896 (8.0%) | 0.8062 | 0.8293 | 0.9112 | 1807.5 | 253 |
+| `c065` | 0.65 | 328/2896 (11.3%) | 0.8004 | 0.8245 | 0.9047 | 1825.0 | 256 |
+
+Node_Recall 0.9530 for every arm except c065 (0.9527); Edge_Recall 0.9031 / 0.9019 / 0.9019 / 0.9019
+/ 0.9008; Detection F1 flat at 0.9629 (0.9627 for c065) — the gate touches only `drift_dist`, so it
+moves linking and not detection. No GT divisions, so Division F1 is NaN.
+
+### ZC-R1..R5: `z_flow_min_confidence` in {none, 0.1, 0.25, 0.5, 0.65}
+exp_uids: `sweeps/zconf/runs/{none,c010,c025,c050,c065}`
+Hypothesis: "With the gate finally pointing the right way, keeping only the better-converged voxels
+improves the axial drift estimate, so some threshold beats the ungated control"
+Verdict: **falsified** — sel = mean(TE, Purity) is 0.8609 (`none`) > 0.8587 (c010 = c025 = c050) >
+0.8525 (c065). Gating is monotonically harmful and AOGM agrees (1804.0 < 1807.5 < 1825.0). Per the
+plan's stopping rule, no further thresholds were tried and the optional round 2
+(`z_flow_min_pass_pixels`, `z_flow_conf_within_fragments`) was not run.
+
+Three things make this a clean negative rather than a null result:
+
+1. **c010, c025 and c050 produce literally identical solutions** — same node set, same edge set —
+   even though they flag 208, 208 and 232 nodes unreliable. Over 0.1–0.5 the gate changes which
+   voxels are averaged but never changes the answer.
+2. **c010 is bit-identical to the old reversed-gate run** `sweeps/wzff/runs/full_dw100_cw500`
+   (`z_flow_conf_threshold = 1e-7`): 0 node diff, 0 edge diff. Keeping the least confident voxels
+   and keeping the most confident ones select the same tracks, so **the FLOW-2 bug never affected any
+   NC281-sparse number**. That closes the audit item for this dataset.
+3. The gate is far less aggressive at the node level than at the voxel level (0.65 drops 64% of
+   fragment voxels but flags only 11% of nodes), because a node loses its axial flow only when fewer
+   than `z_flow_min_pass_pixels` of its voxels pass, and nodes are large.
+
+So the residual is not informative about axial flow on this data: it correlates with local gradient
+energy (Spearman 0.55 among nonzero residuals, per the plan's frame 0/10 measurements), i.e. it
+partly tracks signal strength rather than uncertainty, and throwing away the "worst" voxels throws
+away real signal. `none` is the setting to carry forward.
+
+Note for the archive: `none` at TE 0.8101 / Purity 0.9116 / TF 0.8326 is slightly *better* than the
+recorded train operating point (`wzff/runs/full_dw100_cw500`, 0.8062 / 0.9112 / 0.8293), because that
+run carried the reversed gate. Its config cannot be rerun as written (`z_flow_conf_threshold` raises),
+so if the no-gate point is adopted the held-out test number needs re-establishing from a runnable
+config; `sweeps/wzff/runs/test_full` (0.8196 / 0.8795 / 0.8350) was produced with the old gate.

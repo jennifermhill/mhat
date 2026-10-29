@@ -147,6 +147,12 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
             "axial flow component, which 2D data does not have. Ignoring them."
         )
         z_flow_min_confidence = None
+    if confidence_3d is None and z_flow_min_confidence is not None:
+        print(
+            "Warning: z_flow_min_confidence is set, but the 3D flow store has no "
+            "'confidence' array to filter on. Z flow will not be filtered."
+        )
+        z_flow_min_confidence = None
     if confidence_3d is not None and z_flow_min_confidence is not None:
         print(
             f"Confidence-based Z flow filtering enabled: min confidence={z_flow_min_confidence}, "

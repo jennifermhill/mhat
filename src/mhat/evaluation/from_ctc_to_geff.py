@@ -112,6 +112,8 @@ def from_ctc_to_geff(
         # the frame's rank alone: it used to sit inside the segmentation-store
         # branch below, so converting 3D markers without exporting a
         # segmentation raised a KeyError from the centroid loop.
+        if t == 0:
+            frame_ndim = frame.ndim
         if t == 0 and frame.ndim == 3:
             node_props["z"] = []
 
@@ -271,7 +273,19 @@ def from_ctc_to_geff(
             scale["z"] = 1.0
     else:
         axis_names = axes
-        scale = {a.name: a.scale for a in axes if a.scale is not None}
+        # An axis without a scale is in voxel units, i.e. scale 1.0. Say so
+        # explicitly rather than leaving it out of the dict, which would
+        # silently store it unscaled next to axes that are in world units.
+        scale = {a.name: (a.scale if a.scale is not None else 1.0) for a in axes}
+        written = {c for c in ("z", "y", "x") if c in node_props}
+        declared = {a.name for a in axes if a.type == "space"}
+        if declared != written:
+            raise ValueError(
+                f"The spatial axes {sorted(declared)} do not match the "
+                f"coordinates of the {frame_ndim}D frames in {ctc_path}, which "
+                f"are {sorted(written)}. The geff would declare axes with no "
+                f"matching node property."
+            )
 
     for coord in ("x", "y", "z"):
         if coord in node_props and coord in scale:

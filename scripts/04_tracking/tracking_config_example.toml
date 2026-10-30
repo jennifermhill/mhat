@@ -37,6 +37,13 @@ disappear_constant = 2.0
 # cand graph creation params
 max_children = 3
 divisions = false
+# Merge costs are rescaled to [0, 1] over the merges stored in the segmentation's
+# merge history (cheapest -> 0, most expensive -> 1), and these two bounds apply
+# to the rescaled values, inclusively. So max_merge_cost is relative to that
+# range, by design: it is one of two handles on how far merging goes, the other
+# being the segmentation's merge_threshold, which sets how many merges the
+# history holds. A value tuned on one segmentation does not carry over to a
+# segmentation made with another merge_threshold.
 min_merge_cost = 0.0
 max_merge_cost = 1.0
 # max distance traveled between frames

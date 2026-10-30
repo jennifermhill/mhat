@@ -118,7 +118,7 @@ def generate_flow_frames(flow_zarr, scale_factor=0.1, color_wheel=False):
 
     flow_frames = flow_zarr.create_dataset(
         'flow_frames_XY', shape=(T, *lead, Y, X, 3),
-        chunks=(1, *lead, Y, X, 3), dtype=np.uint8,
+        chunks=(1, *lead, Y, X, 3), dtype=np.uint8, overwrite=True,
     )
 
     if color_wheel:

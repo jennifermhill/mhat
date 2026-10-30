@@ -493,6 +493,22 @@ def start_run(run_dir: Path, config: dict) -> None:
         toml.dump({**config, COMPLETED_KEY: False}, f)
 
 
+def record_resolved(run_dir: Path, resolved: dict) -> None:
+    """Add a ``[resolved]`` table to a run's ``config.toml``: what the run
+    actually read and used, as opposed to what the user's config said.
+
+    Defaults applied, inputs found on disk, the solver backend and the code
+    version live nowhere else, so a rerun on another machine could not
+    otherwise be compared with this one. Null values are left out (TOML has no
+    null). Replaces a ``resolved`` table copied in from an older config.
+    """
+    path = Path(run_dir) / "config.toml"
+    config = toml.load(path)
+    config["resolved"] = {k: v for k, v in resolved.items() if v is not None}
+    with open(path, "w") as f:
+        toml.dump(config, f)
+
+
 def mark_complete(run_dir: Path) -> None:
     """Record in ``config.toml`` that the run finished."""
     path = run_dir / "config.toml"

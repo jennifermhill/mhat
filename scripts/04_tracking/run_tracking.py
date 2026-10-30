@@ -1,5 +1,6 @@
 import csv
 import argparse
+import importlib.metadata
 from pathlib import Path
 
 import motile
@@ -13,14 +14,43 @@ import networkx as nx
 from mhat.dataset import (
     Dataset,
     mark_complete,
+    record_resolved,
     require_complete,
     require_dir,
     start_run,
 )
 from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.tracking import create_multihypo_graph, solve_with_motile, utils
-from mhat.utils import axes_mismatch, get_axes_metadata, seg_chunks
+from mhat.tracking.solve_with_motile import gurobi_license_status
+from mhat.utils import (
+    axes_mismatch,
+    get_axes_metadata,
+    get_experiment_metadata,
+    seg_chunks,
+)
 from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
+
+
+def code_and_solver_versions() -> dict:
+    """The git commit, ILP backend and library versions, for the run's record.
+
+    Equal-cost ties break differently under Gurobi and SCIP, and the pinned
+    libraries change costs and solutions, so a rerun that differs has to be
+    comparable on these. Anything that cannot be determined is left out.
+    """
+    info = {}
+    try:
+        info.update(get_experiment_metadata())
+    except Exception as exc:  # gitpython missing, or not a git checkout
+        print(f"Code version not recorded: {exc}")
+    uses_gurobi, _ = gurobi_license_status()
+    info["ilp_solver"] = "gurobi" if uses_gurobi else "scip"
+    for package in ("motile", "ilpy", "gurobipy", "funtracks", "geff", "zarr"):
+        try:
+            info[f"{package}_version"] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    return info
 
 
 def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_dir: Path):
@@ -192,6 +222,28 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
             f"Confidence-based Z flow filtering enabled: min confidence={z_flow_min_confidence}, "
             f"min passing pixels={z_flow_min_pass_pixels}"
         )
+
+    # What this run actually used, as opposed to what the config asked for.
+    record_resolved(
+        output_dir,
+        {
+            "flow_kinds": [k for k, d in flow_dirs.items() if d is not None],
+            "n_total_frames": n_total_frames,
+            "n_frames": n_frames,
+            "z_flow_min_confidence": z_flow_min_confidence,
+            "z_flow_min_pass_pixels": z_flow_min_pass_pixels,
+            "z_flow_conf_within_fragments": config.get(
+                "z_flow_conf_within_fragments", True
+            ),
+            "min_merge_cost": config.get(
+                "min_merge_cost", config.get("min_merge_score", 0.0)
+            ),
+            "max_merge_cost": config.get(
+                "max_merge_cost", config.get("max_merge_score", 1.0)
+            ),
+            **code_and_solver_versions(),
+        },
+    )
 
     frag_ids = set()
     for timepoint in range(img_shape[0]):

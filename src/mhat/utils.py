@@ -166,7 +166,8 @@ def get_experiment_metadata():
 
     repo = git.Repo(search_parent_directories=True)
     sha = repo.head.object.hexsha
-    return {"git_hash": sha}
+    # Edits to tracked files make the hash not describe the code that ran.
+    return {"git_hash": sha, "git_dirty": repo.is_dirty(untracked_files=False)}
 
 
 OME_NAMESPACES = {"ome": "http://www.openmicroscopy.org/Schemas/OME/2016-06"}

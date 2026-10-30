@@ -388,22 +388,32 @@ def evaluate_tracking(
             f"would compare different coordinates against each other."
         )
 
-    # The *prediction's* scale is applied to both stores. That is not an
-    # oversight and must not be "fixed" to use each store's own scale: some
-    # ground truths were written in raw pixel coordinates and rely on the
-    # caller to scale them (primary_nk_cells/01_cells declares unit scale while
-    # its predictions are in micrometers). Using each store's own scale there
-    # would put ground truth in pixels and predictions in micrometers and
-    # quietly wreck every metric. Anything else is reported, not acted on --
-    # those stores can be the only copy of their annotations.
-    if gt_own_scale != scale:
-        print(
-            f"Note: {gt_tracks_path} declares scale {gt_own_scale} but the "
-            f"prediction declares {scale}. Using the prediction's for both, "
-            f"which is what every result on disk was computed with. If the "
-            f"ground truth's own scale is the correct one, repair the store "
-            f"in place -- do not delete it."
+    # Node positions are matched as stored, in world units; neither store's
+    # scale is applied to them (funtracks' `scale` only affects segmentations,
+    # which are loaded separately here). The prediction's scale is what is
+    # passed along. So a ground truth declaring a different spatial scale than
+    # the prediction was probably converted from a raw movie with other
+    # metadata, and its positions are in other units -- point matching would
+    # compare them with the prediction's without complaint. Stop, unless the
+    # config says the mismatch is known and harmless
+    # (`allow_gt_scale_mismatch = true`): primary_nk_cells/01_cells declares
+    # unit scale but stores its positions in micrometers already. Never repair
+    # by deleting the store -- it can be the only copy of its annotations.
+    if not np.allclose(gt_own_scale[1:], scale[1:], rtol=1e-6, atol=0.0):
+        msg = (
+            f"{gt_tracks_path} declares spatial scale {gt_own_scale[1:]} but "
+            f"the prediction declares {scale[1:]}. Positions are matched as "
+            f"stored, so if the two are in different units the matching is "
+            f"wrong."
         )
+        if not config.get("allow_gt_scale_mismatch", False):
+            raise ValueError(
+                msg + " If the ground truth's positions are already in the "
+                "prediction's units (e.g. a unit-scale GT in micrometers), set "
+                "`allow_gt_scale_mismatch = true` in the eval config; "
+                "otherwise repair the store in place -- do not delete it."
+            )
+        print(f"Note: {msg} Continuing: allow_gt_scale_mismatch is set.")
 
     # Segmentations are loaded by remap_seg_to_track_ids, not funtracks -- see
     # the note there about funtracks scaling the time index.

@@ -13,7 +13,7 @@ import networkx as nx
 from mhat.dataset import Dataset, require_dir
 from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.tracking import create_multihypo_graph, solve_with_motile, utils
-from mhat.utils import get_axes_metadata, seg_chunks
+from mhat.utils import axes_mismatch, get_axes_metadata, seg_chunks
 from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 
 
@@ -112,6 +112,23 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     raw_shape = (n_frames,) + raw_zarr.shape[2:]
     print(f"Raw image shape: {raw_shape}, segmentation shape: {img_shape}, flow_2d shape: {flow_2d_shape if flow_2d_zarr is not None else None}, flow_3d shape: {flow_3d_shape if flow_3d_zarr is not None else None}")
     axes = get_axes_metadata(seg_zarr_root[seg_group])
+    # The fragments copied the raw movie's axes when they were made, and the
+    # tracking output takes its scale (and so every world-unit cost) from that
+    # copy alone. If the raw metadata was corrected since, the two disagree.
+    # (A raw without axes metadata only has a default, which proves nothing.)
+    diff = (
+        axes_mismatch(axes, get_axes_metadata(raw_zarr))
+        if raw_zarr.attrs.get("axes") is not None
+        else None
+    )
+    if diff:
+        raise ValueError(
+            f"The segmentation {seg_zarr_path}/{seg_group} carries axes that "
+            f"differ from the raw movie's current ones: {diff} (segmentation "
+            f"vs raw). Tracking would use the segmentation's scale. Regenerate "
+            f"the segmentation from the corrected raw, or restore the raw "
+            f"metadata."
+        )
     scale = [axis["scale"] for axis in axes]
     # One source of truth for the rank: the fragments array itself, which the
     # axes metadata above always agrees with. geff axis names, the flow gating

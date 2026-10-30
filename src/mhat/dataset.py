@@ -35,7 +35,7 @@ from typing import Literal
 import toml
 import zarr
 
-from mhat.utils import get_axes_metadata
+from mhat.utils import axes_mismatch, get_axes_metadata
 
 RAW_RECORD = "raw.toml"
 FLOW_KINDS = ("2d", "3d")
@@ -230,8 +230,15 @@ class Dataset:
         share an output directory -- tracking would otherwise read another
         movie's segmentation without complaint whenever the shapes match.
 
+        Also compares the recorded shape and axes (scale, unit) against the live
+        raw movie, when the record has them. Every later stage copies its scale
+        from the raw's axes at the time it runs, so a movie whose metadata was
+        corrected after results exist would otherwise make new stages disagree
+        with old ones without any message.
+
         Raises:
-            ValueError: If ``raw_path`` differs from the recorded one.
+            ValueError: If ``raw_path`` differs from the recorded one, or the
+                raw movie's shape or axes differ from the recorded ones.
         """
         raw_path = absolute_path(self.require_raw_path())
         recorded = self.recorded_raw_path()
@@ -253,6 +260,30 @@ class Dataset:
                 f"but this run reads {raw_path}. Use a separate output_dir for "
                 f"each movie. If the movie itself moved, or you are on another "
                 f"machine, update 'path' in {self.output_dir / RAW_RECORD}."
+            )
+        else:
+            self._check_raw_matches_record()
+
+    def _check_raw_matches_record(self) -> None:
+        record_path = self.output_dir / RAW_RECORD
+        record = toml.load(record_path)
+        raw = self.raw()
+        problems = []
+        if "shape" in record and list(record["shape"]) != list(raw.shape):
+            problems.append(f"shape {record['shape']} recorded vs {list(raw.shape)}")
+        if "axes" in record:
+            diff = axes_mismatch(record["axes"], get_axes_metadata(raw))
+            if diff:
+                problems.append(f"axes: {diff} (recorded vs now)")
+        if problems:
+            raise ValueError(
+                f"The raw movie {self.raw_path} no longer matches {record_path}: "
+                + "; ".join(problems)
+                + ". Segmentations, flows and tracking runs here took their "
+                "scale from the recorded metadata. If the metadata was "
+                "corrected on purpose, update the record to match -- and "
+                "regenerate whatever used the old scale; otherwise use a "
+                "separate output_dir."
             )
 
     def require_raw_path(self) -> Path:

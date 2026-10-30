@@ -12,7 +12,7 @@ from scipy.ndimage import label
 from skimage.segmentation import relabel_sequential, watershed
 from skimage.filters import gaussian
 
-from mhat.dataset import Dataset
+from mhat.dataset import Dataset, mark_complete, start_run
 from mhat.segmentation.agglomerate import (
     WATERZ_CONVENTION,
     agglomerate_frame,
@@ -294,8 +294,7 @@ if __name__ == "__main__":
     output_dir = ds.prepare_run_dir("segmentation", exp_uid)
     print(f"Saving results to {output_dir}")
 
-    with open(output_dir / "config.toml", "w") as config_file:
-        toml.dump(config, config_file)
+    start_run(output_dir, config)
 
     output_root = zarr.open(output_dir / "data.zarr", "a")
     generate_fragments(data_dir, output_root, config["seg_params"])
@@ -308,3 +307,4 @@ if __name__ == "__main__":
         output_root, threshold, merge_history_file,
         neighborhood=config["affinity_params"]["neighborhood"],
     )
+    mark_complete(output_dir)

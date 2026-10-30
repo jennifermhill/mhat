@@ -6,7 +6,7 @@ import dask.array as da
 import zarr
 from tqdm import tqdm
 
-from mhat.dataset import Dataset
+from mhat.dataset import Dataset, mark_complete, start_run
 from mhat.opticalflow.utils import create_flow_store, frame_average, rename_flow_uid
 from mhat.opticalflow.farneback import compute_farneback_flow_2d, compute_farneback_flow_3d
 from mhat.utils import get_axes_metadata
@@ -76,6 +76,15 @@ if __name__ == "__main__":
     # Check for rerun uid
     rerun_uid = config.get("rerun_uid", "")
 
+    # 3D flow needs a 3D movie. Checked here, before any run directory exists:
+    # failing inside calculate_flow would leave a stub run that blocks the uid.
+    ndim = zarr.open(data_dir, mode="r").ndim - 2  # raw is (t, c, *spatial)
+    if config["3d"]["do_3d"] and ndim != 3:
+        raise ValueError(
+            f"3D optical flow needs a 3D movie, but {data_dir} is {ndim}D. "
+            "Set do_3d = false for 2D data; 2D flow is all it has."
+        )
+
     # The 2D and 3D flow share the uid, and a rerun_uid rename lands on it too:
     # check every target before computing either, so nothing is refused halfway.
     for kind in ("2d", "3d"):
@@ -88,11 +97,10 @@ if __name__ == "__main__":
         output_dir = ds.prepare_run_dir("opticalflow", exp_uid, "2d")
         print(f"Saving 2D optical flow results to {output_dir}")
 
-        config_filepath = output_dir / "config.toml"
-        with open(config_filepath, 'w') as config_file:
-            toml.dump(config, config_file)
+        start_run(output_dir, config)
 
         calculate_flow(config["2d"], data_dir, output_dir, do_3d=False)
+        mark_complete(output_dir)
     elif rerun_uid:
         prev_flow_dir = ds.flow_dir(rerun_uid, "2d")
         rename_flow_uid(prev_flow_dir, ds.flow_dir(exp_uid, "2d"), exp_uid)
@@ -102,11 +110,10 @@ if __name__ == "__main__":
         output_dir = ds.prepare_run_dir("opticalflow", exp_uid, "3d")
         print(f"Saving 3D optical flow results to {output_dir}")
 
-        config_filepath = output_dir / "config.toml"
-        with open(config_filepath, 'w') as config_file:
-            toml.dump(config, config_file)
+        start_run(output_dir, config)
 
         calculate_flow(config["3d"], data_dir, output_dir, do_3d=True)
+        mark_complete(output_dir)
     elif rerun_uid:
         prev_flow_dir = ds.flow_dir(rerun_uid, "3d")
         rename_flow_uid(prev_flow_dir, ds.flow_dir(exp_uid, "3d"), exp_uid)

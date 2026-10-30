@@ -10,7 +10,13 @@ import zarr
 import geff
 import networkx as nx
 
-from mhat.dataset import Dataset, require_dir
+from mhat.dataset import (
+    Dataset,
+    mark_complete,
+    require_complete,
+    require_dir,
+    start_run,
+)
 from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.tracking import create_multihypo_graph, solve_with_motile, utils
 from mhat.utils import axes_mismatch, get_axes_metadata, seg_chunks
@@ -26,11 +32,9 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     output_seg_path = output_dir / "pred_seg.zarr"
     merge_history_csv_path = seg_dir / "merge_history.csv"
     normalized_merge_history_csv_path = output_dir / "normalized_merge_history.csv"
-    config_filepath = output_dir / "config.toml"
     output_filepath_geff = output_dir / "pred_tracks.zarr"
 
-    with open(config_filepath, "w") as config_file:
-        toml.dump(config, config_file)
+    start_run(output_dir, config)
 
     seg_group = "fragments"
 
@@ -308,7 +312,7 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
                axis_scales=scale,
                metadata=metadata,
                overwrite=True)
-    
+    mark_complete(output_dir)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -336,6 +340,12 @@ if __name__ == "__main__":
             f"2D optical flow directory {ds.flow_dir(flow_result, '2d')} does not "
             "exist, using 3D flow only."
         )
+    # A killed seg or flow job leaves a run with partial outputs (unwritten
+    # flow frames read as zero flow); refuse it rather than track on it.
+    require_complete(seg_dir, "Segmentation run")
+    for kind, flow_dir in flow_dirs.items():
+        if flow_dir is not None:
+            require_complete(flow_dir, f"{kind.upper()} optical flow run")
 
     exp_uid = config.get("exp_uid")
     if not exp_uid:

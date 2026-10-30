@@ -6,7 +6,13 @@ from pathlib import Path
 import geff
 import toml
 
-from mhat.dataset import SOLUTION_STAGES, Dataset, absolute_path, require_dir
+from mhat.dataset import (
+    SOLUTION_STAGES,
+    Dataset,
+    absolute_path,
+    require_complete,
+    require_dir,
+)
 from mhat.evaluation.evaluate_tracking import compute_ctc_seg, evaluate_tracking
 from mhat.utils import spatial_axis_names
 
@@ -121,6 +127,7 @@ if __name__ == "__main__":
     pred_data_dir = require_dir(
         ds.solution_dir(track_uid, track_stage), f"{track_stage} run"
     )
+    require_complete(pred_data_dir, f"{track_stage} run")
     gt_tracks, gt_seg, ctc_seg_dir = gt_paths(config)
 
     track_metrics = run_evaluation(

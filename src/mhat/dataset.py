@@ -14,7 +14,10 @@ uid::
             evaluation/<label>/            track_metrics.json  eval_config.toml
         ssvm/<uid>/                    weight fits, laid out like tracking runs
 
-A run is a directory holding a ``config.toml``. Each tracking run's config
+A run is a directory holding a ``config.toml``. Its ``completed`` key is false
+from the start of the run until its stage finishes; downstream stages refuse an
+unfinished run, and ``runs()`` leaves it out. A config without the key (a run
+from before the marker) counts as finished. Each tracking run's config
 records the uids of the segmentation and flow runs it read (``seg_result``,
 ``flow_result``); evaluations live inside the tracking (or ssvm) run they score.
 
@@ -38,6 +41,10 @@ import zarr
 from mhat.utils import axes_mismatch, get_axes_metadata
 
 RAW_RECORD = "raw.toml"
+# Key in a run's config.toml: false while the run is in progress (or if it died),
+# true once it finished. Absent in runs from before the marker, which count as
+# complete.
+COMPLETED_KEY = "completed"
 FLOW_KINDS = ("2d", "3d")
 RUN_STAGES = ("segmentation", "opticalflow", "tracking", "ssvm")
 # Stages whose runs are tracking solutions: evaluations nest inside them.
@@ -442,8 +449,9 @@ class Dataset:
     ) -> list[str]:
         """Uids of a stage's ungrouped runs, oldest first (for timestamp uids).
 
-        A run is a subdirectory holding a ``config.toml``; anything else in the
-        stage directory (groups such as ``sweeps/``, caches) is left out.
+        A run is a subdirectory holding a ``config.toml`` that is not marked
+        unfinished; anything else in the stage directory (groups such as
+        ``sweeps/``, caches, runs that never finished) is left out.
         """
         if stage not in RUN_STAGES:
             raise ValueError(f"stage must be one of {RUN_STAGES}, got {stage!r}")
@@ -473,11 +481,54 @@ class Dataset:
         return config["seg_result"], config.get("flow_result")
 
 
+def start_run(run_dir: Path, config: dict) -> None:
+    """Write a new run's ``config.toml``, marked unfinished.
+
+    The run's stage calls ``mark_complete`` as its last step. A run killed
+    partway (a wall-time limit, an OOM, an exception) is left with
+    ``completed = false`` and downstream stages refuse it, instead of reading
+    half-written outputs: an unfilled flow store reads as zero flow.
+    """
+    with open(run_dir / "config.toml", "w") as f:
+        toml.dump({**config, COMPLETED_KEY: False}, f)
+
+
+def mark_complete(run_dir: Path) -> None:
+    """Record in ``config.toml`` that the run finished."""
+    path = run_dir / "config.toml"
+    config = toml.load(path)
+    config[COMPLETED_KEY] = True
+    with open(path, "w") as f:
+        toml.dump(config, f)
+
+
+def is_complete(run_dir: Path) -> bool:
+    """False only for a run marked unfinished. A config with no ``completed``
+    key (every run made before the marker existed) counts as complete.
+    """
+    return bool(toml.load(Path(run_dir) / "config.toml").get(COMPLETED_KEY, True))
+
+
+def require_complete(run_dir: Path, what: str) -> Path:
+    """Return ``run_dir``, or raise if its run was started and never finished."""
+    if not is_complete(run_dir):
+        raise RuntimeError(
+            f"{what} {run_dir} did not finish (its config.toml has "
+            f"{COMPLETED_KEY} = false): the job was killed or failed partway, "
+            f"so its outputs are partial. Rerun it under a new uid. If you know "
+            f"it is in fact complete, set {COMPLETED_KEY} = true in that file."
+        )
+    return run_dir
+
+
 def _config_subdirs(parent: Path) -> list[str]:
+    """Names of the finished runs under ``parent``."""
     if not parent.is_dir():
         return []
     return sorted(
         entry.name
         for entry in os.scandir(parent)
-        if entry.is_dir() and (parent / entry.name / "config.toml").is_file()
+        if entry.is_dir()
+        and (parent / entry.name / "config.toml").is_file()
+        and is_complete(parent / entry.name)
     )

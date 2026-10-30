@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 import zarr
 
-from mhat.dataset import Dataset
+from mhat.dataset import Dataset, mark_complete, require_complete, start_run
 
 SEG_UID = "seg"
 FLOW_UID = "flow"
@@ -102,3 +102,24 @@ def test_run_inside_a_run_is_refused(tmp_path):
     (ds.prepare_run_dir("tracking", "run") / "config.toml").touch()
     with pytest.raises(FileExistsError, match="inside the run"):
         ds.prepare_run_dir("tracking", "run/inner")
+
+
+def test_unfinished_run_is_refused_and_unlisted(tmp_path):
+    """A run killed partway has a config.toml but partial outputs (an unfilled
+    flow store reads as zero flow), so downstream stages must not take it. Runs
+    from before the marker have no `completed` key and must still count.
+    """
+    ds = Dataset(output_dir=tmp_path)
+    started = ds.prepare_run_dir("tracking", "started")
+    start_run(started, {"max_edge_distance": 50})
+    finished = ds.prepare_run_dir("tracking", "finished")
+    start_run(finished, {"max_edge_distance": 50})
+    mark_complete(finished)
+    legacy = ds.prepare_run_dir("tracking", "legacy")
+    (legacy / "config.toml").write_text("max_edge_distance = 50\n")
+
+    with pytest.raises(RuntimeError, match="did not finish"):
+        require_complete(started, "Tracking run")
+    require_complete(finished, "Tracking run")
+    require_complete(legacy, "Tracking run")
+    assert ds.runs("tracking") == ["finished", "legacy"]

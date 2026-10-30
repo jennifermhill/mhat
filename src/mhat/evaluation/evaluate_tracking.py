@@ -165,6 +165,60 @@ matchers_dict = {
     "ctc": matchers.CTCMatcher,
 }
 
+# The one threshold key each matcher takes. `point_to_seg` and `ctc` take none:
+# a point matches the label it falls in, and the CTC rule is fixed.
+MATCHER_THRESHOLD_KEYS = {"point": "point_threshold", "iou": "iou_threshold"}
+
+# Keys from before the thresholds were named for their matcher.
+RETIRED_THRESHOLD_KEYS = {
+    "match_threshold": "point_threshold",
+    "threshold": "point_threshold",
+}
+
+
+def make_matcher(config):
+    """The traccuracy matcher the eval config asks for.
+
+    Each matcher has its own threshold key, valid only with it:
+    ``point_threshold`` (``point``: the largest pred-to-GT distance that still
+    matches, in the scaled position units; required) and ``iou_threshold``
+    (``iou``: the smallest IoU that matches; optional, traccuracy's default is
+    0.6). ``point_to_seg`` and ``ctc`` take no threshold. A threshold key set
+    for a matcher that doesn't use it raises, so it can't be silently ignored.
+    """
+    matcher = config["matcher"]
+    for old, new in RETIRED_THRESHOLD_KEYS.items():
+        if old in config:
+            raise ValueError(
+                f"The eval config key `{old}` was replaced by `{new}` "
+                f"(for matcher = \"point\"); `iou_threshold` is the key for "
+                f"matcher = \"iou\"."
+            )
+    own_key = MATCHER_THRESHOLD_KEYS.get(matcher)
+    for key in MATCHER_THRESHOLD_KEYS.values():
+        if key in config and key != own_key:
+            uses = [m for m, k in MATCHER_THRESHOLD_KEYS.items() if k == key][0]
+            raise ValueError(
+                f"`{key}` only applies to matcher = \"{uses}\", but matcher is "
+                f"\"{matcher}\"."
+                + (
+                    f" Use `{own_key}`."
+                    if own_key
+                    else f" The \"{matcher}\" matcher takes no threshold."
+                )
+            )
+    if matcher == "point" and "point_threshold" not in config:
+        raise ValueError(
+            "matcher = \"point\" needs `point_threshold`, the largest "
+            "distance between a predicted and a ground-truth point that still "
+            "counts as a match."
+        )
+    kwargs = {"threshold": config["point_threshold"]} if matcher == "point" else {}
+    if matcher == "iou" and "iou_threshold" in config:
+        kwargs["iou_threshold"] = config["iou_threshold"]
+    return matchers_dict[matcher](**kwargs)
+
+
 def build_node_id_lut(graph):
     """Lookup table from segmentation label (= graph node id) to ``track_id``.
 
@@ -226,14 +280,17 @@ def remap_seg_to_track_ids(graph, seg_path):
     lut = build_node_id_lut(graph)
     segmentation = zarr.open(str(seg_path), mode="r")
     remapped = np.zeros(segmentation.shape, dtype=lut.dtype)
-    checked = False
+    # Check the first two frames that have nodes: a store whose labels restart
+    # from 0 in the second frame passes a first-frame check alone, while one
+    # that matches in both is very unlikely to be off later.
+    n_checked = 0
     for t in range(segmentation.shape[0]):
         frame = np.asarray(segmentation[t])
-        if not checked:
+        if n_checked < 2:
             nodes_here = [n for n, d in graph.nodes(data=True) if int(d["time"]) == t]
             if nodes_here:
                 _check_labeled_by_node_id(frame, nodes_here, seg_path, t)
-                checked = True
+                n_checked += 1
         remapped[t] = _apply_lut(frame, lut, seg_path)
     return remapped
 
@@ -260,18 +317,13 @@ def _check_labeled_by_node_id(frame, nodes, seg_path, t, sample=5):
     """Fail loudly if a segmentation frame is not labeled by graph node id.
 
     Every node in a frame came from an object in that frame, so under the
-    convention its node id must appear as a label. A store written before the
-    convention is labeled by track_id instead, where the node ids are absent --
-    which would otherwise map every object to background in silence.
+    convention its node id must appear as a label.
     """
     missing = [n for n in nodes[:sample] if not np.any(frame == n)]
     if missing:
         raise ValueError(
             f"Segmentation at {seg_path} is not labeled by graph node id: "
-            f"node ids {missing} have no pixels in frame {t}. Stores written "
-            f"before this convention labeled the segmentation by track_id -- "
-            f"delete the tracks store and its segmentation and let them be "
-            f"regenerated."
+            f"node ids {missing} have no pixels in frame {t}."
         )
 
 
@@ -384,11 +436,20 @@ def read_name_map_and_scale(tracks_path: Path):
     metadata = geff.GeffMetadata.read(tracks_path)
     axes = metadata.axes
     if axes is None:
-        # No axes metadata at all: fall back to unit-scale 3D, which is what
-        # every store predating this metadata was.
+        # No axes metadata at all: fall back to unit scale, with the rank taken
+        # from which of z/y/x the store has as node properties. Hardcoding 3D
+        # here would hand a 2D store the silent ndim mismatch described above.
+        props = zarr.open(str(tracks_path), mode="r")["nodes/props"]
+        spatial = [c for c in ("z", "y", "x") if c in props]
+        if spatial not in (["y", "x"], ["z", "y", "x"]):
+            raise ValueError(
+                f"{tracks_path} has no axes metadata and its node properties "
+                f"{list(props)} do not include y and x (optionally with z), so "
+                f"its rank cannot be determined."
+            )
         return (
-            {"time": "time", "pos": ["z", "y", "x"]},
-            [1.0, 1.0, 1.0, 1.0],
+            {"time": "time", "pos": spatial},
+            [1.0] * (len(spatial) + 1),
         )
 
     node_name_map = {"time": "time", "pos": spatial_axis_names(axes)}
@@ -424,10 +485,30 @@ def load_tracking_graphs(
             ``pred_tracks.zarr`` and, optionally, ``pred_seg.zarr``.
 
     Returns:
-        tuple: (gt_graph, pred_graph, scale) where the graphs are
-        ``traccuracy.TrackingGraph`` objects and scale is the per-axis scale
-        read from the predicted geff metadata.
+        results (dict): Dictionary of metric results.
     """
+
+    # Validate the config before the (slow) graph and segmentation loads, so a
+    # typo costs seconds rather than the full load time.
+    if "matcher" not in config:
+        raise ValueError(
+            "The eval config must set `matcher` explicitly "
+            f"({list(matchers_dict)}). There is no default."
+        )
+    matcher = config["matcher"]
+    if matcher not in matchers_dict:
+        raise ValueError(
+            f"Invalid matcher specified: {matcher}\n"
+            f"Valid matchers are: {list(matchers_dict)}"
+        )
+    metrics = config.get("metrics", ["basic", "track_overlap"])
+    for metric in metrics:
+        if metric not in metrics_dict:
+            raise ValueError(
+                f"Invalid metric specified: {metric}\n"
+                f"Valid metrics are: {list(metrics_dict)}"
+            )
+    matcher_obj = make_matcher(config)
 
     # Each store's name map is built from its own metadata, so a GT/pred axis
     # divergence fails loudly here rather than silently mis-mapping one of them
@@ -443,22 +524,32 @@ def load_tracking_graphs(
             f"would compare different coordinates against each other."
         )
 
-    # The *prediction's* scale is applied to both stores. That is not an
-    # oversight and must not be "fixed" to use each store's own scale: some
-    # ground truths were written in raw pixel coordinates and rely on the
-    # caller to scale them (primary_nk_cells/01_cells declares unit scale while
-    # its predictions are in micrometers). Using each store's own scale there
-    # would put ground truth in pixels and predictions in micrometers and
-    # quietly wreck every metric. Anything else is reported, not acted on --
-    # those stores can be the only copy of their annotations.
-    if gt_own_scale != scale:
-        print(
-            f"Note: {gt_tracks_path} declares scale {gt_own_scale} but the "
-            f"prediction declares {scale}. Using the prediction's for both, "
-            f"which is what every result on disk was computed with. If the "
-            f"ground truth's own scale is the correct one, repair the store "
-            f"in place -- do not delete it."
+    # Node positions are matched as stored, in world units; neither store's
+    # scale is applied to them (funtracks' `scale` only affects segmentations,
+    # which are loaded separately here). The prediction's scale is what is
+    # passed along. So a ground truth declaring a different spatial scale than
+    # the prediction was probably converted from a raw movie with other
+    # metadata, and its positions are in other units -- point matching would
+    # compare them with the prediction's without complaint. Stop, unless the
+    # config says the mismatch is known and harmless
+    # (`allow_gt_scale_mismatch = true`): primary_nk_cells/01_cells declares
+    # unit scale but stores its positions in micrometers already. Never repair
+    # by deleting the store -- it can be the only copy of its annotations.
+    if not np.allclose(gt_own_scale[1:], scale[1:], rtol=1e-6, atol=0.0):
+        msg = (
+            f"{gt_tracks_path} declares spatial scale {gt_own_scale[1:]} but "
+            f"the prediction declares {scale[1:]}. Positions are matched as "
+            f"stored, so if the two are in different units the matching is "
+            f"wrong."
         )
+        if not config.get("allow_gt_scale_mismatch", False):
+            raise ValueError(
+                msg + " If the ground truth's positions are already in the "
+                "prediction's units (e.g. a unit-scale GT in micrometers), set "
+                "`allow_gt_scale_mismatch = true` in the eval config; "
+                "otherwise repair the store in place -- do not delete it."
+            )
+        print(f"Note: {msg} Continuing: allow_gt_scale_mismatch is set.")
 
     # Segmentations are loaded by remap_seg_to_track_ids, not funtracks -- see
     # the note there about funtracks scaling the time index.
@@ -565,7 +656,7 @@ def evaluate_tracking(
     results, matched = run_metrics(
         gt_graph,
         pred_graph,
-        matcher=build_matcher(config),
+        matcher=matcher_obj,
         metrics=[metrics_dict[m]() for m in metrics],
     )
 

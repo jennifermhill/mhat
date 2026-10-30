@@ -45,8 +45,8 @@ def create_flow_color_wheel(width, height, scale_factor=0.1):
             # makes the center dimmer, edges brighter
             value = int(normalized_distance * 255)
             
-            # convert HSV to BGR for this pixel
-            color = cv2.cvtColor(np.uint8([[[hue, saturation, value]]]), cv2.COLOR_HSV2BGR)[0][0]
+            # convert HSV to RGB for this pixel
+            color = cv2.cvtColor(np.uint8([[[hue, saturation, value]]]), cv2.COLOR_HSV2RGB)[0][0]
             legend[y, x] = color
     
     # add a thin border around the wheel
@@ -81,7 +81,7 @@ def create_flow_color_wheel(width, height, scale_factor=0.1):
 def generate_flow_frame(flow, scale_factor=0.1):
     """Color-wheel image of one flow timepoint, (*lead, y, x, c) -> (*lead, y, x, 3).
 
-    ``lead`` is the z axis for 3D flow and empty for 2D, so the HSV->BGR loop
+    ``lead`` is the z axis for 3D flow and empty for 2D, so the HSV->RGB loop
     below runs once per z slice in 3D and exactly once in 2D (``np.ndindex()``
     with no arguments yields one empty index).
     """
@@ -97,7 +97,7 @@ def generate_flow_frame(flow, scale_factor=0.1):
 
     rgb = np.zeros_like(hsv, dtype=np.uint8)  # initialize rgb image
     for plane in np.ndindex(*lead):
-        rgb[plane] = cv2.cvtColor(hsv[plane], cv2.COLOR_HSV2BGR)  # convert hsv to bgr
+        rgb[plane] = cv2.cvtColor(hsv[plane], cv2.COLOR_HSV2RGB)  # convert hsv to rgb
 
     # Create a copy of the flow visualization
     final_frame = rgb.copy()
@@ -118,7 +118,7 @@ def generate_flow_frames(flow_zarr, scale_factor=0.1, color_wheel=False):
 
     flow_frames = flow_zarr.create_dataset(
         'flow_frames_XY', shape=(T, *lead, Y, X, 3),
-        chunks=(1, *lead, Y, X, 3), dtype=np.uint8,
+        chunks=(1, *lead, Y, X, 3), dtype=np.uint8, overwrite=True,
     )
 
     if color_wheel:

@@ -1,11 +1,18 @@
 import argparse
 import json
+import warnings
 from pathlib import Path
 
 import geff
 import toml
 
-from mhat.dataset import SOLUTION_STAGES, Dataset, absolute_path, require_dir
+from mhat.dataset import (
+    SOLUTION_STAGES,
+    Dataset,
+    absolute_path,
+    require_complete,
+    require_dir,
+)
 from mhat.evaluation.diagnostics import run_diagnostics
 from mhat.evaluation.evaluate_tracking import compute_ctc_seg, evaluate_tracking
 from mhat.evaluation.linajea_metrics import (
@@ -181,6 +188,12 @@ def run_evaluation(config, gt_tracks, gt_seg, ctc_seg_dir, pred_data_dir):
             print(f"SEG measured on {seg_dir} (seg_track_result)")
         pred_seg_path = seg_dir / "pred_seg.zarr"
         if ctc_seg_dir is not None and pred_seg_path.exists():
+        pred_seg_path = pred_data_dir / "pred_seg.zarr"
+        if ctc_seg_dir is None:
+            print("Skipping SEG: no ctc_seg_dir given")
+        elif not pred_seg_path.exists():
+            print(f"Skipping SEG: no {pred_seg_path}")
+        else:
             seg_score = compute_ctc_seg(ctc_seg_dir, pred_seg_path)
             if seg_score is not None:
                 track_metrics.setdefault("CTCMetrics", {})["SEG"] = seg_score
@@ -207,6 +220,7 @@ def evaluate(config):
     pred_data_dir = require_dir(
         ds.solution_dir(track_uid, track_stage), f"{track_stage} run"
     )
+    require_complete(pred_data_dir, f"{track_stage} run")
     gt_tracks, gt_seg, ctc_seg_dir = gt_paths(config)
 
     track_metrics, matched = run_evaluation(

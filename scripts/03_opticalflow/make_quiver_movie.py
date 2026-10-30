@@ -1,10 +1,17 @@
 """Render a movie of confidence-masked quiver plots of one z slice of a 3D flow.
 
 Each frame is a matplotlib quiver plot of the in-plane flow, with the arrows
-colored by direction on a cyclic colormap and drawn to scale in the data's
-units. A timestamp sits in the top-left corner, and a legend in another corner:
-a color ring giving the color of every direction, and eight arrows at
-``scale_bar_velocity`` showing how arrow length relates to speed.
+colored by direction on a cyclic colormap. A timestamp sits in the top-left
+corner, and a legend in the bottom-right corner by default (``legend_corner``;
+avoid top-left, where it overlaps the timestamp): a color ring giving the color
+of every direction, and eight arrows at ``scale_bar_velocity`` showing how arrow
+length relates to speed.
+
+Arrow length is a speed, not the displacement between frames: the speed (in
+position units per ``t_scale_unit``) divided by ``quiver_scale``, drawn as a
+length in position units. So an arrow's length need not equal the distance the
+cell actually moved. The data arrows and the legend arrows share this scaling,
+so read speeds against the legend.
 
 Flow frame ``t`` is the motion from raw frame ``t`` to ``t + 1``, and is
 labeled with frame ``t``'s time. The last flow frame is an all-zero placeholder;

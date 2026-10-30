@@ -47,6 +47,12 @@ def load_merge_history(merge_path: Path) -> np.ndarray:
 def normalize_costs(merge_history: np.ndarray) -> np.ndarray:
     """Normalize the costs in the merge history to be between 0 and 1.
 
+    The range is that of the merges in the history given, so what a normalized
+    cost (and ``min_cost`` / ``max_cost`` on it) means depends on how many
+    merges the segmentation recorded (its ``merge_threshold``) and on how many
+    frames are included. This is intended: ``merge_threshold`` and
+    ``max_merge_cost`` are two handles on the upper limit of merging.
+
     Args:
         merge_history (np.ndarray): The merge history array with shape (4, N)
             where N is the number of merges. The columns are a, b, c, cost.
@@ -198,7 +204,9 @@ def nodes_from_fragments(
         min_cost (float, optional): Excludes candidates that are merged with a
             cost lower than min_cost from the graph. Defaults to 0.0.
         max_cost (float, optional): Exclude candidates that are merged with a
-            cost higher than max_cost from the graph. Defaults to 0.5.
+            cost higher than max_cost from the graph (inclusive). The cost is
+            normalized over the stored merge history (see ``normalize_costs``),
+            so this is relative to that range by design. Defaults to 0.5.
         flow_2d (np.ndarray, optional): 2D optical flow array for the timepoint
             of the fragments. Defaults to None.
         flow_3d (np.ndarray, optional): 3D optical flow array for the timepoint

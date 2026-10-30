@@ -73,7 +73,7 @@ dependencies = [
   "geff-spec>=1.2,<2",
   "traccuracy>=0.4.3,<0.5",
   # --- arrays, imaging, IO ----------------------------------------------------
-  # zarr <3 because src/mhat/data.py and the stage 02/03 scripts use v2-only
+  # zarr <3 because the stage 02/03 scripts use v2-only
   # APIs (NestedDirectoryStore, storage.contains_array, create_dataset(overwrite=)).
   # motile-tracker and funtracks both allow <4, so zarr 3 is a later, separate move.
   "zarr>=2.18.7,<3",

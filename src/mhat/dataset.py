@@ -14,7 +14,10 @@ uid::
             evaluation/<label>/            track_metrics.json  eval_config.toml
         ssvm/<uid>/                    weight fits, laid out like tracking runs
 
-A run is a directory holding a ``config.toml``. Each tracking run's config
+A run is a directory holding a ``config.toml``. Its ``completed`` key is false
+from the start of the run until its stage finishes; downstream stages refuse an
+unfinished run, and ``runs()`` leaves it out. A config without the key (a run
+from before the marker) counts as finished. Each tracking run's config
 records the uids of the segmentation and flow runs it read (``seg_result``,
 ``flow_result``); evaluations live inside the tracking (or ssvm) run they score.
 
@@ -35,9 +38,13 @@ from typing import Literal
 import toml
 import zarr
 
-from mhat.utils import get_axes_metadata
+from mhat.utils import axes_mismatch, get_axes_metadata
 
 RAW_RECORD = "raw.toml"
+# Key in a run's config.toml: false while the run is in progress (or if it died),
+# true once it finished. Absent in runs from before the marker, which count as
+# complete.
+COMPLETED_KEY = "completed"
 FLOW_KINDS = ("2d", "3d")
 RUN_STAGES = ("segmentation", "opticalflow", "tracking", "ssvm")
 # Stages whose runs are tracking solutions: evaluations nest inside them.
@@ -230,8 +237,15 @@ class Dataset:
         share an output directory -- tracking would otherwise read another
         movie's segmentation without complaint whenever the shapes match.
 
+        Also compares the recorded shape and axes (scale, unit) against the live
+        raw movie, when the record has them. Every later stage copies its scale
+        from the raw's axes at the time it runs, so a movie whose metadata was
+        corrected after results exist would otherwise make new stages disagree
+        with old ones without any message.
+
         Raises:
-            ValueError: If ``raw_path`` differs from the recorded one.
+            ValueError: If ``raw_path`` differs from the recorded one, or the
+                raw movie's shape or axes differ from the recorded ones.
         """
         raw_path = absolute_path(self.require_raw_path())
         recorded = self.recorded_raw_path()
@@ -253,6 +267,30 @@ class Dataset:
                 f"but this run reads {raw_path}. Use a separate output_dir for "
                 f"each movie. If the movie itself moved, or you are on another "
                 f"machine, update 'path' in {self.output_dir / RAW_RECORD}."
+            )
+        else:
+            self._check_raw_matches_record()
+
+    def _check_raw_matches_record(self) -> None:
+        record_path = self.output_dir / RAW_RECORD
+        record = toml.load(record_path)
+        raw = self.raw()
+        problems = []
+        if "shape" in record and list(record["shape"]) != list(raw.shape):
+            problems.append(f"shape {record['shape']} recorded vs {list(raw.shape)}")
+        if "axes" in record:
+            diff = axes_mismatch(record["axes"], get_axes_metadata(raw))
+            if diff:
+                problems.append(f"axes: {diff} (recorded vs now)")
+        if problems:
+            raise ValueError(
+                f"The raw movie {self.raw_path} no longer matches {record_path}: "
+                + "; ".join(problems)
+                + ". Segmentations, flows and tracking runs here took their "
+                "scale from the recorded metadata. If the metadata was "
+                "corrected on purpose, update the record to match -- and "
+                "regenerate whatever used the old scale; otherwise use a "
+                "separate output_dir."
             )
 
     def require_raw_path(self) -> Path:
@@ -411,8 +449,9 @@ class Dataset:
     ) -> list[str]:
         """Uids of a stage's ungrouped runs, oldest first (for timestamp uids).
 
-        A run is a subdirectory holding a ``config.toml``; anything else in the
-        stage directory (groups such as ``sweeps/``, caches) is left out.
+        A run is a subdirectory holding a ``config.toml`` that is not marked
+        unfinished; anything else in the stage directory (groups such as
+        ``sweeps/``, caches, runs that never finished) is left out.
         """
         if stage not in RUN_STAGES:
             raise ValueError(f"stage must be one of {RUN_STAGES}, got {stage!r}")
@@ -439,14 +478,74 @@ class Dataset:
         """The ``(seg_uid, flow_uid)`` a tracking (or ssvm) run read;
         ``flow_uid`` is ``None`` for a run without optical flow."""
         config = toml.load(self.solution_dir(track_uid, stage) / "config.toml")
-        return config["seg_result"], config.get("flow_result")
+        # Absent (older runs) or "" (set on purpose) both mean no optical flow.
+        return config["seg_result"], config.get("flow_result") or None
+
+
+def start_run(run_dir: Path, config: dict) -> None:
+    """Write a new run's ``config.toml``, marked unfinished.
+
+    The run's stage calls ``mark_complete`` as its last step. A run killed
+    partway (a wall-time limit, an OOM, an exception) is left with
+    ``completed = false`` and downstream stages refuse it, instead of reading
+    half-written outputs: an unfilled flow store reads as zero flow.
+    """
+    with open(run_dir / "config.toml", "w") as f:
+        toml.dump({**config, COMPLETED_KEY: False}, f)
+
+
+def record_resolved(run_dir: Path, resolved: dict) -> None:
+    """Add a ``[resolved]`` table to a run's ``config.toml``: what the run
+    actually read and used, as opposed to what the user's config said.
+
+    Defaults applied, inputs found on disk, the solver backend and the code
+    version live nowhere else, so a rerun on another machine could not
+    otherwise be compared with this one. Null values are left out (TOML has no
+    null). Replaces a ``resolved`` table copied in from an older config.
+    """
+    path = Path(run_dir) / "config.toml"
+    config = toml.load(path)
+    config["resolved"] = {k: v for k, v in resolved.items() if v is not None}
+    with open(path, "w") as f:
+        toml.dump(config, f)
+
+
+def mark_complete(run_dir: Path) -> None:
+    """Record in ``config.toml`` that the run finished."""
+    path = run_dir / "config.toml"
+    config = toml.load(path)
+    config[COMPLETED_KEY] = True
+    with open(path, "w") as f:
+        toml.dump(config, f)
+
+
+def is_complete(run_dir: Path) -> bool:
+    """False only for a run marked unfinished. A config with no ``completed``
+    key (every run made before the marker existed) counts as complete.
+    """
+    return bool(toml.load(Path(run_dir) / "config.toml").get(COMPLETED_KEY, True))
+
+
+def require_complete(run_dir: Path, what: str) -> Path:
+    """Return ``run_dir``, or raise if its run was started and never finished."""
+    if not is_complete(run_dir):
+        raise RuntimeError(
+            f"{what} {run_dir} did not finish (its config.toml has "
+            f"{COMPLETED_KEY} = false): the job was killed or failed partway, "
+            f"so its outputs are partial. Rerun it under a new uid. If you know "
+            f"it is in fact complete, set {COMPLETED_KEY} = true in that file."
+        )
+    return run_dir
 
 
 def _config_subdirs(parent: Path) -> list[str]:
+    """Names of the finished runs under ``parent``."""
     if not parent.is_dir():
         return []
     return sorted(
         entry.name
         for entry in os.scandir(parent)
-        if entry.is_dir() and (parent / entry.name / "config.toml").is_file()
+        if entry.is_dir()
+        and (parent / entry.name / "config.toml").is_file()
+        and is_complete(parent / entry.name)
     )

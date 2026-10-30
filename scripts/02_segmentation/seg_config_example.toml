@@ -7,6 +7,10 @@ output_dir = "/path/to/results/movie/"
 # run under the same uid, delete its directory first.
 # exp_uid = "my_seg"
 
+# Merges are recorded up to this waterz score. Tracking rescales the recorded
+# costs to [0, 1] and filters them with its max_merge_cost, so this and
+# max_merge_cost together set the upper limit of merging; changing this changes
+# what a given max_merge_cost admits.
 merge_threshold = 1.0
 
 # segmentation parameters

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import pickle
+import importlib.metadata
 from pathlib import Path
 
 import motile
@@ -14,12 +15,48 @@ import zarr
 import geff
 import networkx as nx
 
-from mhat.dataset import Dataset, require_dir
+from mhat.dataset import (
+    Dataset,
+    mark_complete,
+    record_resolved,
+    require_complete,
+    require_dir,
+    start_run,
+)
 from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.tracking import create_multihypo_graph, solve_with_motile, utils
+from mhat.tracking.config_schema import validate_tracking_config
+from mhat.tracking.solve_with_motile import gurobi_license_status
 from mhat.tracking.utils import report_graph_statistics
-from mhat.utils import get_axes_metadata, seg_chunks
+from mhat.utils import (
+    axes_mismatch,
+    get_axes_metadata,
+    get_experiment_metadata,
+    seg_chunks,
+)
 from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
+
+
+def code_and_solver_versions() -> dict:
+    """The git commit, ILP backend and library versions, for the run's record.
+
+    Equal-cost ties break differently under Gurobi and SCIP, and the pinned
+    libraries change costs and solutions, so a rerun that differs has to be
+    comparable on these. Anything that cannot be determined is left out.
+    """
+    info = {}
+    try:
+        info.update(get_experiment_metadata())
+    except Exception as exc:  # gitpython missing, or not a git checkout
+        print(f"Code version not recorded: {exc}")
+    uses_gurobi, _ = gurobi_license_status()
+    info["ilp_solver"] = "gurobi" if uses_gurobi else "scip"
+    for package in ("motile", "ilpy", "gurobipy", "funtracks", "geff", "zarr"):
+        try:
+            info[f"{package}_version"] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    return info
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +271,23 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
     raw_shape = (n_frames,) + raw_zarr.shape[2:]
     print(f"Raw image shape: {raw_shape}, segmentation shape: {img_shape}, flow_2d shape: {flow_2d_shape if flow_2d_zarr is not None else None}, flow_3d shape: {flow_3d_shape if flow_3d_zarr is not None else None}")
     axes = get_axes_metadata(seg_zarr_root[seg_group])
+    # The fragments copied the raw movie's axes when they were made, and the
+    # tracking output takes its scale (and so every world-unit cost) from that
+    # copy alone. If the raw metadata was corrected since, the two disagree.
+    # (A raw without axes metadata only has a default, which proves nothing.)
+    diff = (
+        axes_mismatch(axes, get_axes_metadata(raw_zarr))
+        if raw_zarr.attrs.get("axes") is not None
+        else None
+    )
+    if diff:
+        raise ValueError(
+            f"The segmentation {seg_zarr_path}/{seg_group} carries axes that "
+            f"differ from the raw movie's current ones: {diff} (segmentation "
+            f"vs raw). Tracking would use the segmentation's scale. Regenerate "
+            f"the segmentation from the corrected raw, or restore the raw "
+            f"metadata."
+        )
     scale = [axis["scale"] for axis in axes]
     # One source of truth for the rank: the fragments array itself, which the
     # axes metadata above always agrees with. geff axis names, the flow gating
@@ -263,13 +317,15 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
             merge_history, max_node_id
         )
 
-    if "z_flow_conf_threshold" in config:
-        raise ValueError(
-            "z_flow_conf_threshold is gone: it gated on |confidence| above a "
-            "raw value, which kept the least confident voxels. Use "
-            "z_flow_min_confidence, a score in [0, 1] (0.9 keeps about the most "
-            "confident 10% of each timepoint's voxels); the old values do not carry over."
-        )
+    # Save the normalized and renumbered merge history
+    fields = ["a", "b", "c", "cost", "timepoint"]
+
+    with open(normalized_merge_history_csv_path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(fields)
+        for a, b, c, cost, timepoint in merge_history:
+            writer.writerow([int(a), int(b), int(c), cost, int(timepoint)])
+
     z_flow_min_confidence = config.get("z_flow_min_confidence", None)
     z_flow_min_pass_pixels = config.get("z_flow_min_pass_pixels", 10)
     if ndim == 2 and z_flow_min_confidence is not None:
@@ -289,6 +345,33 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
             f"Confidence-based Z flow filtering enabled: min confidence={z_flow_min_confidence}, "
             f"min passing pixels={z_flow_min_pass_pixels}"
         )
+
+    # Without flow, drift_distance is used; fail on a wrong length now, not
+    # after every timepoint's graph has been built.
+    if flow_2d is None and flow_3d is None and "drift_distance" in config:
+        utils.resolve_drift(config["drift_distance"], ndim)
+
+    # What this run actually used, as opposed to what the config asked for.
+    record_resolved(
+        output_dir,
+        {
+            "flow_kinds": [k for k, d in flow_dirs.items() if d is not None],
+            "n_total_frames": n_total_frames,
+            "n_frames": n_frames,
+            "z_flow_min_confidence": z_flow_min_confidence,
+            "z_flow_min_pass_pixels": z_flow_min_pass_pixels,
+            "z_flow_conf_within_fragments": config.get(
+                "z_flow_conf_within_fragments", True
+            ),
+            "min_merge_cost": config.get(
+                "min_merge_cost", config.get("min_merge_score", 0.0)
+            ),
+            "max_merge_cost": config.get(
+                "max_merge_cost", config.get("max_merge_score", 1.0)
+            ),
+            **code_and_solver_versions(),
+        },
+    )
 
     frag_ids = set()
     for timepoint in range(img_shape[0]):
@@ -577,7 +660,7 @@ def write_solution(solution_graph, bundle, seg_dir, output_dir):
                axis_scales=scale,
                metadata=metadata,
                overwrite=True)
-    
+    mark_complete(output_dir)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -590,6 +673,7 @@ if __name__ == "__main__":
                         help="Rebuild the candidate graph and overwrite any existing cache entry.")
     args = parser.parse_args()
     config = toml.load(args.config)
+    validate_tracking_config(config, args.config)
 
     ds = Dataset.from_config(config)
     if "graph_cache_dir" in config:
@@ -605,7 +689,10 @@ if __name__ == "__main__":
     print(f"Loading segmentation data from {seg_dir}")
 
     # Which flow is required depends on the data's rank (see Dataset.flow_dirs).
-    flow_result = config.get("flow_result", None)
+    # flow_result = "" is the explicit way to run without optical flow.
+    flow_result = config["flow_result"] or None
+    if flow_result is None:
+        print("flow_result is empty: running without optical flow.")
     flow_dirs = ds.flow_dirs(flow_result, config["seg_result"])
     if flow_dirs["3d"] is not None:
         print(f"Loading 3D optical flow data from {flow_dirs['3d']}")
@@ -616,6 +703,12 @@ if __name__ == "__main__":
             f"2D optical flow directory {ds.flow_dir(flow_result, '2d')} does not "
             "exist, using 3D flow only."
         )
+    # A killed seg or flow job leaves a run with partial outputs (unwritten
+    # flow frames read as zero flow); refuse it rather than track on it.
+    require_complete(seg_dir, "Segmentation run")
+    for kind, flow_dir in flow_dirs.items():
+        if flow_dir is not None:
+            require_complete(flow_dir, f"{kind.upper()} optical flow run")
 
     exp_uid = config.get("exp_uid")
     if not exp_uid:

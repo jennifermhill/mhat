@@ -120,6 +120,36 @@ def get_axes_metadata(zarr_root):
     return axes
 
 
+def axes_mismatch(recorded, current, rel_tol: float = 1e-6) -> str | None:
+    """Describe how two ``get_axes_metadata``-style axes lists differ, or None.
+
+    Compares name, type, unit and scale per axis; a missing or null unit counts
+    as "no unit" on either side, since a TOML record cannot hold null. Scales
+    match within ``rel_tol``, so a record that went through TOML (or float32)
+    still equals the original.
+    """
+    if len(recorded) != len(current):
+        return (
+            f"{len(recorded)} axes {[a.get('name') for a in recorded]} vs "
+            f"{len(current)} axes {[a.get('name') for a in current]}"
+        )
+    problems = []
+    for old, new in zip(recorded, current, strict=True):
+        for key in ("name", "type"):
+            if old.get(key) != new.get(key):
+                problems.append(f"{key} {old.get(key)!r} vs {new.get(key)!r}")
+        if (old.get("unit") or None) != (new.get("unit") or None):
+            problems.append(
+                f"{new.get('name')} unit {old.get('unit')!r} vs {new.get('unit')!r}"
+            )
+        old_scale, new_scale = old.get("scale"), new.get("scale")
+        old_scale = 1.0 if old_scale is None else float(old_scale)
+        new_scale = 1.0 if new_scale is None else float(new_scale)
+        if not np.isclose(old_scale, new_scale, rtol=rel_tol, atol=0.0):
+            problems.append(f"{new.get('name')} scale {old_scale} vs {new_scale}")
+    return "; ".join(problems) if problems else None
+
+
 def get_experiment_metadata():
     """Record the current git commit, for stamping experiment outputs.
 
@@ -136,7 +166,8 @@ def get_experiment_metadata():
 
     repo = git.Repo(search_parent_directories=True)
     sha = repo.head.object.hexsha
-    return {"git_hash": sha}
+    # Edits to tracked files make the hash not describe the code that ran.
+    return {"git_hash": sha, "git_dirty": repo.is_dirty(untracked_files=False)}
 
 
 OME_NAMESPACES = {"ome": "http://www.openmicroscopy.org/Schemas/OME/2016-06"}

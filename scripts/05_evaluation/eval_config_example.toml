@@ -18,6 +18,15 @@ gt_seg = "/path/to/gt/official/correct_seg.zarr"
 
 # Eval settings
 metrics = ["ctc"]
-matcher = "ctc"
-# iou_threshold = 0.25
-# match_threshold = 10
+matcher = "ctc"   # point, point_to_seg, iou or ctc; required, no default
+# Each threshold belongs to one matcher; setting it for another raises.
+# point_threshold = 10   # matcher = "point" only (required there): the largest
+#                        # pred-to-GT distance that still matches
+# iou_threshold = 0.25   # matcher = "iou" only (optional, default 0.6): the
+#                        # smallest IoU that matches
+# `ctc` and `point_to_seg` take no threshold.
+# By default a GT whose spatial scale differs from the prediction's is an error
+# (its positions are probably in other units). Set this only for a GT known to
+# store positions in the prediction's units under a different declared scale
+# (primary_nk_cells/01_cells):
+# allow_gt_scale_mismatch = true

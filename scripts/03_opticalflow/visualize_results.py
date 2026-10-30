@@ -9,8 +9,30 @@ from mhat.dataset import Dataset, absolute_path
 from mhat.opticalflow.utils import open_flow_raw
 from mhat.utils import get_axes_metadata
 
+def ensure_flow_frames_xy(flow_zarr, path_to_flow, scale_factor, regenerate):
+    """Make sure ``flow_frames_XY`` exists, building it when absent.
+
+    The color wheel legend and the brightness are baked into the stored frames
+    at ``scale_factor``, so an existing store keeps the scale it was made with
+    unless ``regenerate`` is set.
+    """
+    from mhat.opticalflow.visualization import generate_flow_frames
+
+    frames_path = path_to_flow / "flow_frames_XY"
+    if frames_path.exists() and not regenerate:
+        print(
+            f"Using existing flow frames at {frames_path} (--scale-factor is "
+            f"ignored for them; pass --regenerate to rebuild)"
+        )
+        return frames_path
+    verb = "Regenerating" if frames_path.exists() else "Creating"
+    print(f"{verb} flow frames at: {frames_path}")
+    generate_flow_frames(flow_zarr, scale_factor=scale_factor, color_wheel=True)
+    return frames_path
+
+
 def main(run_dir: Path, raw_path: Path | None = None, compute: bool = False,
-         scale_factor: float = 0.1):
+         scale_factor: float = 0.1, regenerate: bool = False):
     # The output directory is found from where the run sits, so this works on
     # any machine; raw comes from raw.toml unless --raw overrides it. Either
     # flow kind's run directory shows both the 2D and 3D flow of that uid.
@@ -50,13 +72,9 @@ def main(run_dir: Path, raw_path: Path | None = None, compute: bool = False,
     if path_to_2d.exists():
         flow_zarr = zarr.open(path_to_2d, mode='a')
 
-        path_to_flow_frames_2d = path_to_2d / "flow_frames_XY"
-        if not path_to_flow_frames_2d.exists():
-            from mhat.opticalflow.visualization import generate_flow_frames
-
-            print(f"Flow frames path does not exist. Creating at: {path_to_2d / 'flow_frames_XY'}")
-            flow_zarr = zarr.open(path_to_2d, mode='a')
-            generate_flow_frames(flow_zarr, scale_factor=scale_factor, color_wheel=True)
+        path_to_flow_frames_2d = ensure_flow_frames_xy(
+            flow_zarr, path_to_2d, scale_factor, regenerate
+        )
 
         flow_frames_2d = da.from_zarr(path_to_flow_frames_2d)
 
@@ -70,12 +88,9 @@ def main(run_dir: Path, raw_path: Path | None = None, compute: bool = False,
     if path_to_3d.exists():
         flow_zarr = zarr.open(path_to_3d, mode='a')
 
-        path_to_flow_frames_3d_XY = path_to_3d / "flow_frames_XY"
-        if not path_to_flow_frames_3d_XY.exists():
-            from mhat.opticalflow.visualization import generate_flow_frames
-
-            print(f"Flow frames path does not exist. Creating at: {path_to_3d / 'flow_frames_XY'}")
-            generate_flow_frames(flow_zarr, scale_factor=scale_factor, color_wheel=True)
+        path_to_flow_frames_3d_XY = ensure_flow_frames_xy(
+            flow_zarr, path_to_3d, scale_factor, regenerate
+        )
         flow_frames_3d_XY = da.from_zarr(path_to_flow_frames_3d_XY)
 
         if compute:
@@ -126,6 +141,13 @@ if __name__ == "__main__":
         "--scale-factor", type=float, default=0.1,
         help="scale factor applied to the flow vectors when displaying (default: 0.1)",
     )
+    parser.add_argument(
+        "--regenerate",
+        action="store_true",
+        help="rebuild the stored flow frames with --scale-factor, replacing "
+             "any that exist (their brightness and color wheel legend are "
+             "fixed at the scale they were made with)",
+    )
     args = parser.parse_args()
     main(args.run, raw_path=args.raw, compute=args.compute,
-         scale_factor=args.scale_factor)
+         scale_factor=args.scale_factor, regenerate=args.regenerate)

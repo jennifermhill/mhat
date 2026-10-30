@@ -217,3 +217,36 @@ def test_waterz_2d_padding():
     # With one slice nothing has a z neighbor, so the axial channel stays at
     # the minimum affinity rather than encouraging anything.
     assert np.all(affs_3d[WATERZ_AXIS_CHANNEL["z"]] == 0.0)
+
+
+def test_drift_distance_broadcasts_and_zero_fits_any_rank():
+    """The example config's drift_distance = [0, 0, 0] must not break 2D data,
+    but a nonzero drift of the wrong length must raise rather than be broadcast
+    onto the wrong axes.
+    """
+    from mhat.tracking.utils import resolve_drift
+
+    assert not resolve_drift([0, 0, 0], 2).any()
+    np.testing.assert_array_equal(resolve_drift([1.0, 2.0], 2), [1.0, 2.0])
+    np.testing.assert_array_equal(
+        np.broadcast_to(resolve_drift(3.0, 3), (3,)), [3.0, 3.0, 3.0]
+    )
+    with pytest.raises(ValueError, match="2D"):
+        resolve_drift([1.0, 2.0, 3.0], 2)
+
+
+def test_ctc_conversion_takes_frame_from_file_name(tmp_path):
+    """A missing tif, or unpadded names ('man_track10' sorts before
+    'man_track2'), must not shift later GT frames: the predictions' time is the
+    movie's frame index.
+    """
+    for number in (0, 2, 10):
+        frame = np.zeros((8, 8), np.uint16)
+        frame[2:4, 2:4] = 1
+        tifffile.imwrite(tmp_path / f"man_track{number}.tif", frame)
+    (tmp_path / "man_track.txt").write_text("1 0 10 0\n")
+
+    with pytest.warns(UserWarning, match="no tif for frame"):
+        from_ctc_to_geff(tmp_path, tmp_path / "gt.zarr")
+    props = zarr.open(str(tmp_path / "gt.zarr"), mode="r")["nodes/props/time"]
+    assert sorted(props["values"][:].tolist()) == [0, 2, 10]

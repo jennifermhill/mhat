@@ -114,6 +114,7 @@ Example TOML config (keep these under scratch_configs/visualization/):
 """
 
 import argparse
+import json
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -290,11 +291,17 @@ class RenderConfig:
             if value is not None:
                 setattr(self, name, str(value) if isinstance(value, Path) else value)
 
-    def frame_settings(self) -> dict:
+    def frame_settings(self, scene: "Scene") -> dict:
         settings = {k: v for k, v in asdict(self).items() if k in FRAME_SETTINGS}
         if not settings["extra_raw"]:
             # Absent, so frames rendered before extra_raw existed are reused.
             del settings["extra_raw"]
+        # What was resolved at load time, not just what the config says: the
+        # raw path may come from raw.toml, and the axes (scale, unit) set the
+        # time labels and the scale bar. Round-tripped through JSON so it
+        # compares equal to what render_settings.json stored.
+        settings["raw_path"] = scene.raw_path
+        settings["axes"] = json.loads(json.dumps(scene.axes, default=str))
         return settings
 
 
@@ -339,6 +346,8 @@ class Scene:
     n_spatial: int
     n_time: int
     raw_only: bool = False
+    # The raw movie actually loaded, whether from the config, --raw or raw.toml.
+    raw_path: str | None = None
     # One layer per [[extra_raw]] table, in the config's order.
     extra_raw_layers: list = field(default_factory=list)
 
@@ -456,6 +465,7 @@ def load_scene(cfg: RenderConfig) -> tuple[Scene, Path | None]:
         axes=axes,
         n_spatial=len(axes) - 1,
         n_time=n_time,
+        raw_path=str(raw_path) if raw_path is not None else None,
         extra_raw_layers=extra_raw_layers,
     )
     return scene, source.home
@@ -486,6 +496,7 @@ def load_raw_scene(
         n_spatial=len(axes) - 1,
         n_time=raw_layer.data.shape[0],
         raw_only=True,
+        raw_path=str(raw_path),
         extra_raw_layers=extra_raw_layers,
     )
     return scene, dataset.output_dir if dataset is not None else None
@@ -949,7 +960,7 @@ def main():
         else default_output(cfg, mode, scene, home)
     )
     frames_dir = output.parent / f"{output.stem}_frames"
-    prepare_frames_dir(frames_dir, cfg.frame_settings(), args.overwrite)
+    prepare_frames_dir(frames_dir, cfg.frame_settings(scene), args.overwrite)
     render(scene, cfg, frames_dir, output)
     scene.viewer.close()
 

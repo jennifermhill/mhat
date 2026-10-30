@@ -93,14 +93,17 @@ def remap_seg_to_track_ids(graph, seg_path):
     lut = build_node_id_lut(graph)
     segmentation = zarr.open(str(seg_path), mode="r")
     remapped = np.zeros(segmentation.shape, dtype=lut.dtype)
-    checked = False
+    # Check the first two frames that have nodes: a store whose labels restart
+    # from 0 in the second frame passes a first-frame check alone, while one
+    # that matches in both is very unlikely to be off later.
+    n_checked = 0
     for t in range(segmentation.shape[0]):
         frame = np.asarray(segmentation[t])
-        if not checked:
+        if n_checked < 2:
             nodes_here = [n for n, d in graph.nodes(data=True) if int(d["time"]) == t]
             if nodes_here:
                 _check_labeled_by_node_id(frame, nodes_here, seg_path, t)
-                checked = True
+                n_checked += 1
         remapped[t] = _apply_lut(frame, lut, seg_path)
     return remapped
 
@@ -135,10 +138,7 @@ def _check_labeled_by_node_id(frame, nodes, seg_path, t, sample=5):
     if missing:
         raise ValueError(
             f"Segmentation at {seg_path} is not labeled by graph node id: "
-            f"node ids {missing} have no pixels in frame {t}. Stores written "
-            f"before this convention labeled the segmentation by track_id -- "
-            f"delete the tracks store and its segmentation and let them be "
-            f"regenerated."
+            f"node ids {missing} have no pixels in frame {t}."
         )
 
 

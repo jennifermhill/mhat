@@ -32,6 +32,60 @@ matchers_dict = {
     "ctc": matchers.CTCMatcher,
 }
 
+# The one threshold key each matcher takes. `point_to_seg` and `ctc` take none:
+# a point matches the label it falls in, and the CTC rule is fixed.
+MATCHER_THRESHOLD_KEYS = {"point": "point_threshold", "iou": "iou_threshold"}
+
+# Keys from before the thresholds were named for their matcher.
+RETIRED_THRESHOLD_KEYS = {
+    "match_threshold": "point_threshold",
+    "threshold": "point_threshold",
+}
+
+
+def make_matcher(config):
+    """The traccuracy matcher the eval config asks for.
+
+    Each matcher has its own threshold key, valid only with it:
+    ``point_threshold`` (``point``: the largest pred-to-GT distance that still
+    matches, in the scaled position units; required) and ``iou_threshold``
+    (``iou``: the smallest IoU that matches; optional, traccuracy's default is
+    0.6). ``point_to_seg`` and ``ctc`` take no threshold. A threshold key set
+    for a matcher that doesn't use it raises, so it can't be silently ignored.
+    """
+    matcher = config["matcher"]
+    for old, new in RETIRED_THRESHOLD_KEYS.items():
+        if old in config:
+            raise ValueError(
+                f"The eval config key `{old}` was replaced by `{new}` "
+                f"(for matcher = \"point\"); `iou_threshold` is the key for "
+                f"matcher = \"iou\"."
+            )
+    own_key = MATCHER_THRESHOLD_KEYS.get(matcher)
+    for key in MATCHER_THRESHOLD_KEYS.values():
+        if key in config and key != own_key:
+            uses = [m for m, k in MATCHER_THRESHOLD_KEYS.items() if k == key][0]
+            raise ValueError(
+                f"`{key}` only applies to matcher = \"{uses}\", but matcher is "
+                f"\"{matcher}\"."
+                + (
+                    f" Use `{own_key}`."
+                    if own_key
+                    else f" The \"{matcher}\" matcher takes no threshold."
+                )
+            )
+    if matcher == "point" and "point_threshold" not in config:
+        raise ValueError(
+            "matcher = \"point\" needs `point_threshold`, the largest "
+            "distance between a predicted and a ground-truth point that still "
+            "counts as a match."
+        )
+    kwargs = {"threshold": config["point_threshold"]} if matcher == "point" else {}
+    if matcher == "iou" and "iou_threshold" in config:
+        kwargs["iou_threshold"] = config["iou_threshold"]
+    return matchers_dict[matcher](**kwargs)
+
+
 def build_node_id_lut(graph):
     """Lookup table from segmentation label (= graph node id) to ``track_id``.
 
@@ -318,7 +372,7 @@ def evaluate_tracking(
                 f"Invalid metric specified: {metric}\n"
                 f"Valid metrics are: {list(metrics_dict)}"
             )
-    threshold = config.get("threshold", config.get("match_threshold", None))
+    matcher_obj = make_matcher(config)
 
     # Each store's name map is built from its own metadata, so a GT/pred axis
     # divergence fails loudly here rather than silently mis-mapping one of them
@@ -395,13 +449,10 @@ def evaluate_tracking(
         segmentation=pred_seg,
     )
 
-    matcher_fn = matchers_dict[matcher]
-    kwargs = {"threshold": threshold} if threshold is not None else {}
-
     results, matched = run_metrics(
         gt_graph,
         pred_graph,
-        matcher=matcher_fn(**kwargs),
+        matcher=matcher_obj,
         metrics=[metrics_dict[m]() for m in metrics],
     )
 

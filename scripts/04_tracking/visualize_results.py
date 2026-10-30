@@ -34,17 +34,14 @@ def main(
     widget = MainApp(viewer)
     viewer.window.add_dock_widget(widget)
 
-    try:
-        tracks_viewer, _, _ = load_tracks(
-            viewer, source.tracks_path, source.seg_path, scale, source.name,
-            compute=compute,
-        )
-        if tracks_viewer.tracking_layers.tracks_layer is not None:
-            tracks_viewer.tracking_layers.tracks_layer.tail_length = 4
-            tracks_viewer.tracking_layers.tracks_layer.tail_width = 2.0
-            tracks_viewer.tracking_layers.points_layer.visible = False
-    except Exception as e:
-        print(f"Failed to load tracks: {e}")
+    tracks_viewer, _, _ = load_tracks(
+        viewer, source.tracks_path, source.seg_path, scale, source.name,
+        compute=compute,
+    )
+    if tracks_viewer.tracking_layers.tracks_layer is not None:
+        tracks_viewer.tracking_layers.tracks_layer.tail_length = 4
+        tracks_viewer.tracking_layers.tracks_layer.tail_width = 2.0
+        tracks_viewer.tracking_layers.points_layer.visible = False
 
     napari.run()
 

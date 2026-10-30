@@ -70,7 +70,8 @@ Example TOML config (keep these under scratch_configs/visualization/):
     fps = 4
     quality = 9              # 0-10, passed to imageio's ffmpeg writer
     screenshot_scale = 2.0
-    canvas_size = [1000, 1200]   # [height, width]
+    canvas_size = [1000, 1200]   # [height, width], physical px of the setup canvas
+    # device_pixel_ratio = 2.0   # of the display --setup ran on (printed by it)
     tail_length = 1000       # frames; default the whole movie
     tail_width = 2.0
     show_tracks = true       # false: seg colored by track id, no tails
@@ -197,6 +198,9 @@ class RenderConfig:
     quality: float = 9
     screenshot_scale: float = 2.0
     canvas_size: list[int] = field(default_factory=lambda: [1000, 1200])
+    # The device pixel ratio of the display that --setup ran on. Only recorded,
+    # to warn when the render runs on a display with a different one.
+    device_pixel_ratio: float | None = None
     tail_length: int | None = None
     tail_width: float = 2.0
     show_tracks: bool = True
@@ -617,6 +621,7 @@ def read_display(scene: Scene, cfg: RenderConfig, canvas: list[int]) -> dict:
     if ndisplay == 2 and scene.n_spatial == 3:
         out["z"] = round(viewer.dims.point[1] / scene.axes[1]["scale"])
     out["canvas_size"] = canvas
+    out["device_pixel_ratio"] = float(viewer.window._qt_viewer.devicePixelRatio())
     if scene.tracks_layer is not None:
         out["tail_length"] = int(scene.tracks_layer.tail_length)
         out["tail_width"] = float(scene.tracks_layer.tail_width)
@@ -712,6 +717,19 @@ def prepare_capture(scene: Scene, cfg: RenderConfig) -> ScaleBar | None:
         The scale bar to draw onto every frame instead, or None without one.
     """
     viewer = scene.viewer
+    local_dpr = viewer.window._qt_viewer.devicePixelRatio()
+    if cfg.device_pixel_ratio is not None and cfg.device_pixel_ratio != local_dpr:
+        # canvas_size is in physical pixels but camera.zoom is in logical ones,
+        # so the field of view is canvas_size / (dpr * zoom) world units.
+        print(
+            f"Warning: this display's device pixel ratio is {local_dpr:g}, but "
+            f"--setup ran at {cfg.device_pixel_ratio:g}. The same canvas_size "
+            f"and camera zoom frame a field of view "
+            f"{cfg.device_pixel_ratio / local_dpr:.2f}x as wide as in the "
+            f"setup viewer; rerun --setup here, or set canvas_size to "
+            f"{[round(v * local_dpr / cfg.device_pixel_ratio) for v in cfg.canvas_size]}"
+            f" to keep the framing."
+        )
     if "zoom" not in cfg.camera:
         fit_to_canvas(viewer, cfg.canvas_size)
         if "center" in cfg.camera:

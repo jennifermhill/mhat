@@ -233,3 +233,20 @@ def test_drift_distance_broadcasts_and_zero_fits_any_rank():
     )
     with pytest.raises(ValueError, match="2D"):
         resolve_drift([1.0, 2.0, 3.0], 2)
+
+
+def test_ctc_conversion_takes_frame_from_file_name(tmp_path):
+    """A missing tif, or unpadded names ('man_track10' sorts before
+    'man_track2'), must not shift later GT frames: the predictions' time is the
+    movie's frame index.
+    """
+    for number in (0, 2, 10):
+        frame = np.zeros((8, 8), np.uint16)
+        frame[2:4, 2:4] = 1
+        tifffile.imwrite(tmp_path / f"man_track{number}.tif", frame)
+    (tmp_path / "man_track.txt").write_text("1 0 10 0\n")
+
+    with pytest.warns(UserWarning, match="no tif for frame"):
+        from_ctc_to_geff(tmp_path, tmp_path / "gt.zarr")
+    props = zarr.open(str(tmp_path / "gt.zarr"), mode="r")["nodes/props/time"]
+    assert sorted(props["values"][:].tolist()) == [0, 2, 10]

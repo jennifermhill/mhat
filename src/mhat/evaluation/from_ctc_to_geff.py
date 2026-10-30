@@ -1,5 +1,6 @@
 import geff
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Literal
@@ -98,8 +99,14 @@ def from_ctc_to_geff(
     n_1_padding: tuple[int, ...] = ()
     expand_dims: tuple[None, ...] | slice = slice(None)
 
+    # Frame numbers parsed from the file names, to check against the position
+    # in the sorted list that is used as the frame index.
+    file_frame_numbers: list[int | None] = []
+
     for t, filepath in enumerate(sorted_files):
         frame = tifffile.imread(filepath)
+        m = re.search(r"(\d+)\.tif$", filepath.name)
+        file_frame_numbers.append(int(m.group(1)) if m else None)
 
         # A 3D frame needs somewhere to put its z centroids. This is keyed off
         # the frame's rank alone: it used to sit inside the segmentation-store
@@ -162,13 +169,58 @@ def from_ctc_to_geff(
     if len(node_props["id"]) == 0:
         raise ValueError(f"No nodes found in the CTC directory {ctc_path}")
 
-    for _node_ids in tracks.values():
+    # CTC ground truth is sometimes invalid (e.g. MDA231 02_cells has a
+    # man_track.txt row that begins after it ends). Converting such a GT must
+    # still work, so everything below warns about what looks wrong and carries
+    # on with the same behavior as for a valid GT.
+    expected_numbers = list(range(len(sorted_files)))
+    if file_frame_numbers != expected_numbers and file_frame_numbers != [
+        n + 1 if n is not None else None for n in expected_numbers
+    ]:
+        warnings.warn(
+            f"{ctc_path}: the tif file names do not number the frames "
+            f"contiguously (found {file_frame_numbers[:5]}...). The position in "
+            f"the sorted file list is used as the frame index, so a missing or "
+            f"extra tif shifts every later frame.",
+            stacklevel=2,
+        )
+
+    node_time = node_props["time"]  # indexed by node_id - 1
+
+    for track_id, _node_ids in tracks.items():
         # connect simple-paths of each track
         for i in range(len(_node_ids) - 1):
+            gap = node_time[_node_ids[i + 1] - 1] - node_time[_node_ids[i] - 1]
+            if gap != 1:
+                warnings.warn(
+                    f"{ctc_path}: track {track_id} has no object in "
+                    f"{gap - 1} frame(s) between frames "
+                    f"{node_time[_node_ids[i] - 1]} and "
+                    f"{node_time[_node_ids[i + 1] - 1]}; its nodes are linked "
+                    f"by a skip edge.",
+                    stacklevel=2,
+                )
             # forward in time (parent -> child)
             edges.append((_node_ids[i], _node_ids[i + 1]))
 
-    tracks_table = np.loadtxt(tracks_file_path, dtype=int)
+    tracks_table = np.loadtxt(tracks_file_path, dtype=int, ndmin=2)
+
+    # man_track.txt rows are: track id, first frame, last frame, parent id.
+    for track_id, begin, end, _ in tracks_table:
+        if track_id not in tracks:
+            warnings.warn(
+                f"{tracks_file_path}: track {track_id} (frames {begin}-{end}) "
+                f"has no pixels in any tif, so it is not in the converted GT.",
+                stacklevel=2,
+            )
+            continue
+        seen = (node_time[tracks[track_id][0] - 1], node_time[tracks[track_id][-1] - 1])
+        if begin > end or (begin, end) != seen:
+            warnings.warn(
+                f"{tracks_file_path}: track {track_id} is listed as frames "
+                f"{begin}-{end}, but its pixels span frames {seen[0]}-{seen[1]}.",
+                stacklevel=2,
+            )
 
     # removing orphan tracklets
     tracks_table = tracks_table[tracks_table[:, -1] > 0]
@@ -176,10 +228,36 @@ def from_ctc_to_geff(
     for row in tracks_table:
         child_track_id = row[0]
         parent_track_id = row[-1]
+        if child_track_id not in tracks or parent_track_id not in tracks:
+            warnings.warn(
+                f"{tracks_file_path}: skipping the parent link of track "
+                f"{child_track_id} to track {parent_track_id}, because "
+                f"{'the child' if child_track_id not in tracks else 'the parent'}"
+                f" has no pixels in any tif.",
+                stacklevel=2,
+            )
+            continue
         child_node_id = tracks[child_track_id][0]
         parent_node_id = tracks[parent_track_id][-1]
+        if node_time[parent_node_id - 1] >= node_time[child_node_id - 1]:
+            warnings.warn(
+                f"{tracks_file_path}: track {parent_track_id} (last frame "
+                f"{node_time[parent_node_id - 1]}) is the parent of track "
+                f"{child_track_id} (first frame {node_time[child_node_id - 1]}), "
+                f"which is not later in time.",
+                stacklevel=2,
+            )
         # forward in time (parent -> child)
         edges.append((parent_node_id, child_node_id))
+
+    if len(edges) == 0:
+        warnings.warn(
+            f"{ctc_path}: the converted GT has no edges. A CTC ground truth "
+            f"always links its objects over time, so double check that this is "
+            f"the right folder (the TRA ground truth, with its man_track.txt) "
+            f"and that its tifs are labeled by track id.",
+            stacklevel=2,
+        )
 
     if axes is None:
         axis_names = [
@@ -231,7 +309,7 @@ def from_ctc_to_geff(
             name: {"values": np.asarray(values), "missing": None}
             for name, values in node_props.items()
         },
-        edge_ids=np.asarray(edges, dtype=node_ids.dtype),
+        edge_ids=np.asarray(edges, dtype=node_ids.dtype).reshape(-1, 2),
         edge_props={},
         metadata=GeffMetadata(
             geff_version=geff.__version__,

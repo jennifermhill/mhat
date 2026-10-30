@@ -130,9 +130,7 @@ def _check_labeled_by_node_id(frame, nodes, seg_path, t, sample=5):
     """Fail loudly if a segmentation frame is not labeled by graph node id.
 
     Every node in a frame came from an object in that frame, so under the
-    convention its node id must appear as a label. A store written before the
-    convention is labeled by track_id instead, where the node ids are absent --
-    which would otherwise map every object to background in silence.
+    convention its node id must appear as a label.
     """
     missing = [n for n in nodes[:sample] if not np.any(frame == n)]
     if missing:
@@ -251,11 +249,20 @@ def read_name_map_and_scale(tracks_path: Path):
     metadata = geff.GeffMetadata.read(tracks_path)
     axes = metadata.axes
     if axes is None:
-        # No axes metadata at all: fall back to unit-scale 3D, which is what
-        # every store predating this metadata was.
+        # No axes metadata at all: fall back to unit scale, with the rank taken
+        # from which of z/y/x the store has as node properties. Hardcoding 3D
+        # here would hand a 2D store the silent ndim mismatch described above.
+        props = zarr.open(str(tracks_path), mode="r")["nodes/props"]
+        spatial = [c for c in ("z", "y", "x") if c in props]
+        if spatial not in (["y", "x"], ["z", "y", "x"]):
+            raise ValueError(
+                f"{tracks_path} has no axes metadata and its node properties "
+                f"{list(props)} do not include y and x (optionally with z), so "
+                f"its rank cannot be determined."
+            )
         return (
-            {"time": "time", "pos": ["z", "y", "x"]},
-            [1.0, 1.0, 1.0, 1.0],
+            {"time": "time", "pos": spatial},
+            [1.0] * (len(spatial) + 1),
         )
 
     node_name_map = {"time": "time", "pos": spatial_axis_names(axes)}

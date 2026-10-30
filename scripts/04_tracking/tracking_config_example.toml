@@ -7,6 +7,8 @@ output_dir = "/path/to/results/movie/"
 
 # uids of the runs to read, under <output_dir>/segmentation/ and <output_dir>/opticalflow/
 seg_result = "seg_result"
+# Required. Set it to "" to run without optical flow on purpose (drift_distance
+# below is then used); leaving it out, or misspelling it, is an error.
 flow_result = "flow_result"
 
 # Optional: a fixed run uid instead of a timestamp. It must not exist yet; to redo a
@@ -17,6 +19,8 @@ flow_result = "flow_result"
 verbose = false
 
 # ILP params
+# Without flow: a constant drift, one value per spatial axis or a single number
+# (all zeros is fine for 2D or 3D data). Unused when there is flow.
 drift_distance = [ 0.0, 0.0, 0.0,]
 drift_weight = 1.0
 drift_constant = -10.0

@@ -406,24 +406,41 @@ def add_disappear_ignore_attr(cand_graph, n_frames):
             cand_graph.nodes[node_id]["ignore_disappear"] = True
 
 
+def resolve_drift(drift, ndim: int):
+    """``drift_distance`` as an array that broadcasts over a position of rank ``ndim``.
+
+    A scalar applies to every axis; otherwise there must be one value per spatial
+    axis. An all-zero drift is no drift whatever its length, so the example
+    config's ``[0, 0, 0]`` is valid on 2D data too.
+
+    Raises:
+        ValueError: If a nonzero drift has the wrong number of components.
+    """
+    drift = np.asarray(drift, dtype=float)
+    if not drift.any():
+        return np.zeros(())
+    if drift.ndim != 0 and drift.shape != (ndim,):
+        raise ValueError(
+            f"drift_distance has {drift.size} components but this data is "
+            f"{ndim}D -- give one value per spatial axis, or a single number for "
+            f"all of them"
+        )
+    return drift
+
+
 def add_drift_dist_attr(cand_graph: motile.TrackGraph, drift=0):
     """Distance between linked detections after applying a constant drift.
 
     ``drift`` may be a scalar (applied to every axis) or one value per spatial
-    axis; either way it is broadcast to the position's rank rather than being
-    written out as a fixed-length list.
+    axis (see ``resolve_drift``); either way it is broadcast to the position's
+    rank rather than being written out as a fixed-length list.
     """
-    drift = np.asarray(drift, dtype=float)
-    checked = False
+    resolved = None
     for edge in cand_graph.edges:
         pos_u, pos_v = _edge_positions(cand_graph, edge)
-        if not checked:
-            assert drift.ndim == 0 or drift.shape == pos_u.shape, (
-                f"drift_distance has {drift.shape[0]} components but this data "
-                f"is {pos_u.shape[0]}D -- give one value per spatial axis, or a "
-                f"single number for all of them"
-            )
-            checked = True
+        if resolved is None:
+            resolved = resolve_drift(drift, pos_u.shape[0])
+        drift = resolved
         # Add drift to pos_u and compute distance
         drift_dist = linalg.norm(pos_u + np.broadcast_to(drift, pos_u.shape) - pos_v)
         cand_graph.edges[edge]["drift_dist"] = drift_dist

@@ -21,6 +21,7 @@ from mhat.dataset import (
 )
 from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.tracking import create_multihypo_graph, solve_with_motile, utils
+from mhat.tracking.config_schema import validate_tracking_config
 from mhat.tracking.solve_with_motile import gurobi_license_status
 from mhat.utils import (
     axes_mismatch,
@@ -196,13 +197,6 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
         for a, b, c, cost, timepoint in merge_history:
             writer.writerow([int(a), int(b), int(c), cost, int(timepoint)])
 
-    if "z_flow_conf_threshold" in config:
-        raise ValueError(
-            "z_flow_conf_threshold is gone: it gated on |confidence| above a "
-            "raw value, which kept the least confident voxels. Use "
-            "z_flow_min_confidence, a score in [0, 1] (0.9 keeps about the most "
-            "confident 10% of each timepoint's voxels); the old values do not carry over."
-        )
     z_flow_min_confidence = config.get("z_flow_min_confidence", None)
     z_flow_min_pass_pixels = config.get("z_flow_min_pass_pixels", 10)
     if ndim == 2 and z_flow_min_confidence is not None:
@@ -222,6 +216,11 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
             f"Confidence-based Z flow filtering enabled: min confidence={z_flow_min_confidence}, "
             f"min passing pixels={z_flow_min_pass_pixels}"
         )
+
+    # Without flow, drift_distance is used; fail on a wrong length now, not
+    # after every timepoint's graph has been built.
+    if flow_2d is None and flow_3d is None and "drift_distance" in config:
+        utils.resolve_drift(config["drift_distance"], ndim)
 
     # What this run actually used, as opposed to what the config asked for.
     record_resolved(
@@ -371,6 +370,7 @@ if __name__ == "__main__":
     parser.add_argument("config")
     args = parser.parse_args()
     config = toml.load(args.config)
+    validate_tracking_config(config, args.config)
 
     ds = Dataset.from_config(config)
     raw_dir = ds.require_raw_path()
@@ -381,7 +381,10 @@ if __name__ == "__main__":
     print(f"Loading segmentation data from {seg_dir}")
 
     # Which flow is required depends on the data's rank (see Dataset.flow_dirs).
-    flow_result = config.get("flow_result", None)
+    # flow_result = "" is the explicit way to run without optical flow.
+    flow_result = config["flow_result"] or None
+    if flow_result is None:
+        print("flow_result is empty: running without optical flow.")
     flow_dirs = ds.flow_dirs(flow_result, config["seg_result"])
     if flow_dirs["3d"] is not None:
         print(f"Loading 3D optical flow data from {flow_dirs['3d']}")

@@ -478,7 +478,8 @@ class Dataset:
         """The ``(seg_uid, flow_uid)`` a tracking (or ssvm) run read;
         ``flow_uid`` is ``None`` for a run without optical flow."""
         config = toml.load(self.solution_dir(track_uid, stage) / "config.toml")
-        return config["seg_result"], config.get("flow_result")
+        # Absent (older runs) or "" (set on purpose) both mean no optical flow.
+        return config["seg_result"], config.get("flow_result") or None
 
 
 def start_run(run_dir: Path, config: dict) -> None:

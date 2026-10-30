@@ -217,3 +217,19 @@ def test_waterz_2d_padding():
     # With one slice nothing has a z neighbor, so the axial channel stays at
     # the minimum affinity rather than encouraging anything.
     assert np.all(affs_3d[WATERZ_AXIS_CHANNEL["z"]] == 0.0)
+
+
+def test_drift_distance_broadcasts_and_zero_fits_any_rank():
+    """The example config's drift_distance = [0, 0, 0] must not break 2D data,
+    but a nonzero drift of the wrong length must raise rather than be broadcast
+    onto the wrong axes.
+    """
+    from mhat.tracking.utils import resolve_drift
+
+    assert not resolve_drift([0, 0, 0], 2).any()
+    np.testing.assert_array_equal(resolve_drift([1.0, 2.0], 2), [1.0, 2.0])
+    np.testing.assert_array_equal(
+        np.broadcast_to(resolve_drift(3.0, 3), (3,)), [3.0, 3.0, 3.0]
+    )
+    with pytest.raises(ValueError, match="2D"):
+        resolve_drift([1.0, 2.0, 3.0], 2)

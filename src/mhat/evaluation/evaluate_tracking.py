@@ -291,6 +291,28 @@ def evaluate_tracking(
         results (dict): Dictionary of metric results.
     """
 
+    # Validate the config before the (slow) graph and segmentation loads, so a
+    # typo costs seconds rather than the full load time.
+    if "matcher" not in config:
+        raise ValueError(
+            "The eval config must set `matcher` explicitly "
+            f"({list(matchers_dict)}). There is no default."
+        )
+    matcher = config["matcher"]
+    if matcher not in matchers_dict:
+        raise ValueError(
+            f"Invalid matcher specified: {matcher}\n"
+            f"Valid matchers are: {list(matchers_dict)}"
+        )
+    metrics = config.get("metrics", ["basic", "track_overlap"])
+    for metric in metrics:
+        if metric not in metrics_dict:
+            raise ValueError(
+                f"Invalid metric specified: {metric}\n"
+                f"Valid metrics are: {list(metrics_dict)}"
+            )
+    threshold = config.get("threshold", config.get("match_threshold", None))
+
     # Each store's name map is built from its own metadata, so a GT/pred axis
     # divergence fails loudly here rather than silently mis-mapping one of them
     # against the other's axes.
@@ -365,16 +387,6 @@ def evaluate_tracking(
         location_keys="pos",
         segmentation=pred_seg,
     )
-
-    # match_threshold = config.get("match_threshold", 5.0)
-    metrics = config.get("metrics", ["basic", "track_overlap"])
-    matcher = config.get("matcher", "point")
-    threshold = config.get("threshold", config.get("match_threshold", None))
-
-    # Check that the specified metrics are valid
-    for metric in metrics:
-        if metric not in metrics_dict:
-            raise ValueError(f"Invalid metric specified: {metric}\nValid metrics are: {list(metrics_dict.keys())}")
 
     matcher_fn = matchers_dict[matcher]
     kwargs = {"threshold": threshold} if threshold is not None else {}

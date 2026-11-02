@@ -237,13 +237,14 @@ def validate_spec(spec, allow_protected=False):
     if "matcher" not in eval_stub and not linajea_only:
         raise SystemExit("[eval] must set `matcher` explicitly (e.g. matcher = \"ctc\")")
     if eval_stub.get("matcher") == "ctc":
-        for key in ("match_threshold", "threshold"):
+        for key in ("point_threshold", "iou_threshold", "match_threshold", "threshold"):
             if key in eval_stub:
                 raise SystemExit(f"[eval] must not set {key!r} with the ctc matcher")
-    elif eval_stub.get("matcher") == "point" and not (
-        "match_threshold" in eval_stub or "threshold" in eval_stub
-    ):
-        raise SystemExit("[eval] matcher = \"point\" requires match_threshold")
+    elif eval_stub.get("matcher") == "point" and "point_threshold" not in eval_stub:
+        raise SystemExit(
+            "[eval] matcher = \"point\" requires point_threshold "
+            "(formerly match_threshold)"
+        )
 
     conditions = spec.get("conditions", {})
     runs = spec.get("runs") or []

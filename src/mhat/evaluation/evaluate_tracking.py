@@ -185,6 +185,7 @@ def make_matcher(config):
     (``iou``: the smallest IoU that matches; optional, traccuracy's default is
     0.6). ``point_to_seg`` and ``ctc`` take no threshold. A threshold key set
     for a matcher that doesn't use it raises, so it can't be silently ignored.
+    The ``iou`` matcher also takes an optional ``one_to_one``.
     """
     matcher = config["matcher"]
     for old, new in RETIRED_THRESHOLD_KEYS.items():
@@ -213,10 +214,37 @@ def make_matcher(config):
             "distance between a predicted and a ground-truth point that still "
             "counts as a match."
         )
+    if "one_to_one" in config and matcher != "iou":
+        raise ValueError(
+            f"`one_to_one` only applies to matcher = \"iou\", but matcher is "
+            f"\"{matcher}\"."
+        )
     kwargs = {"threshold": config["point_threshold"]} if matcher == "point" else {}
-    if matcher == "iou" and "iou_threshold" in config:
-        kwargs["iou_threshold"] = config["iou_threshold"]
+    if matcher == "iou":
+        # IOUMatcher also takes one_to_one: force a one-to-one mapping by linear
+        # assignment on the thresholded IoUs (traccuracy's default is False).
+        for key in ("iou_threshold", "one_to_one"):
+            if key in config:
+                kwargs[key] = config[key]
     return matchers_dict[matcher](**kwargs)
+
+
+def upgrade_saved_eval_config(config):
+    """A copy of a *saved* eval config with the old threshold keys renamed.
+
+    Evaluations on disk were written when ``match_threshold`` / ``threshold``
+    meant the point matcher's distance (or, for ``iou``, the IoU threshold).
+    This lets tools that reload those records (viewers) read them. New evals
+    don't go through it: ``make_matcher`` rejects the old keys.
+    """
+    config = dict(config)
+    target = MATCHER_THRESHOLD_KEYS.get(config.get("matcher"))
+    for old in RETIRED_THRESHOLD_KEYS:
+        if old in config:
+            value = config.pop(old)
+            if target is not None:
+                config.setdefault(target, value)
+    return config
 
 
 def build_node_id_lut(graph):
@@ -508,7 +536,7 @@ def load_tracking_graphs(
                 f"Invalid metric specified: {metric}\n"
                 f"Valid metrics are: {list(metrics_dict)}"
             )
-    matcher_obj = make_matcher(config)
+    make_matcher(config)  # checks the threshold keys now, with the rest
 
     # Each store's name map is built from its own metadata, so a GT/pred axis
     # divergence fails loudly here rather than silently mis-mapping one of them
@@ -598,26 +626,6 @@ def load_tracking_graphs(
     return gt_graph, pred_graph, scale
 
 
-def build_matcher(config):
-    """Instantiate the matcher named by the config, with its threshold kwargs."""
-    matcher = config.get("matcher", "point")
-    threshold = config.get("threshold", config.get("match_threshold", None))
-
-    matcher_fn = matchers_dict[matcher]
-    if matcher == "iou":
-        # IOUMatcher expects iou_threshold (default 0.6); also supports one_to_one.
-        kwargs = {}
-        iou_threshold = config.get("iou_threshold", threshold)
-        if iou_threshold is not None:
-            kwargs["iou_threshold"] = iou_threshold
-        if "one_to_one" in config:
-            kwargs["one_to_one"] = config["one_to_one"]
-    else:
-        kwargs = {"threshold": threshold} if threshold is not None else {}
-
-    return matcher_fn(**kwargs)
-
-
 def evaluate_tracking(
     config,
     gt_tracks_path: Path,
@@ -656,7 +664,7 @@ def evaluate_tracking(
     results, matched = run_metrics(
         gt_graph,
         pred_graph,
-        matcher=matcher_obj,
+        matcher=make_matcher(config),
         metrics=[metrics_dict[m]() for m in metrics],
     )
 
@@ -679,4 +687,4 @@ def match_tracking(
     gt_graph, pred_graph, _ = load_tracking_graphs(
         config, gt_tracks_path, gt_seg_path, pred_data_dir
     )
-    return build_matcher(config).compute_mapping(gt_graph, pred_graph)
+    return make_matcher(config).compute_mapping(gt_graph, pred_graph)

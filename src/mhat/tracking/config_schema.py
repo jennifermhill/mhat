@@ -60,7 +60,11 @@ IGNORED_PREFIXES = ("ablate_",)
 
 # Branches that add config keys (e.g. weight fitting, graph caching) list them
 # here rather than loosening the check.
-BRANCH_KEYS: tuple[str, ...] = ()
+BRANCH_KEYS: tuple[str, ...] = (
+    "graph_cache",  # reuse a cached candidate graph (run_tracking.py)
+    "normalize_features",  # "zscore": z-score the cost features before solving
+    "weights_from",  # provenance only: the SSVM fit the weights came from
+)
 
 # Keys that were removed, with what to do instead.
 RETIRED_KEYS = {

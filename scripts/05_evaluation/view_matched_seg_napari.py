@@ -37,7 +37,10 @@ import zarr
 from napari.utils.colormaps import DirectLabelColormap
 
 from mhat.dataset import SOLUTION_STAGES, Dataset, absolute_path, require_dir
-from mhat.evaluation.evaluate_tracking import match_tracking
+from mhat.evaluation.evaluate_tracking import (
+    match_tracking,
+    upgrade_saved_eval_config,
+)
 
 GT_COLOR = "yellow"
 GT_FN_COLOR = "red"
@@ -163,7 +166,7 @@ if __name__ == "__main__":
                              "0 shows it only on its own slice; points are always "
                              "confined to their own timepoint.")
     parser.add_argument("--match-threshold", type=float, default=None,
-                        help="Override the config's match_threshold for this view only "
+                        help="Override the config's point_threshold for this view only "
                              "(point matcher; world units). The config file is not modified.")
     parser.add_argument("--no-raw", action="store_true", help="Skip the raw image layer.")
     parser.add_argument("--raw", type=Path, default=None,
@@ -176,10 +179,12 @@ if __name__ == "__main__":
     eval_dir = absolute_path(args.eval_dir)
     config = toml.load(require_dir(eval_dir, "Evaluation directory") / "eval_config.toml")
 
+    # Saved evals from before the thresholds were named for their matcher.
+    config = upgrade_saved_eval_config(config)
     if args.match_threshold is not None:
-        config["match_threshold"] = args.match_threshold
-        if "threshold" in config:  # this key wins in build_matcher, keep them in sync
-            config["threshold"] = args.match_threshold
+        if config["matcher"] != "point":
+            raise SystemExit("--match-threshold only applies to matcher = \"point\"")
+        config["point_threshold"] = args.match_threshold
 
     # <run>/evaluation/<label>: the run is two levels up.
     pred_data_dir = eval_dir.parent.parent

@@ -30,7 +30,7 @@ A re-eval is described by a spec TOML::
     gt_tracks = ".../primary_nk_cells/01_cells/gt/manual/correct_tracks.zarr"
     metrics = [ "basic", "track_overlap",]
     matcher = "point"
-    match_threshold = 10
+    point_threshold = 10
 
 ``all_runs = true`` takes every ungrouped run of the stage that holds a
 ``pred_tracks.zarr``; runs inside sweeps are named with ``uids`` or ``sweep``.
@@ -113,13 +113,13 @@ def validate_spec(spec):
     if "matcher" not in eval_stub:
         raise SystemExit('[eval] must set `matcher` explicitly (e.g. matcher = "ctc")')
     if eval_stub["matcher"] == "ctc":
-        for key in ("match_threshold", "threshold"):
+        for key in ("point_threshold", "iou_threshold", "match_threshold", "threshold"):
             if key in eval_stub:
                 raise SystemExit(f"[eval] must not set {key!r} with the ctc matcher")
-    elif eval_stub["matcher"] == "point" and not (
-        "match_threshold" in eval_stub or "threshold" in eval_stub
-    ):
-        raise SystemExit('[eval] matcher = "point" requires match_threshold')
+    elif eval_stub["matcher"] == "point" and "point_threshold" not in eval_stub:
+        raise SystemExit(
+            '[eval] matcher = "point" requires point_threshold (formerly match_threshold)'
+        )
     if spec.get("prune_to_ctc_seeds") and "ctc_tra_dir" not in eval_stub:
         raise SystemExit("prune_to_ctc_seeds needs ctc_tra_dir (the CTC TRA folder) in [eval]")
 

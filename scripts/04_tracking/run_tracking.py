@@ -352,26 +352,24 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
         utils.resolve_drift(config["drift_distance"], ndim)
 
     # What this run actually used, as opposed to what the config asked for.
-    record_resolved(
-        output_dir,
-        {
-            "flow_kinds": [k for k, d in flow_dirs.items() if d is not None],
-            "n_total_frames": n_total_frames,
-            "n_frames": n_frames,
-            "z_flow_min_confidence": z_flow_min_confidence,
-            "z_flow_min_pass_pixels": z_flow_min_pass_pixels,
-            "z_flow_conf_within_fragments": config.get(
-                "z_flow_conf_within_fragments", True
-            ),
-            "min_merge_cost": config.get(
-                "min_merge_cost", config.get("min_merge_score", 0.0)
-            ),
-            "max_merge_cost": config.get(
-                "max_merge_cost", config.get("max_merge_score", 1.0)
-            ),
-            **code_and_solver_versions(),
-        },
-    )
+    # Kept in the bundle, so a graph-cache hit records it too; run_tracking
+    # writes it to the run's config.toml together with the code and solver.
+    resolved = {
+        "flow_kinds": [k for k, d in flow_dirs.items() if d is not None],
+        "n_total_frames": n_total_frames,
+        "n_frames": n_frames,
+        "z_flow_min_confidence": z_flow_min_confidence,
+        "z_flow_min_pass_pixels": z_flow_min_pass_pixels,
+        "z_flow_conf_within_fragments": config.get(
+            "z_flow_conf_within_fragments", True
+        ),
+        "min_merge_cost": config.get(
+            "min_merge_cost", config.get("min_merge_score", 0.0)
+        ),
+        "max_merge_cost": config.get(
+            "max_merge_cost", config.get("max_merge_score", 1.0)
+        ),
+    }
 
     frag_ids = set()
     for timepoint in range(img_shape[0]):
@@ -476,6 +474,7 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
         "img_shape": img_shape,
         "axes": axes,
         "scale": scale,
+        "resolved": resolved,
     }
 
 
@@ -487,8 +486,7 @@ def run_tracking(config, raw_dir, seg_dir, flow_dirs, output_dir, stats_only: bo
     graph fresh and not save it.
     """
 
-    with open(output_dir / "config.toml", "w") as config_file:
-        toml.dump(config, config_file)
+    start_run(output_dir, config)
 
     pkl_path = json_path = None
     if cache_dir is not None:
@@ -516,6 +514,11 @@ def run_tracking(config, raw_dir, seg_dir, flow_dirs, output_dir, stats_only: bo
         bundle = build_candidate_graph(config, raw_dir, seg_dir, flow_dirs)
         if pkl_path is not None:
             save_graph_bundle(bundle, key, pkl_path, json_path)
+
+    # .get: bundles cached before the record existed have no "resolved".
+    record_resolved(
+        output_dir, {**bundle.get("resolved", {}), **code_and_solver_versions()}
+    )
 
     solution_graph = solve_candidate_graph(config, bundle, output_dir, stats_only)
     if solution_graph is None:
@@ -673,14 +676,16 @@ if __name__ == "__main__":
                         help="Rebuild the candidate graph and overwrite any existing cache entry.")
     args = parser.parse_args()
     config = toml.load(args.config)
-    validate_tracking_config(config, args.config)
 
+    # Dataset.from_config first: its message about an old-layout config is the
+    # useful one, where the schema would just list the old keys as unknown.
     ds = Dataset.from_config(config)
     if "graph_cache_dir" in config:
         raise ValueError(
             "graph_cache_dir is gone: the cache now lives in "
             "<output_dir>/graph_cache/. Set graph_cache = true instead."
         )
+    validate_tracking_config(config, args.config)
     raw_dir = ds.require_raw_path()
     print(f"Loading raw data from {raw_dir}")
     ds.bind_raw()

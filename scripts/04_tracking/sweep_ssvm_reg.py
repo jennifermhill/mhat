@@ -125,9 +125,9 @@ def make_eval_config(
     nests inside the run as ``<eval_name>_<metrics>_<time>``, ``eval_name`` being
     the sweep id, which is how ``--collect`` and ``collect_gt_amount.py`` find it.
 
-    `match_threshold` is written only for matchers that take one: `CTCMatcher()`
-    accepts no arguments, and evaluate_tracking forwards `threshold=` whenever the
-    key is present, so leaving it in would be a crash rather than an ignored key.
+    `point_threshold` is written only for the point matcher: the CTC and
+    point-to-seg matchers take no threshold, and evaluate_tracking raises on a
+    threshold key set for a matcher that doesn't use it.
     """
     matcher = config.get("eval_matcher", "point")
     eval_cfg = {
@@ -141,8 +141,8 @@ def make_eval_config(
     }
     if stage != "tracking":
         eval_cfg["track_stage"] = stage
-    if matcher != "ctc":
-        eval_cfg["match_threshold"] = config.get("eval_match_threshold", 10)
+    if matcher == "point":
+        eval_cfg["point_threshold"] = config.get("eval_match_threshold", 10)
     if ctc_seg_dir:
         eval_cfg["ctc_seg_dir"] = str(ctc_seg_dir).replace("\\", "/")
     return eval_cfg

@@ -187,8 +187,6 @@ def run_evaluation(config, gt_tracks, gt_seg, ctc_seg_dir, pred_data_dir):
             seg_dir = pred_data_dir.parent / seg_track_result
             print(f"SEG measured on {seg_dir} (seg_track_result)")
         pred_seg_path = seg_dir / "pred_seg.zarr"
-        if ctc_seg_dir is not None and pred_seg_path.exists():
-        pred_seg_path = pred_data_dir / "pred_seg.zarr"
         if ctc_seg_dir is None:
             print("Skipping SEG: no ctc_seg_dir given")
         elif not pred_seg_path.exists():
@@ -197,8 +195,16 @@ def run_evaluation(config, gt_tracks, gt_seg, ctc_seg_dir, pred_data_dir):
             seg_score = compute_ctc_seg(ctc_seg_dir, pred_seg_path)
             if seg_score is not None:
                 track_metrics.setdefault("CTCMetrics", {})["SEG"] = seg_score
-        else:
-            print(f"Skipping SEG: no ctc_seg_dir given, or no {pred_seg_path}")
+            else:
+                # ctc_seg_dir was given explicitly, so an empty result is
+                # probably a wrong path or pattern, not "SEG not requested".
+                msg = (
+                    f"SEG not computed: no annotated objects found in "
+                    f"{ctc_seg_dir} (expected man_seg*.tif files with labeled "
+                    f"objects). Check ctc_seg_dir."
+                )
+                print(msg)
+                warnings.warn(msg, stacklevel=2)
 
     if run_linajea:
         track_metrics["LinajeaMetrics"] = run_linajea_metrics(config, pred_data_dir)

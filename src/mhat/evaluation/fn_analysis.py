@@ -659,7 +659,7 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
         output_dir (Path | None): Where to write ``fn_nodes_report.txt``.
         proximity_threshold (float | None): Max distance (world units) for an
             object to count as "at the GT location". Defaults to the eval config's
-            ``fn_proximity_threshold``, else ``match_threshold``, else 20.
+            ``fn_proximity_threshold``, else ``point_threshold``, else 20.
         max_listed (int | None): Cap on the number of FN nodes listed individually.
         echo (bool): Print the report to stdout as it is built.
 
@@ -670,7 +670,7 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
     if proximity_threshold is None:
         proximity_threshold = float(
             config.get("fn_proximity_threshold",
-                       config.get("match_threshold", config.get("threshold", 20.0)) or 20.0)
+                       config.get("point_threshold", 20.0) or 20.0)
         )
 
     report = Report("FN node analysis", echo=echo)

@@ -35,6 +35,7 @@ from pathlib import Path
 import toml
 from run_tracking import (
     build_candidate_graph,
+    code_and_solver_versions,
     graph_cache_key,
     input_fingerprint,
     solve_candidate_graph,
@@ -42,6 +43,8 @@ from run_tracking import (
     write_solution,
 )
 
+from mhat.dataset import record_resolved, start_run
+from mhat.tracking.config_schema import validate_tracking_config
 from mhat.tracking.pipeline import resolve_inputs
 
 
@@ -79,6 +82,8 @@ def main() -> None:
         parser.error("no configs given")
 
     configs = [(p, toml.load(p)) for p in sorted(set(paths))]
+    for path, config in configs:
+        validate_tracking_config(config, str(path))
     identities = {graph_identity(c) for _, c in configs}
     if len(identities) != 1:
         parser.error(
@@ -111,8 +116,12 @@ def main() -> None:
             print(f"  {error}")
             failures.append((exp_uid, "run directory exists"))
             continue
-        with open(out_dir / "config.toml", "w") as f:
-            toml.dump(config, f)
+        # Same record run_tracking.py makes: unfinished until write_solution
+        # marks it complete, so an empty or failed solve is not taken for a run.
+        start_run(out_dir, config)
+        record_resolved(
+            out_dir, {**bundle.get("resolved", {}), **code_and_solver_versions()}
+        )
         try:
             solution_graph = solve_candidate_graph(config, bundle, out_dir)
             if solution_graph is None or solution_graph.number_of_nodes() == 0:

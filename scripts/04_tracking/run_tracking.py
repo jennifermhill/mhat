@@ -317,15 +317,6 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
             merge_history, max_node_id
         )
 
-    # Save the normalized and renumbered merge history
-    fields = ["a", "b", "c", "cost", "timepoint"]
-
-    with open(normalized_merge_history_csv_path, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(fields)
-        for a, b, c, cost, timepoint in merge_history:
-            writer.writerow([int(a), int(b), int(c), cost, int(timepoint)])
-
     z_flow_min_confidence = config.get("z_flow_min_confidence", None)
     z_flow_min_pass_pixels = config.get("z_flow_min_pass_pixels", 10)
     if ndim == 2 and z_flow_min_confidence is not None:

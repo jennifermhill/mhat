@@ -9,7 +9,10 @@ silently rather than loudly, and those are what is pinned here:
     `ndims` still says 4 -- hence the round trip runs at both ranks;
   * geff-spec 1.2.1 renamed `label_prop` to `node_prop` as separate fields, so
     a reader that only knows one of them quietly falls back to `track_id` and
-    remaps the segmentation against the wrong property.
+    remaps the segmentation against the wrong property;
+  * a motile-tracker export nests the geff one level down, beside its own
+    segmentation, so reading it as a bare geff -- or pairing it with a
+    `correct_seg.zarr` that sits next to it -- scores against the wrong store.
 """
 
 from __future__ import annotations
@@ -18,9 +21,15 @@ import geff
 import networkx as nx
 import numpy as np
 import pytest
-from funtracks.import_export import import_from_geff
+import zarr
+from funtracks.data_model import SolutionTracks
+from funtracks.import_export import export_to_geff, import_from_geff
 
-from mhat.evaluation.evaluate_tracking import read_name_map_and_scale
+from mhat.evaluation.evaluate_tracking import (
+    find_geff_store,
+    read_name_map_and_scale,
+    remap_seg_to_track_ids,
+)
 
 AXIS_NAMES = {3: ["time", "z", "y", "x"], 2: ["time", "y", "x"]}
 
@@ -140,3 +149,63 @@ def test_import_from_geff_roundtrip(tmp_path, ndim):
         for _, d in tracks.graph.nodes(data=True)
     )
     assert positions == sorted(POSITIONS[ndim])
+
+
+def test_motile_tracker_export_reads_as_its_own_store(tmp_path):
+    """A motile-tracker export is read through its inner geff and its own seg.
+
+    One 2D track over two frames at anisotropic scale, exported by funtracks
+    the way motile-tracker's Export button does, next to an unrelated
+    correct_seg.zarr. Positions must come back in world units, unchanged, and
+    the segmentation must be the export's, still labeled by node id.
+    """
+    scale = [1.0, 2.0, 0.5]
+    seg = np.zeros((2, 12, 12), dtype=np.uint64)
+    seg[0, 2:6, 2:6] = 1  # voxel centroid (3.5, 3.5) -> world (7.0, 1.75)
+    seg[1, 4:8, 2:6] = 2  # voxel centroid (5.5, 3.5) -> world (11.0, 1.75)
+    graph = nx.DiGraph()
+    graph.add_node(1, time=0, pos=[7.0, 1.75])
+    graph.add_node(2, time=1, pos=[11.0, 1.75])
+    graph.add_edge(1, 2)
+    tracks = SolutionTracks(
+        graph,
+        segmentation=seg,
+        time_attr="time",
+        pos_attr="pos",
+        ndim=3,
+        scale=scale,
+    )
+
+    gt_dir = tmp_path / "gt" / "manual"
+    gt_dir.mkdir(parents=True)
+    export = gt_dir / "correct_tracks_212.zarr"
+    export_to_geff(tracks, export)
+    decoy = zarr.open(
+        str(gt_dir / "correct_seg.zarr"), mode="w", shape=seg.shape, dtype=seg.dtype
+    )
+    decoy[:] = 0
+
+    for given in (export, export / "tracks"):
+        store = find_geff_store(given)
+        assert store.root == export and store.tracks == export / "tracks"
+        assert store.seg == export / "segmentation"
+
+    # The viewer must not fall back to the sibling correct_seg.zarr, which is
+    # labeled by some other store's node ids. (Needs napari; skipped headless.)
+    tracks_view = pytest.importorskip("mhat.visualization.tracks_view")
+    source = tracks_view.resolve_tracks(export)
+    assert source.tracks_path == export / "tracks"
+    assert source.seg_path == export / "segmentation"
+    assert source.home == gt_dir
+
+    name_map, read_scale = read_name_map_and_scale(store.tracks)
+    assert read_scale == scale
+    read = import_from_geff(store.tracks, node_name_map=name_map, scale=read_scale)
+    positions = {n: tuple(d["pos"]) for n, d in read.graph.nodes(data=True)}
+    assert positions == {1: (7.0, 1.75), 2: (11.0, 1.75)}
+    assert set(read.graph.edges) == {(1, 2)}
+
+    remapped = remap_seg_to_track_ids(read.graph, store.seg)
+    track_id = read.graph.nodes[1]["track_id"]
+    assert np.array_equal(remapped != 0, seg != 0)
+    assert set(np.unique(remapped[seg != 0])) == {track_id}

@@ -7,9 +7,11 @@ track_result = "track_result"   # a uid, or a grouped one such as "sweeps/s1/run
 # track_stage = "ssvm"          # to score an SSVM fit's solution instead (default "tracking")
 
 # Ground truth. gt_tracks is a geff; for Cell Tracking Challenge ground truth, make it
-# (and gt_seg) with scripts/05_evaluation/convert_ctc_gt.py.
+# (and gt_seg) with scripts/05_evaluation/convert_ctc_gt.py. A motile-tracker export
+# (<name>.zarr holding tracks/ and segmentation) works as is, without flattening.
 gt_tracks = "/path/to/gt/official/correct_tracks.zarr"
 # Optional: ground-truth segmentation labeled by geff node id (needed by matcher = "ctc").
+# For a motile-tracker export, name the export itself to use its segmentation.
 gt_seg = "/path/to/gt/official/correct_seg.zarr"
 # Optional: the CTC SEG folder (man_seg*.tif), for the CTC SEG score.
 # ctc_seg_dir = "/path/to/ctc/01_GT/SEG"

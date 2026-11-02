@@ -2294,7 +2294,7 @@ requires-dist = [
     { name = "motile-toolbox", specifier = "==0.4.*" },
     { name = "motile-tracker", marker = "extra == 'napari'", specifier = ">=4.6.1,<5" },
     { name = "mypy", marker = "extra == 'dev'" },
-    { name = "napari", extras = ["pyqt5"], marker = "extra == 'napari'", specifier = ">=0.6.2,<1" },
+    { name = "napari", extras = ["pyqt5"], marker = "extra == 'napari'", specifier = ">=0.6.2,<0.8" },
     { name = "napari-orthogonal-views", marker = "extra == 'napari'", specifier = ">=0.2.1" },
     { name = "networkx", specifier = ">=3.4,<4" },
     { name = "numcodecs", specifier = ">=0.13,<0.16" },
@@ -2478,7 +2478,7 @@ wheels = [
 
 [[package]]
 name = "napari"
-version = "0.8.0"
+version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "app-model" },
@@ -2520,9 +2520,9 @@ dependencies = [
     { name = "vispy" },
     { name = "wrapt" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/13/6b/b8f1a3646c881dc304b3e39ef6917d816ea4d654351b26f2cc201dca781b/napari-0.8.0.tar.gz", hash = "sha256:607bd31e7894080b8f271ee69936d58eea73b26db55d0f0bac1cf4b48dbd9de5", size = 3189410, upload-time = "2026-07-14T16:15:43.51Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2e/19/99ca52b3435cccb8426a3a9f3c20ae3d10e36b495d0e9ab8f3714bd5c866/napari-0.7.1.tar.gz", hash = "sha256:275a74dfa4a1a55a350f7ba9c40d7bf4216d3ce463ebb204e9bdaa561e3da874", size = 3122569, upload-time = "2026-06-15T23:34:14.329Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/58/fd/15f846a84291dbd8d51c9c1f81bdf161e436821a8ad927988466261987f5/napari-0.8.0-py3-none-any.whl", hash = "sha256:94d2d2acdac03fe4036e96fa72f0fb96623d7199e81bf3a3f5367f13ed8e8bc6", size = 3581358, upload-time = "2026-07-14T16:15:41.265Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/ad/4a411b8d5d440150f2f8db6bd5ba50320e55326fbddfefe691504050bd7e/napari-0.7.1-py3-none-any.whl", hash = "sha256:c03090fa45f2b62f9d7d7acd1696c020d8b72abba6b036dbb0b6a80d9fc4bee0", size = 3506711, upload-time = "2026-06-15T23:34:11.926Z" },
 ]
 
 [package.optional-dependencies]

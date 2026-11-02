@@ -207,6 +207,9 @@ addopts = "-q"
 [tool.ruff]
 line-length = 88
 target-version = "py311"
+# The package lives in src/; without this, ruff versions that don't detect a src
+# layout treat `mhat` as third-party and merge its imports into that block.
+src = ["src"]
 
 [tool.ruff.lint]
 extend-select = [

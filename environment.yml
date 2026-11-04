@@ -9,7 +9,7 @@
 #   conda env create -f environment.yml
 #   conda activate mhat
 #   pip install -e ".[dev]"     # test + lint tooling
-#   pytest                      # 7 passed
+#   pytest
 #
 # ---------------------------------------------------------------------------
 # WHY PIP AND NOT CONDA FOR THE SCIENTIFIC STACK
@@ -19,7 +19,7 @@
 #
 #   conda napari + pip torch    -> mhat.opticalflow 3D and cellpose ABORT
 #   conda napari + conda torch  -> same, they still ABORT
-#   all-pip (this file)         -> everything works, 7/7 tests pass
+#   all-pip (this file)         -> everything works, all tests pass
 #
 # The abort is:
 #     OMP: Error #15: Initializing libomp.dll, but found libiomp5md.dll
@@ -40,10 +40,11 @@
 # wheel over the top of conda's.
 # ---------------------------------------------------------------------------
 #
-# Optional extras — none are needed for stages 02-05 or 07_plotting, and all of
-# them are safe to add to this environment:
+# Optional extras — none are needed for 2D movies, and all of them are safe to
+# add to this environment:
 #
-#   pip install -e ".[flow3d]"        3D Farneback optical flow (pulls torch)
+#   pip install -e ".[flow3d]"        3D Farneback optical flow (pulls torch);
+#                                     needed to track 3D movies with flow
 #   pip install -e ".[segmentation]"  cellpose backend (pulls torch)
 #   pip install -e ".[all]"           napari + flow3d + segmentation
 #   pip install -e ".[gurobi]"        commercial solver; needs your own license.

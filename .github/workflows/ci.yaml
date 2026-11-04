@@ -94,7 +94,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # ubuntu-24.04, not ubuntu-latest: the Ubuntu 26.04 image that
+        # ubuntu-latest moved to in 2026-10 ships a packages.microsoft.com apt
+        # source that answers 403, so `apt-get update` below fails before
+        # anything is installed. Retry ubuntu-latest once that is fixed.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
 

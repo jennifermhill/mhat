@@ -185,25 +185,27 @@ def marker_overlaps(gt_frame, frag_frame):
 
 
 def coordinate_sums(frag_frame, n_ids):
-    """Summed z, y, x voxel coordinates per fragment label.
+    """Summed voxel coordinates per fragment label, one row per spatial axis.
 
-    Accumulated a z-plane at a time so the in-plane coordinate grids stay at
-    frame size rather than volume size -- materialising ``np.indices`` over a
-    DRO volume would cost 2.3 GB to answer a question about a few thousand
-    labels.
+    Accumulated a slice of the leading axis at a time so the coordinate grids
+    stay one rank below the frame -- materialising ``np.indices`` over a DRO
+    volume would cost 2.3 GB to answer a question about a few thousand labels.
+
+    Rank is taken from the frame, so a 3D frame gives (z, y, x) sums and a 2D
+    one gives (y, x).
     """
-    Z, Y, X = frag_frame.shape
-    yy, xx = np.meshgrid(np.arange(Y), np.arange(X), indexing="ij")
-    yy = yy.ravel().astype(np.float64)
-    xx = xx.ravel().astype(np.float64)
+    lead, *trailing = frag_frame.shape
+    grids = [
+        grid.ravel().astype(np.float64)
+        for grid in np.meshgrid(*(np.arange(n) for n in trailing), indexing="ij")
+    ] if trailing else []
 
-    sums = np.zeros((3, n_ids), dtype=np.float64)
-    for z in range(Z):
-        plane = frag_frame[z].ravel()
-        counts = np.bincount(plane, minlength=n_ids)
-        sums[0] += counts * z
-        sums[1] += np.bincount(plane, weights=yy, minlength=n_ids)[:n_ids]
-        sums[2] += np.bincount(plane, weights=xx, minlength=n_ids)[:n_ids]
+    sums = np.zeros((frag_frame.ndim, n_ids), dtype=np.float64)
+    for i in range(lead):
+        plane = np.asarray(frag_frame[i]).ravel()
+        sums[0] += np.bincount(plane, minlength=n_ids)[:n_ids] * i
+        for axis, grid in enumerate(grids, start=1):
+            sums[axis] += np.bincount(plane, weights=grid, minlength=n_ids)[:n_ids]
     return sums
 
 
@@ -224,13 +226,16 @@ def marker_centroids(gt_frame):
 
 def frame_detectability(
     gt_frame, frag_frame, merges, size_threshold, min_cost, max_cost,
-    scale=(1.0, 1.0, 1.0),
+    scale=None,
 ):
     """Best overlap fraction per marker, under each of the three candidate pools.
 
     ``merges`` are this frame's rows only, already normalized and renumbered.
-    ``scale`` is the physical voxel size (z, y, x) used for the offset metric.
+    ``scale`` is the physical voxel size used for the offset metric, one entry
+    per spatial axis; ``None`` means unit spacing at the frame's own rank.
     """
+    if scale is None:
+        scale = (1.0,) * frag_frame.ndim
     overlaps, marker_sizes = marker_overlaps(gt_frame, frag_frame)
 
     sizes = np.bincount(frag_frame.ravel())
@@ -283,7 +288,7 @@ def frame_detectability(
         for marker, count in overlaps.get(b, {}).items():
             combined[marker] = combined.get(marker, 0) + count
         node_size[c] = node_size.get(a, 0) + node_size.get(b, 0)
-        zero = np.zeros(3)
+        zero = np.zeros(frag_frame.ndim)
         node_coord[c] = node_coord.get(a, zero) + node_coord.get(b, zero)
         if not combined:
             continue
@@ -327,17 +332,19 @@ def frame_detectability(
 
 
 def voxel_scale(fragments):
-    """(z, y, x) voxel size in physical units from the zarr ``axes`` metadata.
+    """Voxel size in physical units from the zarr ``axes`` metadata.
 
-    Falls back to voxels if the attribute is absent, in which case ``offset`` is
-    still comparable across runs on the same data -- just not in micrometers.
+    One entry per spatial axis -- (z, y, x) for a 3D run, (y, x) for a 2D one --
+    so the rank follows the data rather than being assumed. Falls back to unit
+    spacing of the right rank if the attribute is absent or disagrees with the
+    array, in which case ``offset`` is still comparable across runs on the same
+    data, just not in micrometers.
     """
-    axes = fragments.attrs.get("axes")
-    if not axes:
-        return (1.0, 1.0, 1.0)
+    ndim = fragments.ndim - 1  # fragments is (t, *spatial)
+    axes = fragments.attrs.get("axes") or []
     spatial = [ax for ax in axes if ax.get("type") == "space"]
-    if len(spatial) != 3:
-        return (1.0, 1.0, 1.0)
+    if len(spatial) != ndim:
+        return (1.0,) * ndim
     return tuple(float(ax.get("scale", 1.0)) for ax in spatial)
 
 
@@ -351,7 +358,8 @@ def evaluate(
 
     fragments = zarr.open(Path(seg_dir) / "data.zarr", "r")["fragments"]
     scale = voxel_scale(fragments)
-    print(f"  voxel scale (z, y, x) = {scale}", flush=True)
+    axis_names = ("z", "y", "x")[-len(scale):]
+    print(f"  voxel scale ({', '.join(axis_names)}) = {scale}", flush=True)
     total_frames = fragments.shape[0]
     n_frames = total_frames if n_frames is None else min(n_frames, total_frames)
 

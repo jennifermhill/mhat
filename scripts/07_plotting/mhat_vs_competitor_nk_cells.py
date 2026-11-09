@@ -7,7 +7,8 @@ titled with the metric name and an arrow for the better direction.
 
 Each method names its ``run`` and exact ``eval`` (see plot_spec.py); values are
 loaded live from that ``track_metrics.json``. A metric gives a ``json_path``, or
-``json_paths`` whose values are summed (e.g. AOGM without its FP terms).
+``json_paths`` whose values are summed, optionally scaled by ``weights`` (e.g.
+CTC-weighted AOGM without its FP terms).
 
 Spec schema (TOML) -- see scratch_configs/evaluation/mhat_vs_competitor_nk_cells.toml:
 
@@ -15,8 +16,10 @@ Spec schema (TOML) -- see scratch_configs/evaluation/mhat_vs_competitor_nk_cells
     output_dir   = ".../experiments/primary_nk_cells/01_cells"
     metric_order = ["te", "fn", "aogm"]
     [metrics.aogm]
-    label            = "AOGM"
-    json_paths       = [["AOGMMetrics", "fn_nodes"], ["AOGMMetrics", "fn_edges"]]
+    label            = "AOGM (no FP terms)"
+    json_paths       = [["AOGMMetrics", "fn_nodes"], ["AOGMMetrics", "ns_nodes"],
+                        ["AOGMMetrics", "fn_edges"], ["AOGMMetrics", "ws_edges"]]
+    weights          = [10.0, 5.0, 1.5, 1.0]  # CTC weights (all floats: toml rejects mixed arrays)
     higher_is_better = false
     unit_interval    = false        # own y range instead of 0-1
     fmt              = "{:.0f}"
@@ -36,9 +39,14 @@ import plot_spec
 
 
 def metric_value(track_metrics, metric):
-    """One metric's value: ``json_path``, or the sum over ``json_paths``."""
+    """One metric's value: ``json_path``, or the sum over ``json_paths``, each
+    term scaled by the matching entry of ``weights`` (default 1)."""
     paths = metric.get("json_paths", [metric.get("json_path")])
-    return sum(float(plot_spec.walk_json_path(track_metrics, p)) for p in paths)
+    weights = metric.get("weights", [1.0] * len(paths))
+    if len(weights) != len(paths):
+        raise ValueError(f"{metric['label']}: {len(weights)} weights for {len(paths)} json_paths")
+    return sum(w * float(plot_spec.walk_json_path(track_metrics, p))
+               for w, p in zip(weights, paths))
 
 
 def main():

@@ -3,7 +3,7 @@
 Replaces ``leaderboard_comparison_mda231.py`` (MHAT vs the CTC leaderboard top-3).
 One panel per metric, one bar per method, each panel on its own axis, titled with
 the metric name and an arrow for the better direction: target effectiveness and
-false-negative detections (an AOGM panel was dropped 2026-10-19).
+false-negative detections and AOGM.
 
 Each method names its ``run`` and exact ``eval`` (see plot_spec.py); values are
 loaded live from that ``track_metrics.json``. A method whose run or eval is still
@@ -14,7 +14,7 @@ that is missing raises.
 Spec schema (TOML) -- see scratch_configs/evaluation/Fluo-C3DL-MDA231/mhat_vs_competitor_mda231_02.toml:
 
     output_dir   = ".../experiments/Fluo-C3DL-MDA231/02_cells"
-    metric_order = ["te", "fn"]
+    metric_order = ["te", "fn", "aogm"]
     [metrics.fn]
     label            = "False-negative detections"
     json_path        = ["F1AOGMMetrics", "Detection FN"]

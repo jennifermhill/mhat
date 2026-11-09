@@ -1,4 +1,5 @@
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import dask.array as da
@@ -433,6 +434,71 @@ def compute_ctc_seg(seg_gt_dir, pred_seg_path):
     if n_slices == 0 or total_objs == 0:
         return None
     return total_jaccard / total_objs
+
+
+# motile-tracker's geff export (funtracks ``export_to_geff``) writes a container
+# rather than a bare geff: the geff in a ``tracks`` group and, when the tracks
+# had a segmentation, that segmentation beside it as ``segmentation``.
+EXPORT_TRACKS, EXPORT_SEG = "tracks", "segmentation"
+
+
+@dataclass(frozen=True)
+class GeffStore:
+    """Where a tracks store's geff and segmentation are.
+
+    Attributes:
+        root: The store as the user names it: the geff itself, or the
+            motile-tracker export container holding it. Its parent is the
+            folder the ground truth belongs to.
+        tracks: The geff.
+        seg: The export's own segmentation, or None (a bare geff carries none;
+            its segmentation, if any, is named separately).
+        is_export: Whether ``root`` is a motile-tracker export container.
+    """
+
+    root: Path
+    tracks: Path
+    seg: Path | None
+    is_export: bool
+
+
+def _is_geff(path: Path) -> bool:
+    return (path / "nodes").is_dir()
+
+
+def find_geff_store(path) -> GeffStore | None:
+    """The geff at ``path``, accepting a motile-tracker export as well.
+
+    ``path`` is a bare geff (``correct_tracks.zarr`` as convert_ctc_gt.py
+    writes it), a motile-tracker export container (``<name>.zarr/tracks`` plus
+    ``<name>.zarr/segmentation``), or the ``tracks`` group inside one. Returns
+    None if it is none of these.
+    """
+    path = Path(path)
+    if path.name == EXPORT_TRACKS and _is_geff(path) and not _is_geff(path.parent):
+        path = path.parent  # the tracks group of an export: use its container
+    if _is_geff(path):
+        return GeffStore(root=path, tracks=path, seg=None, is_export=False)
+    if _is_geff(path / EXPORT_TRACKS):
+        seg = path / EXPORT_SEG
+        return GeffStore(
+            root=path,
+            tracks=path / EXPORT_TRACKS,
+            seg=seg if seg.exists() else None,
+            is_export=True,
+        )
+    return None
+
+
+def resolve_geff_store(path) -> GeffStore:
+    """``find_geff_store``, raising if ``path`` holds no geff."""
+    store = find_geff_store(path)
+    if store is None:
+        raise FileNotFoundError(
+            f"{path} is neither a geff (no nodes group) nor a motile-tracker "
+            f"export (no {EXPORT_TRACKS}/nodes)"
+        )
+    return store
 
 
 def read_name_map_and_scale(tracks_path: Path):

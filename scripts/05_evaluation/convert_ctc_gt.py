@@ -9,7 +9,7 @@ and writes two stores into an output directory of your choosing:
 
 Point evaluation at them with ``gt_tracks`` / ``gt_seg``. The evaluation
 directory's default label is the output directory's name, so name it after the
-ground truth (e.g. ``.../gt/official``).
+ground truth (e.g. ``<output_dir>/gt/ctc``).
 
 The axes, and with them the world-unit scale applied to every position, come
 from the raw movie the ground truth annotates. Existing stores are never
@@ -18,7 +18,7 @@ only copy of those annotations.
 
 Example:
     python scripts/05_evaluation/convert_ctc_gt.py ctc/Fluo-C3DL-MDA231/01_GT/TRA \
-        gt/Fluo-C3DL-MDA231/01_cells/official --raw data/Fluo-C3DL-MDA231/01_cells.zarr
+        results/MDA231_01/gt/ctc --raw data/Fluo-C3DL-MDA231/01_cells.zarr
 """
 
 import argparse

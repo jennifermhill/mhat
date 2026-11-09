@@ -14,7 +14,12 @@ from mhat.dataset import (
     require_dir,
 )
 from mhat.evaluation.diagnostics import run_diagnostics
-from mhat.evaluation.evaluate_tracking import compute_ctc_seg, evaluate_tracking
+from mhat.evaluation.evaluate_tracking import (
+    compute_ctc_seg,
+    evaluate_tracking,
+    find_geff_store,
+    resolve_geff_store,
+)
 from mhat.evaluation.linajea_metrics import (
     MATCHING_THRESHOLD_UM,
     crop_time,
@@ -114,8 +119,14 @@ def run_linajea_metrics(config, pred_data_dir):
 def gt_paths(config):
     """The ground-truth paths from the config, each checked to exist if given.
 
+    ``gt_tracks`` may be a bare geff or a motile-tracker export container, and
+    ``gt_seg`` may name the same container to use its ``segmentation``. An
+    export's segmentation is used only when ``gt_seg`` asks for it, as with
+    any other segmentation.
+
     Returns:
-        (gt_tracks, gt_seg, ctc_seg_dir); the last two may be None.
+        (gt_store, gt_seg, ctc_seg_dir): a ``GeffStore`` for the tracks; the
+        last two may be None.
     """
     gt_tracks = Path(config["gt_tracks"])
     if not gt_tracks.is_dir():
@@ -124,13 +135,24 @@ def gt_paths(config):
             f"Challenge ground truth, create them first with "
             f"scripts/05_evaluation/convert_ctc_gt.py."
         )
+    gt_store = resolve_geff_store(gt_tracks)
     gt_seg = config.get("gt_seg")
-    gt_seg = require_dir(Path(gt_seg), "Ground-truth segmentation") if gt_seg else None
+    if gt_seg:
+        gt_seg = require_dir(Path(gt_seg), "Ground-truth segmentation")
+        seg_store = find_geff_store(gt_seg)
+        if seg_store is not None:
+            if seg_store.seg is None:
+                raise FileNotFoundError(
+                    f"gt_seg {gt_seg} is a tracks store with no segmentation in it"
+                )
+            gt_seg = seg_store.seg
+    else:
+        gt_seg = None
     ctc_seg_dir = config.get("ctc_seg_dir")
     ctc_seg_dir = (
         require_dir(Path(ctc_seg_dir), "CTC SEG folder") if ctc_seg_dir else None
     )
-    return gt_tracks, gt_seg, ctc_seg_dir
+    return gt_store, gt_seg, ctc_seg_dir
 
 
 def run_evaluation(config, gt_tracks, gt_seg, ctc_seg_dir, pred_data_dir):
@@ -227,15 +249,17 @@ def evaluate(config):
         ds.solution_dir(track_uid, track_stage), f"{track_stage} run"
     )
     require_complete(pred_data_dir, f"{track_stage} run")
-    gt_tracks, gt_seg, ctc_seg_dir = gt_paths(config)
+    gt_store, gt_seg, ctc_seg_dir = gt_paths(config)
 
     track_metrics, matched = run_evaluation(
-        config, gt_tracks, gt_seg, ctc_seg_dir, pred_data_dir
+        config, gt_store.tracks, gt_seg, ctc_seg_dir, pred_data_dir
     )
 
     # Evaluations live inside the run they score, one directory each, named
-    # after the ground truth and the metrics so none overwrites another.
-    gt_label = config.get("eval_name") or absolute_path(gt_tracks).parent.name
+    # after the ground truth and the metrics so none overwrites another. The
+    # label is the folder holding the store, so an export's inner `tracks`
+    # group does not name it.
+    gt_label = config.get("eval_name") or absolute_path(gt_store.root).parent.name
     metrics = config.get("metrics", ["basic", "track_overlap"])
     output_dir = ds.new_eval_dir(track_uid, gt_label, metrics, track_stage)
     print(f"Saving results to {output_dir}")
@@ -249,7 +273,7 @@ def evaluate(config):
 
     # FN edge / FN node / GT drift diagnostics, reusing the matching computed above
     run_diagnostics(
-        config, ds, track_stage, track_uid, gt_tracks, gt_seg, output_dir,
+        config, ds, track_stage, track_uid, gt_store.tracks, gt_seg, output_dir,
         matched=matched,
     )
     return output_dir

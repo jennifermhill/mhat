@@ -19,6 +19,7 @@ from motile_tracker.data_views.views_coordinator.tracks_viewer import TracksView
 
 from mhat.dataset import SOLUTION_STAGES, Dataset, absolute_path
 from mhat.evaluation.evaluate_tracking import (
+    find_geff_store,
     read_name_map_and_scale,
     remap_seg_to_track_ids_lazy,
 )
@@ -62,13 +63,15 @@ def resolve_tracks(path: str | Path, seg_path: str | Path | None = None):
 
     ``path`` is either a tracking or ssvm run (its directory or
     ``config.toml``), whose predictions are shown, or a ground truth: a geff
-    tracks store, or a folder holding ``correct_tracks.zarr`` (e.g.
-    ``<output_dir>/gt/ctc``). The output directory, and with it the raw movie
-    in ``raw.toml``, is found by walking up from there, so a ground truth needs
-    no tracking run beside it.
+    tracks store, a motile-tracker export of one (see ``find_geff_store``), or
+    a folder holding ``correct_tracks.zarr`` (e.g. ``<output_dir>/gt/ctc``).
+    The output directory, and with it the raw movie in ``raw.toml``, is found
+    by walking up from there, so a ground truth needs no tracking run beside
+    it.
 
     The segmentation defaults to the store beside the tracks (``pred_seg.zarr``
-    or ``correct_seg.zarr``); ``seg_path`` overrides it. A default that does not
+    or ``correct_seg.zarr``), or for a motile-tracker export to the
+    segmentation inside it; ``seg_path`` overrides it. A default that does not
     exist is None.
 
     Raises:
@@ -82,15 +85,19 @@ def resolve_tracks(path: str | Path, seg_path: str | Path | None = None):
         dataset = Dataset.from_run_dir(path, SOLUTION_STAGES)
         home, is_gt = path, False
         tracks_path, default_seg = home / PRED_TRACKS, home / PRED_SEG
-    elif (path / GT_TRACKS).exists() or (path.suffix == ".zarr" and path.exists()):
-        home = path if (path / GT_TRACKS).exists() else path.parent
-        tracks_path = home / GT_TRACKS if home == path else path
-        default_seg, is_gt = home / GT_SEG, True
+    elif (store := find_geff_store(path / GT_TRACKS)) or (
+        store := find_geff_store(path)
+    ):
+        home, tracks_path, is_gt = store.root.parent, store.tracks, True
+        # An export carries its own segmentation; a correct_seg.zarr beside it
+        # belongs to some other store and is labeled by that store's node ids.
+        default_seg = store.seg if store.is_export else home / GT_SEG
         dataset = Dataset.containing(home)
     else:
         raise ValueError(
             f"{path} is neither a tracking run (no {PRED_TRACKS}) nor a ground "
-            f"truth (a tracks store, or a folder holding {GT_TRACKS})"
+            f"truth (a tracks store or motile-tracker export, or a folder "
+            f"holding {GT_TRACKS})"
         )
 
     if seg_path is not None:
@@ -98,7 +105,7 @@ def resolve_tracks(path: str | Path, seg_path: str | Path | None = None):
         if not seg.exists():
             raise FileNotFoundError(f"Segmentation {seg} does not exist")
     else:
-        seg = default_seg if default_seg.exists() else None
+        seg = default_seg if default_seg is not None and default_seg.exists() else None
     return TracksSource(tracks_path, seg, home, dataset, is_gt)
 
 

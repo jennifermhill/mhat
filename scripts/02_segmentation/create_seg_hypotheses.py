@@ -5,7 +5,6 @@ from pathlib import Path
 import numpy as np
 import toml
 import zarr
-import torch
 from scipy.ndimage import label
 # from scipy.ndimage.filters import maximum_filter
 # from scipy.ndimage.morphology import distance_transform_edt
@@ -19,7 +18,6 @@ from mhat.segmentation.agglomerate import (
     check_waterz_neighborhood,
 )
 from mhat.segmentation.threshold_labeling import threshold_labeling
-from mhat.segmentation.cellpose import segment_with_cellpose
 from mhat.segmentation.labels import offset_labels
 from mhat.segmentation.affinities import (
     compute_affinities,
@@ -69,6 +67,12 @@ def generate_fragments(data_zarr: Path, output_root, config):
                 f"got {external.dtype}"
             )
     elif seg_method == 'cellpose':
+        # torch and cellpose are the [segmentation] extra, so the core install
+        # imports them only when this backend is used.
+        import torch
+
+        from mhat.segmentation.cellpose import segment_with_cellpose
+
         # Check for cuda availability
         print("Using Cellpose for segmentation.")
         if torch.cuda.is_available():

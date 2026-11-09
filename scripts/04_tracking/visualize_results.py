@@ -1,6 +1,7 @@
 import argparse
 from pathlib import Path
 
+import dask.array as da
 import napari
 from motile_tracker.application_menus import MainApp
 
@@ -12,6 +13,7 @@ def main(
     raw_path: Path | None = None,
     seg_path: Path | None = None,
     compute: bool = False,
+    extra_labels: list[Path] = (),
 ):
     # The output directory is found from where the tracks sit, so this works on
     # any machine; raw comes from raw.toml unless --raw overrides it.
@@ -43,6 +45,14 @@ def main(
         tracks_viewer.tracking_layers.tracks_layer.tail_width = 2.0
         tracks_viewer.tracking_layers.points_layer.visible = False
 
+    # Extra label stores (e.g. reference masks), on the same scale as the rest;
+    # dragged into napari they would get unit scale.
+    for path in extra_labels:
+        labels = da.from_zarr(str(path))
+        if compute:
+            labels = labels.compute()
+        viewer.add_labels(labels, name=path.stem, opacity=0.5, scale=scale)
+
     napari.run()
 
 if __name__ == '__main__':
@@ -67,9 +77,17 @@ if __name__ == '__main__':
              "(pred_seg.zarr / correct_seg.zarr)",
     )
     parser.add_argument(
+        "--labels", type=Path, action="append", default=[],
+        help="an extra label store to show on the same scale (repeatable), "
+             "e.g. a ground truth's collisions/collisions_only_seg_green.zarr",
+    )
+    parser.add_argument(
         "--compute",
         action="store_true",
         help="load the arrays into memory instead of viewing them lazily",
     )
     args = parser.parse_args()
-    main(args.tracks, raw_path=args.raw, seg_path=args.seg, compute=args.compute)
+    main(
+        args.tracks, raw_path=args.raw, seg_path=args.seg, compute=args.compute,
+        extra_labels=args.labels,
+    )

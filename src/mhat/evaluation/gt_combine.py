@@ -10,25 +10,29 @@ provisional and written out for manual curation:
   (least squares on sampled voxels; refuses a merge that is not linear in the
   channels). A channel's *contribution* at a voxel is its weight times its signal
   above background (background = median outside every mask of frame 0).
-- Duplicate: a green and a red object in the same frame with IoU >= ``dup_iou``, i.e.
-  one nucleus annotated in both channels. The copy contributing less to the merged
-  image (mean over its own mask) is dropped together with its edges.
 - Contested voxel: inside both a green and a red object. It goes to the channel that
   contributes more at that voxel.
+- No node is ever dropped, however much two masks overlap: on NC281-high-resT
+  01_train_t10 every suspected duplicate (one nucleus annotated in both channels)
+  was, on curation, two cells. A node whose whole mask goes to the other channel is
+  kept and reported in ``nodes_without_mask``.
+- A node that lost contested voxels is placed at the centroid of what it kept, so
+  every position is its mask's centroid (as motile-tracker sets it on an edit).
 - Nodes are mapped to their channel's labels by position, never by id.
 
 Output, in ``out_dir``: ``correct_tracks.zarr`` + ``correct_seg.zarr`` (the combined
 GT), ``combine_summary.json``, and ``collisions/``: ``collisions_tracks.zarr`` holding
-every node involved in a duplicate or contested pair (the dropped copy included,
-``kept`` = False), their in- and out-edges and the nodes at the other end of those
-edges (``role`` = "context"), with ids equal to the combined GT's (a dropped copy gets
-an id above the combined maximum), plus ``collisions_seg_green.zarr`` /
+every node with a contested voxel, their in- and out-edges and the nodes at the other
+end of those edges (``role`` = "context"), with ids equal to the combined GT's and
+their original channel positions, plus ``collisions_seg_green.zarr`` /
 ``collisions_seg_red.zarr``, the original, unresolved channel masks of those nodes
-labeled with the same ids.
+labeled with the same ids, and ``collision_review.csv``, the pairs worth curating (see
+``write_review``).
 """
 
 from __future__ import annotations
 
+import csv
 import json
 import shutil
 from pathlib import Path
@@ -38,19 +42,24 @@ import networkx as nx
 import numpy as np
 import zarr
 from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
+from scipy import ndimage
 
 from mhat.evaluation.dataset_descriptors import label_at_position, read_tracks
+from mhat.evaluation.evaluate_tracking import resolve_geff_store
 from mhat.tracking.gt_subsets import source_axis_kwargs
 
 CHANNELS = ("green", "red")
 NO_COLLISION = {
-    "collision": "",
     "partner_id": 0,
     "overlap_voxels": 0,
     "iou": 0.0,
     "contribution": np.nan,
     "partner_contribution": np.nan,
 }
+# A contested pair goes into collision_review.csv when a node lost its whole mask or
+# kept less than REVIEW_KEPT of it, when at least REVIEW_STRAY of a node's mask is cut
+# off its main piece, or when the overlap covers REVIEW_OVERLAP of the smaller mask.
+REVIEW_KEPT, REVIEW_STRAY, REVIEW_OVERLAP = 0.5, 0.1, 0.5
 
 
 def fit_merge(
@@ -123,9 +132,9 @@ def _contributions(raws, fit, bg, t):
     return {c: fit[c] * (np.asarray(raws[c][t, 0], float) - bg[c]) for c in CHANNELS}
 
 
-def find_pairs(segs, raws, fit, bg, label_node, dup_iou):
-    """Every overlapping green-red node pair, and the (channel, node) copies to drop."""
-    pairs, dropped = [], set()
+def find_pairs(segs, raws, fit, bg, label_node):
+    """Every overlapping green-red node pair."""
+    pairs = []
     for t in range(segs["green"].shape[0]):
         a, b = np.asarray(segs["green"][t]), np.asarray(segs["red"][t])
         both = (a != 0) & (b != 0)
@@ -136,7 +145,9 @@ def find_pairs(segs, raws, fit, bg, label_node, dup_iou):
         for c, frame in (("green", a), ("red", b)):
             labs, counts = np.unique(frame[frame != 0], return_counts=True)
             sizes[c] = dict(zip(labs.tolist(), counts.tolist(), strict=True))
-        pq, cnt = np.unique(np.stack([a[both], b[both]]), axis=1, return_counts=True)
+        idx = np.nonzero(both)
+        ab = np.stack([a[idx], b[idx]])
+        pq, cnt = np.unique(ab, axis=1, return_counts=True)
         for (p, q), n in zip(pq.T.tolist(), cnt.tolist(), strict=True):
             gn, rn = label_node["green"].get((t, p)), label_node["red"].get((t, q))
             if gn is None or rn is None:
@@ -144,55 +155,45 @@ def find_pairs(segs, raws, fit, bg, label_node, dup_iou):
             iou = n / (sizes["green"][p] + sizes["red"][q] - n)
             g_sig = float(con["green"][a == p].mean())
             r_sig = float(con["red"][b == q].mean())
-            kind = "duplicate" if iou >= dup_iou else "contested"
-            if kind == "duplicate":
-                dropped.add(("red", rn) if r_sig < g_sig else ("green", gn))
+            here = (ab[0] == p) & (ab[1] == q)
             pairs.append(
                 {
                     "t": t,
                     "green_node": gn,
                     "red_node": rn,
-                    "kind": kind,
                     "overlap_voxels": n,
                     "iou": float(iou),
+                    "green_size": sizes["green"][p],
+                    "red_size": sizes["red"][q],
+                    "center_voxel": [round(float(i[here].mean())) for i in idx],
                     "green_contribution": g_sig,
                     "red_contribution": r_sig,
                 }
             )
-    return pairs, dropped
+    return pairs
 
 
-def assign_ids(graphs, dropped, pairs):
-    """New ids: kept nodes 1..N (green first), dropped copies above; (ids, N)."""
+def assign_ids(graphs, pairs):
+    """New ids 1..N, green nodes first."""
     new_id = {}
     for c in CHANNELS:
         for n in sorted(graphs[c].nodes):
-            if (c, n) not in dropped:
-                new_id[(c, n)] = len(new_id) + 1
-    n_kept = len(new_id)
-    for key in sorted(dropped):
-        new_id[key] = len(new_id) + 1
+            new_id[(c, n)] = len(new_id) + 1
     for p in pairs:
         p["green_id"] = new_id[("green", p["green_node"])]
         p["red_id"] = new_id[("red", p["red_node"])]
-        lost = [c for c in CHANNELS if (c, p[f"{c}_node"]) in dropped]
-        p["dropped"] = lost[0] if lost else None
-    return new_id, n_kept
+    return new_id
 
 
 def collision_nodes(pairs, graphs):
-    """Per colliding (channel, node): its main pair (duplicate first, then largest
-    overlap); and the context nodes, the other ends of their edges."""
+    """Per colliding (channel, node): its main pair (largest overlap); and the
+    context nodes, the other ends of their edges."""
     collision = {}
-    order = sorted(
-        pairs, key=lambda p: (p["kind"] != "duplicate", -p["overlap_voxels"])
-    )
-    for p in order:
+    for p in sorted(pairs, key=lambda p: -p["overlap_voxels"]):
         for c, other in (("green", "red"), ("red", "green")):
             collision.setdefault(
                 (c, p[f"{c}_node"]),
                 {
-                    "collision": p["kind"],
                     "partner_id": p[f"{other}_id"],
                     "overlap_voxels": p["overlap_voxels"],
                     "iou": p["iou"],
@@ -213,9 +214,24 @@ def _new_labels(path, shape):
     )
 
 
-def write_segs(segs, raws, fit, bg, label_node, new_id, dropped, shown, out_dir, echo):
+def _final_mask(mask, scale):
+    """(voxels, voxels off the largest piece, world centroid or None) of one mask."""
+    idx = np.nonzero(mask)
+    kept = idx[0].size
+    if not kept:
+        return 0, 0, None
+    box = tuple(slice(i.min(), i.max() + 1) for i in idx)
+    lab, pieces = ndimage.label(mask[box])
+    stray = kept - int(np.bincount(lab[lab != 0]).max()) if pieces > 1 else 0
+    return kept, stray, np.array([i.mean() for i in idx]) * scale
+
+
+def write_segs(
+    segs, raws, fit, bg, label_node, new_id, collided, shown, scale, out_dir, echo
+):
     """The combined seg (contested voxels resolved) and the two unresolved collision
-    segs (only the ``shown`` nodes). Returns the number of contested voxels."""
+    segs (only the ``shown`` nodes). Returns the number of contested voxels and, per
+    ``collided`` (channel, node), what it kept: ``_final_mask``'s tuple."""
     shape = segs["green"].shape
     out = _new_labels(out_dir / "correct_seg.zarr", shape)
     coll = {
@@ -226,7 +242,7 @@ def write_segs(segs, raws, fit, bg, label_node, new_id, dropped, shown, out_dir,
     for c in CHANNELS:
         for (t, lab), n in label_node[c].items():
             by_time[c].setdefault(t, []).append((lab, n))
-    contested = 0
+    contested, final = 0, {}
     for t in range(shape[0]):
         frames = {c: np.asarray(segs[c][t]) for c in CHANNELS}
         luts = {}
@@ -234,8 +250,7 @@ def write_segs(segs, raws, fit, bg, label_node, new_id, dropped, shown, out_dir,
             luts[c] = np.zeros(int(frames[c].max()) + 1, np.uint32)
             coll_lut = np.zeros_like(luts[c])
             for lab, n in by_time[c].get(t, ()):
-                if (c, n) not in dropped:
-                    luts[c][lab] = new_id[(c, n)]
+                luts[c][lab] = new_id[(c, n)]
                 if (c, n) in shown:
                     coll_lut[lab] = new_id[(c, n)]
             coll[c][t] = coll_lut[frames[c]]
@@ -250,8 +265,14 @@ def write_segs(segs, raws, fit, bg, label_node, new_id, dropped, shown, out_dir,
         take_red = (rv != 0) & ((new == 0) | red_wins)
         new[take_red] = rv[take_red]
         out[t] = new
+        final |= {
+            (c, n): _final_mask(new == new_id[(c, n)], scale)
+            for c in CHANNELS
+            for _, n in by_time[c].get(t, ())
+            if (c, n) in collided
+        }
         echo(f"frame {t}: {len(np.unique(new)) - 1} objects")
-    return contested
+    return contested, final
 
 
 def _node_attrs(graphs, names, key, i):
@@ -267,21 +288,24 @@ def _node_attrs(graphs, names, key, i):
     }
 
 
-def combined_graph(graphs, names, new_id, dropped):
+def combined_graph(graphs, names, new_id, final):
+    """The combined graph; a collided node that kept voxels sits at their centroid."""
     g = nx.DiGraph()
     for c in CHANNELS:
         for n in graphs[c].nodes:
-            if (c, n) not in dropped:
-                i = new_id[(c, n)]
-                g.add_node(i, **_node_attrs(graphs, names, (c, n), i))
+            i = new_id[(c, n)]
+            attrs = _node_attrs(graphs, names, (c, n), i)
+            centroid = final.get((c, n), (0, 0, None))[2]
+            if centroid is not None:
+                attrs.update(zip(names, centroid.tolist(), strict=True))
+            g.add_node(i, **attrs)
         for u, v in graphs[c].edges():
-            if (c, u) not in dropped and (c, v) not in dropped:
-                g.add_edge(new_id[(c, u)], new_id[(c, v)])
+            g.add_edge(new_id[(c, u)], new_id[(c, v)])
     g, _, _ = assign_tracklet_ids(g)
     return g
 
 
-def collisions_graph(graphs, names, new_id, dropped, collision, context):
+def collisions_graph(graphs, names, new_id, collision, context):
     g = nx.DiGraph()
     for key in sorted(collision) + sorted(context):
         i = new_id[key]
@@ -289,13 +313,73 @@ def collisions_graph(graphs, names, new_id, dropped, collision, context):
             i,
             **_node_attrs(graphs, names, key, i),
             role="collision" if key in collision else "context",
-            kept=key not in dropped,
             **collision.get(key, NO_COLLISION),
         )
     for c, n in collision:
         for u, v in [*graphs[c].in_edges(n), *graphs[c].out_edges(n)]:
             g.add_edge(new_id[(c, u)], new_id[(c, v)])
     return g
+
+
+def _review_reasons(p, final):
+    """(reasons, whether a node lost its whole mask, overlap / smaller mask)."""
+    reasons, lost = [], False
+    for c in CHANNELS:
+        kept, stray, _ = final[(c, p[f"{c}_node"])]
+        size = p[f"{c}_size"]
+        if kept == 0:
+            reasons.append(f"{c} lost its whole mask")
+            lost = True
+        elif kept / size < REVIEW_KEPT:
+            reasons.append(f"{c} keeps {kept / size:.0%}")
+        if stray / size >= REVIEW_STRAY:
+            reasons.append(f"{c} split")
+    of_smaller = p["overlap_voxels"] / min(p["green_size"], p["red_size"])
+    if of_smaller >= REVIEW_OVERLAP:
+        reasons.append("large overlap")
+    return reasons, lost, of_smaller
+
+
+def write_review(path, pairs, final, names, scale):
+    """The contested pairs worth curating (thresholds ``REVIEW_*``), nodes that lost
+    their whole mask first, then by overlap / smaller mask. Positions are the center
+    of the overlap in voxels; ``z_napari`` is z on napari's slider when its step is
+    1 world unit (a layer with unit z scale is open), ``z_voxel`` the slice index.
+    Returns the number of rows."""
+    rows = []
+    for p in pairs:
+        reasons, lost, of_smaller = _review_reasons(p, final)
+        if not reasons:
+            continue
+        center = dict(zip(names, p["center_voxel"], strict=True))
+        row = {"reason": "; ".join(reasons), "t": p["t"]}
+        if "z" in center:
+            row["z_napari"] = round(center["z"] * scale[names.index("z")])
+        row |= {f"{k}_px": center[k] for k in names if k != "z"}
+        row |= {
+            "green_id": p["green_id"],
+            "red_id": p["red_id"],
+            "iou": round(p["iou"], 4),
+            "overlap_voxels": p["overlap_voxels"],
+            "overlap_of_smaller": round(of_smaller, 4),
+        }
+        for c in CHANNELS:
+            kept, stray, _ = final[(c, p[f"{c}_node"])]
+            row |= {
+                f"{c}_size": p[f"{c}_size"],
+                f"{c}_kept": round(kept / p[f"{c}_size"], 4),
+                f"{c}_stray": stray,
+            }
+        if "z" in center:
+            row["z_voxel"] = center["z"]
+        rows.append((not lost, -of_smaller, row))
+    rows.sort(key=lambda r: r[:2])
+    with open(path, "w", newline="") as f:
+        if rows:
+            w = csv.DictWriter(f, list(rows[0][2]))
+            w.writeheader()
+            w.writerows(r[2] for r in rows)
+    return len(rows)
 
 
 def _write_geff(graph, path, label_paths, axis_kwargs):
@@ -310,22 +394,28 @@ def _write_geff(graph, path, label_paths, axis_kwargs):
 
 
 def _load_channels(gt_dirs, merged):
-    graphs, segs, names, scale = {}, {}, None, None
+    """Each channel's graph and seg. A channel GT is a bare ``correct_tracks.zarr``
+    geff beside ``correct_seg.zarr``, or a motile-tracker export holding both. The
+    segs are read into memory whole: they are read frame by frame several times, and
+    an export's chunks can span many frames."""
+    graphs, segs, tracks, names, scale = {}, {}, {}, None, None
     for c in CHANNELS:
-        g, nm, sc = read_tracks(gt_dirs[c] / "correct_tracks.zarr")
+        store = resolve_geff_store(gt_dirs[c] / "correct_tracks.zarr")
+        g, nm, sc = read_tracks(store.tracks)
         if names is not None and (nm != names or not np.allclose(sc, scale)):
             raise ValueError(
                 f"the channel GTs disagree on axes: {names} {scale} vs {nm} {sc}"
             )
-        graphs[c], names, scale = g, nm, sc
-        segs[c] = zarr.open(str(gt_dirs[c] / "correct_seg.zarr"), mode="r")
+        graphs[c], tracks[c], names, scale = g, store.tracks, nm, sc
+        seg_path = store.seg or gt_dirs[c] / "correct_seg.zarr"
+        segs[c] = zarr.open(str(seg_path), mode="r")[:]
     shape = segs["green"].shape
     raw_shape = (merged.shape[0], *merged.shape[2:])
     if segs["red"].shape != shape or tuple(raw_shape) != tuple(shape):
         raise ValueError(
             f"shapes disagree: segs {shape} / {segs['red'].shape}, raw {merged.shape}"
         )
-    return graphs, segs, names, scale
+    return graphs, segs, tracks, names, scale
 
 
 def combine_channel_gt(
@@ -335,7 +425,6 @@ def combine_channel_gt(
     red_raw,
     merged_raw,
     out_dir,
-    dup_iou=0.5,
     overwrite=False,
     echo=print,
 ):
@@ -352,7 +441,7 @@ def combine_channel_gt(
         "red": zarr.open(str(red_raw), mode="r"),
     }
     merged = zarr.open(str(merged_raw), mode="r")
-    graphs, segs, names, scale = _load_channels(gt_dirs, merged)
+    graphs, segs, tracks, names, scale = _load_channels(gt_dirs, merged)
 
     fit = fit_merge(raws["green"], raws["red"], merged)
     echo(
@@ -369,8 +458,8 @@ def combine_channel_gt(
         )
         echo(f"{c}: {graphs[c].number_of_nodes()} nodes, mapping {reports[c]}")
 
-    pairs, dropped = find_pairs(segs, raws, fit, bg, label_node, dup_iou)
-    new_id, n_kept = assign_ids(graphs, dropped, pairs)
+    pairs = find_pairs(segs, raws, fit, bg, label_node)
+    new_id = assign_ids(graphs, pairs)
     collision, context = collision_nodes(pairs, graphs)
 
     coll_dir = out_dir / "collisions"
@@ -382,31 +471,44 @@ def combine_channel_gt(
     for store in stores:
         if store.exists():
             shutil.rmtree(store)
-    contested = write_segs(
+    contested, final = write_segs(
         segs,
         raws,
         fit,
         bg,
         label_node,
         new_id,
-        dropped,
+        set(collision),
         set(collision) | context,
+        scale,
         out_dir,
         echo,
     )
+    emptied = [
+        (c, n, int(graphs[c].nodes[n]["time"]))
+        for (c, n), (kept, _, _) in sorted(final.items())
+        if kept == 0
+    ]
+    for c, n, t in emptied:
+        echo(
+            f"WARNING: {c} node {n} (t {t}, id {new_id[(c, n)]}) lost its whole mask "
+            f"to the other channel"
+        )
+    n_review = write_review(
+        coll_dir / "collision_review.csv", pairs, final, names, scale
+    )
 
-    green_tracks = gt_dirs["green"] / "correct_tracks.zarr"
     full_scale = [
         a.scale if a.scale is not None else 1.0
-        for a in geff.GeffMetadata.read(green_tracks).axes
+        for a in geff.GeffMetadata.read(tracks["green"]).axes
     ]
-    axis_kwargs = source_axis_kwargs(green_tracks, full_scale)
-    combined = combined_graph(graphs, names, new_id, dropped)
+    axis_kwargs = source_axis_kwargs(tracks["green"], full_scale)
+    combined = combined_graph(graphs, names, new_id, final)
     _write_geff(
         combined, out_dir / "correct_tracks.zarr", ["../correct_seg.zarr"], axis_kwargs
     )
     _write_geff(
-        collisions_graph(graphs, names, new_id, dropped, collision, context),
+        collisions_graph(graphs, names, new_id, collision, context),
         coll_dir / "collisions_tracks.zarr",
         ["../collisions_seg_green.zarr", "../collisions_seg_red.zarr"],
         axis_kwargs,
@@ -422,18 +524,18 @@ def combine_channel_gt(
         },
         "merge_fit": fit,
         "background": bg,
-        "dup_iou": dup_iou,
         "mapping": reports,
         "nodes_in": {c: graphs[c].number_of_nodes() for c in CHANNELS},
-        "nodes_out": n_kept,
+        "nodes_out": combined.number_of_nodes(),
         "edges_out": combined.number_of_edges(),
-        "dropped": [
-            {"channel": c, "source_node_id": int(n), "id": new_id[(c, n)]}
-            for c, n in sorted(dropped)
+        "nodes_without_mask": [
+            {"channel": c, "source_node_id": int(n), "id": new_id[(c, n)], "t": t}
+            for c, n, t in emptied
         ],
         "contested_voxels": contested,
         "collision_nodes": len(collision),
         "context_nodes": len(context),
+        "review_pairs": n_review,
         "pairs": pairs,
     }
     (out_dir / "combine_summary.json").write_text(json.dumps(summary, indent=2))

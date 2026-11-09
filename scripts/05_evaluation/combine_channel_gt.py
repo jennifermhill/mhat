@@ -1,9 +1,9 @@
 """Combine the green and red channel GTs of a two-color movie into the merged GT.
 
 Writes ``correct_tracks.zarr`` + ``correct_seg.zarr`` + ``combine_summary.json`` to
-OUT_GT_DIR, and ``collisions/`` with every duplicate / contested-voxel collision (both
-copies, their primary edges and neighbors, the unresolved masks of both channels) for
-manual curation. See ``mhat.evaluation.gt_combine`` for the rules.
+OUT_GT_DIR, and ``collisions/`` with every contested-voxel collision (both nodes,
+their primary edges and neighbors, the unresolved masks of both channels) for manual
+curation. No node is ever dropped. See ``mhat.evaluation.gt_combine`` for the rules.
 
 Example (NC281-high-resT train):
   python scripts/05_evaluation/combine_channel_gt.py \
@@ -31,12 +31,6 @@ def main():
     parser.add_argument("red_raw", type=Path)
     parser.add_argument("merged_raw", type=Path)
     parser.add_argument("out_gt_dir", type=Path)
-    parser.add_argument(
-        "--dup-iou",
-        type=float,
-        default=0.5,
-        help="IoU at or above which a green-red pair is one nucleus (default 0.5)",
-    )
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
 
@@ -47,17 +41,15 @@ def main():
         args.red_raw,
         args.merged_raw,
         args.out_gt_dir,
-        dup_iou=args.dup_iou,
         overwrite=args.overwrite,
         echo=lambda s: print(s, flush=True),
     )
     s = summary
-    kinds = [p["kind"] for p in s["pairs"]]
     print(f"nodes {s['nodes_in']} -> {s['nodes_out']}, edges {s['edges_out']}")
     print(
-        f"{kinds.count('duplicate')} duplicates ({len(s['dropped'])} dropped), "
-        f"{kinds.count('contested')} contested pairs "
-        f"({s['contested_voxels']} voxels)"
+        f"{len(s['pairs'])} contested pairs ({s['contested_voxels']} voxels), "
+        f"{len(s['nodes_without_mask'])} nodes left without a mask, "
+        f"{s['review_pairs']} pairs to review"
     )
     print(
         f"{s['collision_nodes']} collision + {s['context_nodes']} context nodes "

@@ -7,10 +7,10 @@ are both exhausted; every axis is bracketed or measured flat.
 
 | | |
 |---|---|
-| **Final 01_cells** | **`tracking/sweeps/msctrk6/runs/a2800_adh10x`** — AOGM **567.5**, TE 0.8523, DetF1 0.8667, TF 0.7813, TRA 0.8842, DET 0.8855, LNK 0.8822, SEG 0.5685, fp 78 / fn 41 / ns 0 / fn_e 53 |
+| **Final 01_cells** | **`tracking/sweeps/msctrk8/runs/a3200_area1000`** — AOGM **534.5**, TE 0.8620, DetF1 0.8761, TF 0.7892, TRA 0.8909, DET 0.8923, LNK 0.8814, SEG 0.5685, fp 71 / fn 39 / ns 0 / fn_e 49. Reproduced byte-identically as `msctrk9/runs/a3200_repro`. Lineage: `msctrk6/a2800_adh10x_repro` 567.5 → `msctrk7/area1000` 539.5 → this. |
 | Final seg | `sweeps/mscseg3/runs/ft08_n75` — recall 0.9089, 16.4 hyp/frame |
-| Running now | nothing |
-| **Next step** | **competitor comparison on `01_cells`** (Jennifer's call, 2026-11-09) — see below |
+| Running now | nothing. `msctrk9` finished 2026-11-10 (12/12 DONE). **Every ILP axis is now bracketed or measured — see "PHASE 2 RE-CLOSED".** |
+| **Next step** | **competitor comparison on `01_cells`** (Jennifer's call, 2026-11-09) — see below. `msctrk7` does not block it. |
 
 **`02_cells` is NOT to be touched.** Jennifer deferred Phase 3 on 2026-11-09 to
 run competitor comparisons first. The held-out set stays unused, which also
@@ -975,14 +975,17 @@ so **`msctrk6`** (3 runs) closed it:
 
 ## PHASE 2 CLOSED — final `01_cells` result
 
-**`tracking/sweeps/msctrk6/runs/a2800_adh10x`**
+**`tracking/sweeps/msctrk6/runs/a2800_adh10x_repro`** — note the directory is
+`a2800_adh10x_repro`; earlier drafts of this file named it `a2800_adh10x`,
+which does not exist. **Superseded by `msctrk7/runs/area1000` (AOGM 539.5)**;
+the block below is kept as the Phase 2 record.
 
 | | baseline `2d_validation` | **final** |
 |---|---|---|
 | **AOGM** | 1978.0 | **567.5** |
 | TRA | 0.5963 | **0.8842** |
-| DET | 0.6051 | 0.8855 |
-| LNK | 0.5351 | 0.8822 |
+| DET | 0.6051 | 0.8860 |
+| LNK | 0.5351 | 0.8717 |
 | **TE** | — | **0.8523** |
 | **Detection F1** | — | **0.8667** |
 | TF | — | 0.7813 |
@@ -1020,3 +1023,570 @@ is optimal given the nodes. 387 of 428 markers match against a pool ceiling of
 Every ILP axis is bracketed or measured flat. The next lever is a different
 segmenter — the otsu/over-segment arm, which already sees 96 % of cells but
 assembles only 56.8 % — not more parameter search.
+
+---
+
+## B9 / `msctrk7` — area and intensity edge costs (2026-11-10)
+
+8 runs on the Phase 2 operating point, request `msctrk7_20261110-153859`
+(16 jobs: 8 tracking + 8 eval). Spec
+`scratch_configs/sweeps/msctrk7_msc_01.toml`. **Status: COMPLETE, 16/16 jobs DONE.
+`area_weight = 1000` is the new best — AOGM 567.5 → 539.5. Results and verdicts
+at the end of this section.**
+
+### Why this round exists: the axis was never opened, not closed
+
+An audit of every MSC `01_cells` tracking run on disk — **50 of them, across
+`msctrk1`–`msctrk6`** — finds `area_weight`, `area_constant`,
+`intensity_weight` and `intensity_constant` at **exactly 0.0 in all 50**, with
+no `[runs.overrides]` in any of the six specs touching them. They are absent
+from the "Closed — do not re-sweep" list for the correct reason: they were
+never tested.
+
+The history is traceable. Round 1's `--stats-only` note deferred them on a
+cross-dataset prior — "measured *harmful* on NC281 and NC281-Fl2m, so they are
+round-2 candidates, not round-1 ones" — and round 2 then re-scoped itself
+entirely around appear/disappear, the flat per-node penalty, and re-testing
+drift and coh/adh in the correct appear regime. They were never picked back
+up, and rounds 3–6 narrowed to the adhesion × appear corner. `curvature` is in
+the same position (0.0 throughout, 1829 edge pairs here, cheap to test).
+
+This matters because the same stats table gives them the **best raw spread of
+any attribute in the graph**: `area_diff` std/mean **1.03** and
+`intensity_diff` **1.80**, against `drift_dist`'s 1.02.
+
+### The target column is SEG, not AOGM
+
+Linking has no headroom: of 413 GT edges, 358 are TP, 55 are FN *only* because
+a node is unmatched, **zero** were ILP-rejected or absent from the candidate
+graph, and `fp_edges = 0`. An edge cost has no linking error to fix. `fn` is
+nearly closed too — 39 of the 41 FN nodes are absent from every union of
+fragments, leaving ~2 reachable by any cost change.
+
+**SEG is the column with real room.** It scores IoU on matched cells, so it
+moves whenever the solver picks a better-*covering* hypothesis, with no change
+to `fn` at all. Adhesion already showed this from the node side:
+SEG 0.5589 → 0.5694 at 5×, while `fn` moved only 42 → 41.
+
+### Hypothesis (Jennifer, 2026-11-10)
+
+> "Curious to see if an area cost improves our segmentations by including more
+> dropped fragments."
+
+Mechanically: `area_diff` is an **edge** attribute, so a *positive*
+`area_weight` penalizes links whose size jumps between frames. A fragment in
+frame *t* linked to a whole cell in *t+1* pays that penalty; a temporally
+consistent whole-cell chain does not. So a positive weight should push
+hypothesis selection **up the merge tree toward whole cells** — the same goal
+adhesion reaches, but from the edge side rather than the node side.
+
+**Prediction: SEG up, `fn` flat or −1, `fp` up slightly** (whole cells pay more
+appear/disappear than fragments do), **AOGM flat or slightly worse.** A run
+that raises SEG without raising AOGM is the interesting outcome; the campaign's
+selection order still ranks on AOGM, so a SEG gain bought with AOGM is a
+finding to report, not a new operating point.
+
+### Design: every arm holds the total edge cost mean at −1000
+
+The three edge constants are degenerate — only their sum matters, verified
+bit-identical — so adding a positive-mean cost **without** compensating would
+just shift the global edge cost, which is a disguised appear/disappear change.
+Appear is already bracketed at 2800 *for a mean of −1000*, so an uncompensated
+arm would confound "area discriminates" with "edges got dearer". Each arm
+therefore lowers `drift_constant` by exactly the added mean.
+
+Built from the `stats_ft08_n75` table (622 nodes / 964 edges):
+`drift_dist` mean 10.528 / std 10.749, `area_diff` 0.459 / 0.475,
+`intensity_diff` 661.6 / 1191.2. Baseline edge cost mean
+100 × 10.528 − 2053 = **−1000.2**, std 1074.9.
+
+| run | weight | added mean | `drift_constant` | new-term cost std (est.) |
+|---|---|---|---|---|
+| `a2800_adh10x_repro` | — | — | −2053.0 | — |
+| `area500` | area 500 | +229.5 | −2282.5 | ~238 |
+| `area1000` | area 1000 | +459.0 | −2512.0 | ~475 |
+| `area2000` | area 2000 | +918.0 | −2971.0 | ~950 (≈ drift's 1075) |
+| `int042` | intensity 0.42 | +277.9 | −2330.9 | ~500 |
+| `int084` | intensity 0.84 | +555.7 | −2608.7 | ~1001 |
+| `area1000_adh5x` | area 1000, adh 5× | +459.0 | −2512.0 | ~475 |
+| `area2000_adh5x` | area 2000, adh 5× | +918.0 | −2971.0 | ~950 |
+
+The **mean compensation is exact** (expectation is linear regardless of
+correlation). The **cost-std column is an estimate only** — it assumes
+independence from `drift_dist`, and the terms are correlated. Do not sum
+per-term stds to get the total; the Huh7 campaign got that wrong. Read the
+printed table in the job logs instead.
+
+**Interaction arms.** If area does push selection up the merge tree, it is
+doing part of adhesion's job, so adhesion's optimum may fall. `adh10x` is
+bracketed only in the *absence* of an area cost — the same re-check was worth
+9 AOGM when adhesion shifted appear's optimum in round 4.
+
+### Reading the results
+
+- **`a2800_adh10x_repro` must return AOGM 567.5 / TE 0.8523 / DetF1 0.8667 /
+  SEG 0.5685 / fp 78 / fn 41 / ns 0 / fn_e 53.** If it does not, the harness
+  changed and nothing else in the round is comparable.
+- **Watch `ns_nodes`.** It was 0 on every run of the entire campaign and broke
+  to 7 at adh20×, with SEG *falling* and `fn` *falling* — fused blobs cover
+  more markers while being worse segmentations. An area cost pushing toward
+  whole cells could trip the same wire. **A run that gains SEG or detections
+  while `ns_nodes` climbs has not won.**
+- Expect headline AOGM margins to be noise: round 5's top five runs had
+  identical TE, fn, fn_edges and ns, differing only in fp (78–87), i.e. 9 AOGM
+  out of 4899.5. SEG is the column to read here, and it is the one that moved
+  cleanly for adhesion.
+
+### B9 results (2026-11-10) — area is a real win; it does NOT improve SEG
+
+`a2800_adh10x_repro` returns AOGM 567.5 / TE 0.8523 / DetF1 0.8667 / SEG
+0.5685 / fp 78 / fn 41 / ns 0 / fn_e 53 — **identical on every column** to
+`msctrk6/runs/a2800_adh10x_repro`, including DET 0.8860 and LNK 0.8717. The
+harness is sound and the round is comparable.
+
+| run | AOGM | SEG | TE | DetF1 | TRA | DET | LNK | TF | fp | fn | ns | fn_e |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **`area1000`** | **539.5** | 0.5685 | **0.8620** | 0.8712 | **0.8899** | 0.8911 | 0.8814 | **0.7892** | 76 | **39** | 0 | **49** |
+| `area2000` | 546.5 | 0.5638 | 0.8620 | 0.8644 | 0.8885 | 0.8895 | 0.8814 | 0.7892 | 83 | 39 | 0 | 49 |
+| `area1000_adh5x` | 548.5 | 0.5638 | 0.8571 | **0.8739** | 0.8880 | 0.8897 | 0.8765 | 0.7841 | **72** | 40 | 0 | 51 |
+| `area500` | 553.5 | 0.5685 | 0.8571 | 0.8690 | 0.8870 | 0.8886 | 0.8765 | 0.7864 | 77 | 40 | 0 | 51 |
+| `area2000_adh5x` | 555.5 | 0.5638 | 0.8571 | 0.8670 | 0.8866 | 0.8881 | 0.8765 | 0.7841 | 79 | 40 | 0 | 51 |
+| `a2800_adh10x_repro` | 567.5 | 0.5685 | 0.8523 | 0.8667 | 0.8842 | 0.8860 | 0.8717 | 0.7813 | 78 | 41 | 0 | 53 |
+| `int042` | 588.0 | 0.5685 | 0.8281 | 0.8652 | 0.8800 | 0.8815 | 0.8692 | 0.7327 | 77 | 43 | 0 | 54 |
+| `int084` | 642.5 | 0.5608 | 0.8208 | 0.8588 | 0.8689 | 0.8699 | 0.8620 | 0.7284 | 77 | 48 | 0 | 57 |
+
+**Hypothesis "an area cost improves SEG by selecting better-covering
+hypotheses" — FALSIFIED, and cleanly.** SEG is **bit-identical at
+0.5685185647** for `area500`, `area1000` and `int042` as for the anchor, and
+*falls* to 0.5637589199 at `area2000` and on both `adh5x` arms. The area cost
+does not touch extent at all in its useful range and degrades it above. No arm
+in the round beat the anchor's SEG. `ns_nodes` stayed **0 everywhere**, so
+nothing over-merged — this is not the adh20× failure, it is simply no effect.
+
+**Hypothesis "area_weight is a useful cost" — SUPPORTED, and it is worth more
+than everything rounds 3–6 found put together.** AOGM **567.5 → 539.5**, i.e.
+**−28**, against a round-5 noise band of 9 AOGM across its whole top five. TE
+0.8523 → 0.8620, DetF1 0.8667 → 0.8712, TRA 0.8842 → 0.8899, TF 0.7813 →
+0.7892 — **every selection metric improves together**, which none of the
+late-round appear/adhesion near-ties managed. `area_weight = 1000` is
+**interior and bracketed** on the 2× grid (500 → 553.5, 1000 → 539.5,
+2000 → 546.5).
+
+**Where the 28 AOGM came from, and why it is not SEG.** The gain is entirely
+detections and links: fn 41 → 39, fn_edges 53 → 49, fp 78 → 76. The FN-node
+classification shows exactly which two were recovered —
+
+| | anchor | `area1000` |
+|---|---|---|
+| segmentation miss | 11 | **11** |
+| solver miss | 5 | **4** |
+| matcher miss | 25 | **24** |
+
+— one solver miss and one matcher miss. The two nodes are **141 (t 17,
+track 1)**, whose nearest fragment sat 2.4 µm away while the selected solution
+was 29.1 µm off, and **291 (t 33, track 5)**. Segmentation misses did not
+move, as expected: those cells are absent from the candidate pool and no cost
+can reach them.
+
+The matcher-miss recovery (25 → 24) *is* Jennifer's mechanism firing — the
+solver picked a hypothesis that covers more of its marker — but on **one node**,
+nowhere near enough to shift an average over 18 annotated frames. And the
+dataset's own measurement geometry explains why SEG stayed put even so: node
+291 is in frame 33, which **is** SEG-annotated, yet SEG did not change by a
+single digit. TRA/DET match the `TRA` markers, which are **55 % of full cell
+area**, via IoGT; SEG needs IoU > 0.5 against the full-cell `SEG` mask. A
+prediction can start matching a marker while still failing the extent test. So
+on MSC, **detection gains and extent gains are close to independent, and area
+buys only the former.**
+
+**Why area discriminates at all** — the diagnostics give the mechanism
+directly. On TP edges `area_diff` has mean **0.1416** / median **0.0946**,
+against **0.459** over all 964 candidate edges. True links barely change size;
+wrong ones change size a lot. That is a 3× separation in the mean, which is
+why a positive weight at the right scale prunes wrong edges — and it is an
+*edge-selection* effect, not a hypothesis-selection one, which is exactly
+consistent with SEG not moving.
+
+**Hypothesis "area substitutes for part of adhesion's job, so adhesion's
+optimum falls" — FALSIFIED.** adh5× is worse than adh10× at both area weights
+(`area1000` 539.5 vs `area1000_adh5x` 548.5; `area2000` 546.5 vs
+`area2000_adh5x` 555.5). The two costs are complementary, not redundant — as
+the mechanism now predicts, since adhesion acts on nodes and area on edges.
+**Adhesion stays at 10×.** Note `area1000_adh5x` has the round's best DetF1
+(0.8739) and lowest fp (72) while ranking 3rd on AOGM; it trades an fn for
+6 fp, which AOGM prices at 10:6 against.
+
+**`intensity_weight` — CLOSED, harmful, as the NC281 prior predicted.**
+Monotone worse: 0.42 → 588.0, 0.84 → 642.5, with fn climbing 41 → 43 → 48 and
+TF collapsing 0.7813 → 0.7327 → 0.7284. `intensity_diff` had the largest raw
+spread of any attribute (std/mean 1.80) and is still the worst cost tested on
+this dataset — spread is not discrimination. **Do not re-sweep intensity.**
+
+### What this means for "Phase 2 closed"
+
+**Phase 2's closure was premature.** It rested on the ILP being within ~3 nodes
+of its segmentation, which was true *for the costs that had been switched on*.
+An axis that was never tested — deferred in round 1 on a cross-dataset prior
+and then forgotten — was worth 28 AOGM, about 5 % of the remaining error and
+3× the entire spread of round 5. The lesson is narrow and worth keeping: **a
+deferred axis is not a measured one**, and "every axis is bracketed or flat"
+must be checked against the config, not against the campaign narrative.
+
+It does **not** overturn the error anatomy. Linking is still structurally
+closed (`n_fn_edges_ilp_rejected = 0`, `n_fn_edges_never_candidate = 0`,
+`fp_edges = 0` on every arm) and segmentation misses are still 11 and immovable.
+
+### New operating point and what is still open
+
+**`tracking/sweeps/msctrk7/runs/area1000` — AOGM 539.5, TE 0.8620,
+DetF1 0.8712, TRA 0.8899, SEG 0.5685.** Change from Phase 2: `area_weight`
+0 → **1000.0**, `drift_constant` −2053.0 → **−2512.0** (mean-compensating).
+Everything else unchanged.
+
+Open, in priority order:
+
+1. **Re-check appear/disappear at `area1000`.** It is bracketed at 2800 only
+   for the *old* fp/fn balance, and area moved fp 78 → 76 and fn 41 → 39. The
+   same re-check was worth 9 AOGM in round 4 when adhesion shifted it.
+2. **Finer area grid** — 700 and 1400. The 2× bracket is coarse and the
+   500→1000→2000 curve is shallow on one side (14 AOGM) and steeper on the
+   other (7).
+3. **`curvature` is still untested** (0.0 in all 58 runs now). 1829 edge pairs
+   here, so it is cheap — unlike Huh7's 208k. MSC cells crawl erratically, so
+   smoothness is a weak prior, but so was "intensity has the best spread".
+4. The `max_edge_distance` decision still gates any `02_cells` run.
+
+**Do not re-sweep:** intensity (above), cohesion, drift, the flat per-node
+penalty, `size_threshold`, adhesion past 10×, cellpose `cellprob` /
+`flow_threshold` / `normalize`.
+
+---
+
+## B10 / `msctrk8` — appear re-check, finer area grid, curvature (2026-11-10)
+
+7 runs, request `msctrk8_20261110-155748`. Spec
+`scratch_configs/sweeps/msctrk8_msc_01.toml`. **Status: COMPLETE, 14/14 DONE. Area and curvature are both closed; `appear`
+moved UP and is now unbracketed.** Base is the **round 7 winner** (`area_weight = 1000`,
+`drift_constant = -2512.0`), not the Phase 2 point.
+
+### The three questions
+
+**1. Is appear/disappear still optimal at 2800?** (`a2400_area1000`,
+`a3200_area1000`.) It is bracketed at 2800 only for the fp/fn balance that held
+*before* area was switched on, and area moved fp 78 → 76 and fn 41 → 39.
+Appear and area both trade fp against fn, so the optimum can shift — exactly as
+it moved 2000 → 2400 when adhesion changed the same balance in round 4, worth
+9 AOGM. **Direction is genuinely unknown**: area now does part of appear's
+fp-pruning work, which argues for a lower cost, but it also recovered two real
+nodes, which makes pruning cheaper and argues for a higher one. Hence both
+sides. Reference at area 0 / adh10×: 2200 → 576.5, 2400 → 573.5, 2800 → 567.5,
+3200 → 584.0, 4000 → 584.0.
+
+**2. Where exactly is the area minimum?** (`area700`, `area1400`.) w = 1000 is
+interior on the 2× grid, but the curve is **lopsided** — 500 → 553.5 is 14 AOGM
+worse while 2000 → 546.5 is only 7 worse — so the minimum probably sits *above*
+1000 rather than centered on it. These halve the spacing on both sides.
+
+| run | `area_weight` | `drift_constant` | area cost std (est.) |
+|---|---|---|---|
+| `area700` | 700 | −2374.3 | ~332 |
+| `area1000_repro` | 1000 | −2512.0 | ~475 |
+| `area1400` | 1400 | −2695.6 | ~665 |
+
+**3. Does curvature do anything?** (`curv20`, `curv40`.) **The last untested
+cost on this dataset** — 0.0 in all 58 MSC runs to date. Round 7's lesson was
+that a deferred axis is not a measured one, and this is the only one left.
+Cheap here: **1829 edge pairs**, against Huh7's 208k, which made a single
+loss-augmented solve take over 10 minutes.
+
+Both arms are **mean-neutral**: `constant = −weight × 19.70`, so the cost mean
+is 0 and only the *discrimination* is tested, not a change in the incentive to
+build long tracks. Curvature is an **EdgePair** cost, so it does **not** take
+part in the `drift_`/`area_`/`intensity_constant` degeneracy — it must not be
+compensated through `drift_constant`.
+
+| run | `curvature_weight` | `curvature_constant` | cost std (est.) |
+|---|---|---|---|
+| `curv20` | 20 | −394.0 | ~311 |
+| `curv40` | 40 | −788.0 | ~621 |
+
+**The prior is negative and should be stated up front:** curvature with a
+neutral cost mean was monotonically harmful on both NC281-Fl2m and MDA231, and
+MSC cells crawl erratically, so smoothness is a weak prior here too. But
+`intensity_diff` had the best raw spread of any attribute in this graph and
+turned out to be the worst cost tested, so the prior cuts both ways. This
+closes the axis with a measurement either way.
+
+### Reading the results
+
+- **`area1000_repro` must return AOGM 539.5 / TE 0.8620 / DetF1 0.8712 /
+  SEG 0.5685 / fp 76 / fn 39 / ns 0 / fn_e 49.** If not, nothing else in the
+  round compares.
+- **Watch `ns_nodes`** — 0 on all 58 runs so far, broke to 7 at adh20× with SEG
+  falling while `fn` also fell. A run that gains detections while `ns_nodes`
+  climbs has not won.
+- **Do not expect SEG to move, and do not chase it.** Round 7 settled that
+  detection and extent are near-independent on MSC: TRA/DET match the `TRA`
+  markers (55 % of cell area) by IoGT, while SEG needs IoU > 0.5 on the
+  full-cell `SEG` mask. SEG was bit-identical across the whole useful area
+  range.
+- **Margins under ~10 AOGM are noise** (round 5's top five spanned 9). Round
+  7's 28 was real; a second one is not expected.
+
+### B10 results (2026-11-10) — area closed, curvature closed, appear moved up
+
+`area1000_repro` returns AOGM 539.5 / TE 0.8620 / DetF1 0.8712 / SEG
+0.5685186 / fp 76 / fn 39 / ns 0 / fn_e 49 — identical to `msctrk7/area1000`.
+Round comparable.
+
+| run | AOGM | SEG | TE | DetF1 | TRA | LNK | TF | fp | fn | ns | fn_e | segM/solM/matM |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **`a3200_area1000`** | **534.5** | 0.5685186 | 0.8620 | **0.8761** | **0.8909** | 0.8814 | 0.7892 | **71** | 39 | 0 | 49 | 11/4/24 |
+| `area1000_repro` | 539.5 | 0.5685186 | 0.8620 | 0.8712 | 0.8899 | 0.8814 | 0.7892 | 76 | 39 | 0 | 49 | 11/4/24 |
+| `area1400` | 539.5 | 0.5685186 | 0.8620 | 0.8712 | 0.8899 | 0.8814 | 0.7892 | 76 | 39 | 0 | 49 | 11/4/24 |
+| `a2400_area1000` | 546.5 | 0.5637589 | 0.8620 | 0.8644 | 0.8885 | 0.8814 | 0.7892 | 83 | 39 | 0 | 49 | 11/4/24 |
+| `area700` | 553.5 | 0.5685186 | 0.8571 | 0.8690 | 0.8870 | 0.8765 | 0.7864 | 77 | 40 | 0 | 51 | 11/4/25 |
+| `curv20` | 560.5 | 0.5637589 | 0.8571 | 0.8622 | 0.8856 | 0.8765 | 0.7841 | 84 | 40 | 0 | 51 | 11/5/24 |
+| `curv40` | 560.5 | 0.5637589 | 0.8571 | 0.8622 | 0.8856 | 0.8765 | 0.7841 | 84 | 40 | 0 | 51 | 11/5/24 |
+
+**`area_weight` — CLOSED, and it is a plateau, not a point.** 1000 and 1400 are
+**bit-identical on every column**, with 700 (553.5) and 2000 (546.5, round 7)
+worse on both sides. The minimum is a flat region 1000–1400; `area_weight =
+1000` stays, and anywhere in that band is equivalent. The round-7 suspicion
+that the optimum sat above 1000 was right in direction and immaterial in
+effect.
+
+**`curvature` — CLOSED, harmful, confirming the NC281-Fl2m and MDA231 prior.**
+Both weights give **AOGM 560.5**, 21 worse than the anchor, and are identical
+to each other on every column — the solution flips to one worse configuration
+and stays there regardless of weight. The cost also *creates* a solver miss
+(4 → 5). MSC cells crawl erratically and smoothness is simply the wrong prior
+here. **The last untested cost on this dataset is now measured. Do not
+re-sweep curvature.**
+
+**`appear/disappear` moved UP, and the direction reversed with area switched
+on.** This is the round's real finding:
+
+| `appear = disappear` | at `area 0` | at `area 1000` |
+|---|---|---|
+| 2400 | 573.5 | 546.5 |
+| **2800** | **567.5** | 539.5 |
+| **3200** | 584.0 | **534.5** |
+| 4000 | 584.0 | — |
+
+At `area 0`, raising appear from 2800 to 3200 made things **worse** (567.5 →
+584.0) because it cost detections: `fn` went 41 → 43. At `area 1000` the same
+step **helps** (539.5 → 534.5) and `fn` does not move at all — it stays 39
+while `fp` falls 76 → 71. **Area stabilized the marginal detections, so appear
+can now prune false positives without collateral.** That is exactly the
+interaction round 8 was built to look for, and it is the same mechanism by
+which adhesion shifted appear in round 4.
+
+> **On the margin, stated honestly: 534.5 vs 539.5 is 5 AOGM — five
+> false-positive nodes — and this log's own rule calls anything under ~10 noise.
+> The single pairwise gap is NOT the evidence.** The evidence is (a) the
+> monotone three-point trend 546.5 → 539.5 → 534.5, and (b) the reversal
+> against the `area 0` column, where the same step went the other way. A
+> consistent trend plus a mechanism is worth acting on; one 5-AOGM gap on its
+> own would not be.
+
+**SEG still never improves.** 0.5685186 is bit-identical on every arm that
+reaches it and nothing beats it; the losing arms sit at 0.5637589. Across
+rounds 7 and 8 — fifteen runs spanning area 500–2000, intensity, curvature and
+appear 2400–3200 — **no configuration has moved SEG above the value the Phase 2
+point already had.** Round 7's explanation holds: TRA/DET match the `TRA`
+markers (55 % of cell area) by IoGT while SEG needs IoU > 0.5 on the full-cell
+`SEG` mask, so detection gains do not reach extent. Extent on MSC is a
+segmentation problem, not an ILP one.
+
+**`ns_nodes` stayed 0 on all 7 runs** — 65 consecutive runs now. Nothing
+over-merged.
+
+### Still open: appear is unbracketed
+
+`a3200_area1000` sits at the **high edge** of the range tested at `area 1000`,
+and `collect_sweep.py` flags it. Round 9 must extend upward — 3600, 4000, 4800
+— before any of this is called final. Note `a4000` was 584.0 at `area 0`, so
+the turnover cannot be far off; the question is only whether it is above or
+below 4000 now.
+
+Worth pairing with it: **re-check adhesion at the new appear.** Adhesion is
+bracketed at 10× only for appear 2800 and `area 0`, and both have since moved.
+That re-check was worth 9 AOGM in round 4 and 5 AOGM here.
+
+Closed as of this round: area (plateau 1000–1400), curvature (harmful),
+intensity (harmful), cohesion, drift, the flat per-node penalty,
+`size_threshold`, adhesion past 10×, and every cellpose parameter.
+
+---
+
+## B11 / `msctrk9` — bracketing appear, re-checking adhesion (2026-11-10)
+
+6 runs, request `msctrk9_20261110-161312`. Spec
+`scratch_configs/sweeps/msctrk9_msc_01.toml`. **Status: COMPLETE, 12/12 DONE. `appear` turned over at 3600 and is now
+bracketed at 3200; adhesion 10x confirmed. The ILP is closed.** Base is the
+**round 8 winner** (`area 1000`,
+`drift_constant = -2512.0`, `appear = disappear = 3200`, adhesion 10×).
+
+**This round exists to close an axis, not to find gain.** Honest expectation:
+improvements are now ~5 AOGM a round against a ~9 AOGM noise floor. The
+success condition is "appear turns over and the axis closes", not "a new best".
+A result that merely confirms 3200 is a fine outcome.
+
+### 1. Appear is at the high edge (`a3600`, `a4000`, `a4800`)
+
+`collect_sweep.py` flags `a3200_area1000` as a range-edge winner, so the axis
+cannot be called closed. What is known:
+
+| `appear = disappear` | at `area 0` | at `area 1000` |
+|---|---|---|
+| 2400 | 573.5 | 546.5 |
+| 2800 | 567.5 | 539.5 |
+| 3200 | 584.0 | **534.5** ← high edge |
+| 4000 | 584.0 | ? |
+
+At `area 0` the turnover sat between 2800 and 3200; with area on, 3200 is still
+improving. `a4000` was 584.0 at `area 0`, so the turnover is probably near
+4000 and these three straddle it. **If `a4800` still wins, the premise is wrong
+and the round should be re-read before extending again** — an ever-rising
+appear cost must eventually prune real tracks, and at `area 0` that showed up
+by 3200 (`fn` 41 → 43).
+
+### 2. Adhesion re-check (`a3200_adh5x`, `a3600_adh5x`)
+
+Adhesion is bracketed at 10× only for appear 2800 **and** `area 0`, and both
+have since moved. The same re-check was worth 9 AOGM in round 4 and 5 AOGM in
+round 8. Reference at `area 1000` / appear 2800: adh10× 539.5 vs adh5× 548.5,
+so 10× was clearly better there; this asks whether that survives appear 3200+.
+
+**Downward only.** The standing rule is *never raise adhesion past 10×* — at
+20× `ns_nodes` breaks from 0, SEG falls, `fn_edges` rise and `fn` *falls*, so
+ranking on detections picks the worst run. **For the record: the 10×–20× range
+is therefore unexplored by policy, not by measurement.** Opening it is
+Jennifer's call, not this round's.
+
+### Reading the results
+
+- **`a3200_repro` must return AOGM 534.5 / TE 0.8620 / DetF1 0.8761 /
+  SEG 0.5685186 / fp 71 / fn 39 / ns 0 / fn_e 49.**
+- **Rank on the trend, not on pairwise gaps.** Round 8's winner was 5 AOGM
+  ahead — noise by this log's own rule — and was accepted only on a monotone
+  three-point trend plus a reversal against the `area 0` column. Hold any
+  round-9 winner to the same standard.
+- **Watch `fn` and `fn_edges`, not just AOGM.** The failure mode of a too-high
+  appear is pruning real tracks: at `area 0`, 2800 → 3200 held `fp` at 73 but
+  pushed `fn` 41 → 43. **`fn` rising above 39 is the turnover.**
+- **Watch `ns_nodes`** — 0 on all 65 runs to date.
+- **Do not expect SEG to move and do not chase it.** Fifteen runs across rounds
+  7–8 never beat 0.5685185647, which the Phase 2 point already had.
+
+### B11 results (2026-11-10) — appear turns over at 3600; adhesion 10× confirmed
+
+`a3200_repro` returns AOGM 534.5 / TE 0.8620 / DetF1 0.8761 / SEG 0.5685186 /
+fp 71 / fn 39 / ns 0 / fn_e 49 — identical to `msctrk8/a3200_area1000`
+(DET 0.892290 and LNK 0.881356 agree to 6 decimals).
+
+| run | AOGM | SEG | TE | DetF1 | TRA | TF | fp | fn | ns | fn_e | segM/solM/matM |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| **`a3200_repro`** | **534.5** | 0.5685186 | **0.8620** | **0.8761** | **0.8909** | **0.7892** | 71 | **39** | 0 | **49** | 11/4/24 |
+| `a3600` | 556.0 | 0.5685186 | 0.8596 | 0.8736 | 0.8865 | 0.7559 | 71 | 41 | 0 | 50 | 11/6/24 |
+| `a4000` | 556.0 | 0.5685186 | 0.8596 | 0.8736 | 0.8865 | 0.7559 | 71 | 41 | 0 | 50 | 11/6/24 |
+| `a4800` | 556.0 | 0.5685186 | 0.8596 | 0.8736 | 0.8865 | 0.7559 | 71 | 41 | 0 | 50 | 11/6/24 |
+| `a3200_adh5x` | 570.0 | 0.5637589 | 0.8547 | 0.8713 | 0.8837 | 0.7508 | 72 | 42 | 0 | 52 | 11/7/24 |
+| `a3600_adh5x` | 570.0 | 0.5637589 | 0.8547 | 0.8713 | 0.8837 | 0.7508 | 72 | 42 | 0 | 52 | 11/7/24 |
+
+**`appear/disappear` — BRACKETED AT 3200 and closed.** 2800 → 539.5 (round 8),
+3200 → **534.5**, 3600 → 556.0. The turnover fired on exactly the column the
+spec named: **`fn` rose above 39, to 41**, and the solver-miss count went
+4 → 6. Raising appear further does nothing at all — 3600, 4000 and 4800 are
+**identical on every column**, so the solution saturates: the 71 surviving FPs
+sit in chains long enough to pay any appear cost, while the marginal *real*
+tracks are the only thing left to prune. That is the failure mode the round was
+watching for, and it arrived one grid step above the optimum.
+
+Note the per-round convergence check reports `appear = 3200` as a low-edge
+winner, because `msctrk9` tested only 3200 and upward. **Passing `msctrk7`,
+`msctrk8` and `msctrk9` manifests to `collect_sweep.py` together** reports it
+as **interior → bracketed**, along with `area_weight` and `drift_constant`.
+This is precisely the spurious at-edge warning the multi-manifest rule exists
+to prevent; read the combined check, not the per-round one.
+
+**Adhesion 10× — CONFIRMED and closed.** adh5× is worse at both appear values
+(570.0, and the two arms are identical to each other), costing `fn` 39 → 42 and
+`fn_edges` 49 → 52. Combined with round 7 (adh5× 548.5 vs adh10× 539.5 at
+appear 2800), 10× now wins at three separate operating points. **The 10×–20×
+range remains unexplored by policy, not by measurement** — 20× breaks
+`ns_nodes` — so if it is ever opened that is a deliberate decision, not a gap
+someone forgot.
+
+**SEG: 0.5685185647 on every arm that reaches it, as in rounds 7 and 8.** That
+is now **21 runs across three rounds** — area 500–2000, intensity, curvature,
+appear 2400–4800, adhesion 5× and 10× — with **no configuration beating the SEG
+the Phase 2 point already had**. `ns_nodes` 0 on all 71 runs.
+
+## PHASE 2 RE-CLOSED — final `01_cells` result (2026-11-10)
+
+**`tracking/sweeps/msctrk8/runs/a3200_area1000`** (reproduced byte-identically
+as `msctrk9/runs/a3200_repro`).
+
+| | baseline `2d_validation` | Phase 2 (2026-11-09) | **final** |
+|---|---|---|---|
+| **AOGM** | 1978.0 | 567.5 | **534.5** |
+| TRA | 0.5963 | 0.8842 | **0.8909** |
+| DET | 0.6051 | 0.8860 | 0.8923 |
+| LNK | 0.5351 | 0.8717 | 0.8814 |
+| **TE** | — | 0.8523 | **0.8620** |
+| **Detection F1** | — | 0.8667 | **0.8761** |
+| TF | — | 0.7813 | 0.7892 |
+| SEG | 0.4515 | 0.5685 | 0.5685 |
+| fp / fn / ns | 40 / 165 / 0 | 78 / 41 / 0 | 71 / **39** / 0 |
+| fn_edges / fp_edges | 192 / 0 | 53 / 0 | **49** / 0 |
+
+**AOGM fell 73 %** from the untuned baseline. Rounds 7–9 took 567.5 → 534.5,
+i.e. **33 AOGM** — 6 % of what Phase 2 had left — almost all of it from the one
+axis the campaign had never tested.
+
+```toml
+seg_result = "sweeps/mscseg3/runs/ft08_n75"   # cellpose flow_threshold 0.8, normalize p[1,75]
+flow_result = "flow_base"
+drift_distance = [0.0, 0.0]
+drift_weight = 100.0 ; drift_constant = -2512.0   # mean-compensated for area
+area_weight = 1000.0 ; area_constant = 0.0        # ROUND 7: worth 28 AOGM
+intensity_weight = 0.0 ; intensity_constant = 0.0 # measured harmful, round 7
+curvature_weight = 0.0 ; curvature_constant = 0.0 # measured harmful, round 8
+cohesion_weight = -500.0 ; cohesion_constant = 450.0   # INERT; kept for continuity
+adhesion_weight = -1000.0 ; adhesion_constant = 500.0  # 10x; confirmed at 3 operating points
+division_weight = 0.0
+appear_constant = 3200.0 ; disappear_constant = 3200.0
+max_children = 5
+divisions = false
+min_merge_cost = 0.0 ; max_merge_cost = 1.0
+max_edge_distance = 35
+size_threshold = 200
+```
+
+**Why this closure should be trusted more than the first one.** Phase 2 was
+declared closed on the strength of the error anatomy — the ILP being within
+~3 nodes of its segmentation — which was true only for the costs that happened
+to be switched on. Three of the eight cost axes had never been tested at all.
+All three are now measured: **area helps (−28 AOGM), intensity hurts,
+curvature hurts.** Every remaining axis is bracketed by the combined
+convergence check or closed with a recorded measurement.
+
+**The standing lesson, worth keeping on every dataset:** *a deferred axis is
+not a measured one.* Round 1 deferred area and intensity on a cross-dataset
+prior, round 2 re-scoped, and the deferral silently became a closure that
+nothing ever checked. Verify "all axes closed" against the run configs, not
+against the campaign narrative.
+
+**What is still true and unchanged by rounds 7–9:**
+
+- Linking is structurally closed — `n_fn_edges_ilp_rejected = 0` and
+  `n_fn_edges_never_candidate = 0` on every arm of all three rounds, `fp_edges`
+  always 0.
+- Segmentation misses are **11** and immovable by any cost.
+- **SEG is a segmentation problem, not an ILP one.** 21 runs could not move it.
+  The next lever on extent is the otsu/over-segment arm, which sees 96 % of
+  cells but assembles only 56.8 %.
+- `max_edge_distance = 35` still gates any `02_cells` run (17.4 % of 02's GT
+  edges unreachable). **That decision must be made before 02 is scored.**

@@ -4,6 +4,87 @@ Distilled state. The narrative and per-run entries are in
 `msc_optimization_log.md`; that file's HANDOFF block is the authoritative
 "what is running right now".
 
+## B9 / msctrk7 (2026-11-10) — area/intensity, the axis rounds 1-6 never opened
+
+**All 50 MSC 01 tracking runs before this had area_* and intensity_* at exactly
+0.0.** Deferred in round 1 on a cross-dataset prior ("harmful on NC281"), then
+forgotten; never in the "closed" list. It was worth **28 AOGM** — 3x the entire
+spread of round 5.
+
+- **New best `msctrk7/runs/area1000`: AOGM 539.5** (was 567.5), TE 0.8620,
+  DetF1 0.8712, TRA 0.8899, SEG 0.5685. `area_weight = 1000`,
+  `drift_constant = -2512.0`. Interior/bracketed on the 2x grid.
+- **area does NOT improve SEG.** Bit-identical 0.5685185647 at w=500 and 1000,
+  *falls* to 0.5638 at 2000. The gain is fn 41->39, fn_e 53->49, fp 78->76:
+  one solver miss and one matcher miss (nodes 141 t17, 291 t33). Segmentation
+  misses stayed 11.
+- **Why extent and detection are near-independent here:** TRA/DET match the TRA
+  markers (55 % of cell area) by IoGT; SEG needs IoU>0.5 on the full-cell SEG
+  mask. Node 291 is in SEG-annotated frame 33 and SEG still did not move.
+- **Mechanism:** `area_diff` is 0.142 mean / 0.095 median on TP edges vs 0.459
+  over all 964 candidates — 3x separation. It is an EDGE-selection effect, so
+  SEG not moving is consistent, not surprising.
+- **Intensity CLOSED, harmful** (588.0 / 642.5, fn 41->43->48) despite the
+  largest raw spread of any attribute (std/mean 1.80). Spread is not
+  discrimination.
+- **Area does not substitute for adhesion** — adh5x worse at both area weights.
+  Adhesion stays 10x.
+- **Lesson: a deferred axis is not a measured one.** Check "all axes closed"
+  against the configs, not the narrative.
+- Log errors fixed: the Phase 2 run dir is `a2800_adh10x_repro`, not
+  `a2800_adh10x`; its DET/LNK were recorded as 0.8855/0.8822, actually
+  **0.8860/0.8717**.
+
+## B10 / msctrk8 (2026-11-10) — area + curvature closed, appear moved UP
+
+**Best so far: `msctrk8/runs/a3200_area1000`, AOGM 534.5** (TE 0.8620, DetF1
+0.8761, TRA 0.8909, SEG 0.5685, fp 71 / fn 39 / ns 0 / fn_e 49). **NOT final —
+appear is at the high edge.**
+
+- **area CLOSED as a PLATEAU**: w=1000 and w=1400 are bit-identical on every
+  column; 700 (553.5) and 2000 (546.5) worse. Keep 1000.
+- **curvature CLOSED, harmful**: both w=20 and w=40 give 560.5 (21 worse,
+  identical to each other), and it creates a solver miss (4->5). Confirms the
+  NC281-Fl2m / MDA231 prior. The last untested cost is now measured.
+- **appear's optimum moved UP once area was on, and the direction REVERSED.**
+  At area 0: 2800 -> 3200 was WORSE (567.5 -> 584.0), costing fn 41->43.
+  At area 1000: the same step HELPS (539.5 -> 534.5), fn stays 39 while fp
+  falls 76->71. Area stabilized the marginal detections so appear can prune fp
+  without collateral.
+- **The 5-AOGM margin alone is noise by this log's own rule.** What justifies
+  acting on it is the monotone 3-point trend (546.5 / 539.5 / 534.5) PLUS the
+  reversal against the area-0 column. Cite both, never the single gap.
+- **SEG has a hard ceiling of 0.5685185647.** Fifteen runs across rounds 7-8
+  (area 500-2000, intensity, curvature, appear 2400-3200) and nothing beats the
+  value the Phase 2 point already had. Extent on MSC is a segmentation problem,
+  not an ILP one — stop proposing ILP fixes for it.
+- `ns_nodes` = 0 on all 65 runs to date.
+
+## B11 / msctrk9 (2026-11-10) — appear bracketed, ILP CLOSED
+
+**FINAL 01_cells: `msctrk8/runs/a3200_area1000` = `msctrk9/runs/a3200_repro`,
+AOGM 534.5** (TE 0.8620, DetF1 0.8761, TRA 0.8909, DET 0.8923, LNK 0.8814,
+SEG 0.5685, fp 71 / fn 39 / ns 0 / fn_e 49). Baseline was 1978 -> **-73 %**.
+Rounds 7-9 took 567.5 -> 534.5.
+
+- **appear BRACKETED at 3200**: 2800 539.5, 3200 534.5, 3600 556.0. Turnover
+  fired on `fn` (39 -> 41), as predicted. **3600/4000/4800 are identical on
+  every column** — the solution saturates; the 71 surviving fp sit in chains
+  long enough to pay any appear cost, so only real tracks are left to prune.
+- **adhesion 10x confirmed at a THIRD operating point** (adh5x 570.0 at both
+  appears). 10x-20x stays unexplored BY POLICY (20x breaks ns_nodes).
+- **Per-round convergence checks lie here.** msctrk9 alone flags appear=3200 as
+  a LOW-edge winner because it only tested 3200 and up. Pass msctrk7+8+9
+  manifests TOGETHER -> appear, area and drift_constant all "interior ->
+  bracketed". Always use the combined check.
+- **SEG ceiling confirmed over 21 runs / 3 rounds** (area 500-2000, intensity,
+  curvature, appear 2400-4800, adh 5x/10x): nothing beats 0.5685185647.
+  ns_nodes 0 on all 71 runs.
+- Final config delta vs Phase 2: `area_weight` 0 -> 1000, `drift_constant`
+  -2053 -> -2512, `appear = disappear` 2800 -> 3200. Nothing else.
+- **Still gating 02_cells: `max_edge_distance = 35`** (17.4 % of 02's GT edges
+  unreachable). Decide BEFORE scoring 02.
+
 ## Optimization targets
 
 Primary **AOGM** (lower better) → **`target_effectiveness`** → **Node
@@ -21,8 +102,12 @@ Detection F1**. Reported, not selected on: TRA / DET / LNK,
 
 ## Current best
 
-**`tracking/sweeps/msctrk6/runs/a2800_adh10x`** — AOGM **567.5**, TE 0.8523,
-DetF1 0.8667, TF 0.7813, TRA 0.8842, DET 0.8855, LNK 0.8822, SEG 0.5685.
+**`tracking/sweeps/msctrk7/runs/area1000`** — AOGM **539.5**, TE 0.8620,
+DetF1 0.8712, TF 0.7892, TRA 0.8899, DET 0.8911, LNK 0.8814, SEG 0.5685.
+Supersedes `msctrk6/runs/a2800_adh10x_repro` (AOGM 567.5, TE 0.8523, DetF1
+0.8667, TF 0.7813, TRA 0.8842, DET 0.8860, LNK 0.8717, SEG 0.5685) — the
+Phase 2 final, whose DET/LNK were recorded as 0.8855/0.8822 in error.
+Its directory is `a2800_adh10x_repro`, not `a2800_adh10x`.
 fp 78 / fn 41 / ns 0 / fn_e 53 / fp_e 0.  **PHASE 2 CLOSED.**
 
 Margins at the top are noise-level: the top five of msctrk5 share identical TE,

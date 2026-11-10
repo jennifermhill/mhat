@@ -81,10 +81,12 @@ the one thing those flags still do), and a different segmentation (``- Merges``,
 
 No run is ever redone in place. Before submitting anything the launcher refuses
 if a selected label's run directory already exists (a crashed run leaves one,
-since tracking writes its config first). ``--retry`` gives those labels a new run
-name, ``runs/<label>_r2`` (``_r3``, ...), recorded in the manifest; the old
-directory is left for you to delete. A finished run whose eval failed is
-re-evaluated with ``launch_evals.py`` instead.
+since tracking writes its config first). ``--retry`` gives the crashed ones a new
+run name, ``runs/<label>_r2`` (``_r3``, ...), recorded in the manifest; the old
+directory is left for you to delete. A run marked ``completed = true`` is left
+alone and not resubmitted, so ``--retry`` without ``--only`` reruns just the
+crashed labels. A finished run whose eval failed is re-evaluated with
+``launch_evals.py`` instead.
 
 Usage, from the repo root on the cluster::
 
@@ -309,33 +311,66 @@ def run_dir_taken(output_dir, uid, stage=RUN_STAGE):
     return run_dir.is_dir() and any(run_dir.iterdir())
 
 
+# mhat.dataset.COMPLETED_KEY, read with toml here so the launchers import no mhat.
+COMPLETED_KEY = "completed"
+
+
+def run_completion(run_dir):
+    """A run's ``completed`` marker: True or False, or None when it has none.
+
+    None covers a run with no ``config.toml``, a run older than the marker and
+    an SSVM fit (fits write no marker). Note that ``mhat.dataset.is_complete``
+    counts a run without the marker as complete; callers here decide what None
+    means for them.
+    """
+    path = Path(run_dir) / "config.toml"
+    if not path.is_file():
+        return None
+    value = toml.load(path).get(COMPLETED_KEY)
+    return None if value is None else bool(value)
+
+
 def assign_uids(spec, selected_labels, previous, retry, stage=RUN_STAGE):
-    """Each label's run uid: the one the manifest already records, else
+    """Each label's run uid, and the selected labels that are already done.
+
+    The uid is the one the manifest already records, else
     ``sweeps/<sweep_id>/runs/<label>``. A selected label whose run directory is
-    taken is refused, or with ``retry`` moved on to the next free ``<label>_rN``.
+    taken is refused, or with ``retry`` moved on to the next free
+    ``<label>_rN``. With ``retry``, a run that says it finished
+    (``completed = true``) keeps its uid and is returned in ``done``, for the
+    caller to leave unsubmitted: only crashed runs are retried. A run with no
+    marker (an SSVM fit, an older run) can't say, so it is retried as before.
+
+    Returns:
+        (uids, done): label -> uid, and the set of labels not to resubmit.
     """
     output_dir, sweep_id = spec["base"]["output_dir"], spec["sweep_id"]
-    uids, taken = {}, []
+    uids, taken, done = {}, [], set()
     for run in spec["runs"]:
         label = run["label"]
         uid = previous.get(label) or run_uid(sweep_id, label)
         if label in selected_labels and run_dir_taken(output_dir, uid, stage):
             if not retry:
                 taken.append(uid)
+            elif run_completion(Path(output_dir) / stage / uid) is True:
+                done.add(label)
+                print(f"[{label}] {uid} finished; not resubmitting "
+                      "(re-evaluate it with launch_evals.py)")
             else:
                 n = 2
                 while run_dir_taken(output_dir, run_uid(sweep_id, f"{label}_r{n}"), stage):
                     n += 1
                 uid = run_uid(sweep_id, f"{label}_r{n}")
-                print(f"[{label}] earlier run directory exists; retrying as {uid}")
+                print(f"[{label}] earlier run did not finish (or has no completed "
+                      f"marker); retrying as {uid}")
         uids[label] = uid
     if taken:
         raise SystemExit(
             f"{len(taken)} run directories already exist (crashed or finished runs), "
-            f"e.g. {taken[:3]}. Pass --retry to give those labels new run names, or "
-            "re-evaluate finished runs with launch_evals.py."
+            f"e.g. {taken[:3]}. Pass --retry to give the crashed ones new run "
+            "names, or re-evaluate finished runs with launch_evals.py."
         )
-    return uids
+    return uids, done
 
 
 def build_configs(spec, sweep_dir, uids, repo=REPO):
@@ -513,11 +548,12 @@ def launch(
             raise SystemExit(f"unknown run labels: {unknown}")
     selected_labels = set(only) if only else set(labels)
     stage = spec.get("stage", RUN_STAGE)
-    uids = assign_uids(
+    uids, done = assign_uids(
         spec, selected_labels,
         {label: run.get("exp_uid") for label, run in previous_runs.items()}, retry,
         stage=stage,
     )
+    selected_labels -= done
     run_inner = FIT_INNER if stage == "ssvm" else TRACK_INNER
 
     log_dir = sweep_dir / "logs"
@@ -604,8 +640,8 @@ def main():
     parser.add_argument("--allow-protected", action="store_true", help="permit overriding structural keys")
     parser.add_argument(
         "--retry", action="store_true",
-        help="give selected labels whose run directory already exists a new run name "
-        "(runs/<label>_r2, ...) instead of refusing",
+        help="give selected labels whose run directory holds a crashed run a new run "
+        "name (runs/<label>_r2, ...) instead of refusing; finished runs are skipped",
     )
     parser.add_argument(
         "--dep", default=None,

@@ -34,6 +34,8 @@ A re-eval is described by a spec TOML::
 
 ``all_runs = true`` takes every ungrouped run of the stage that holds a
 ``pred_tracks.zarr``; runs inside sweeps are named with ``uids`` or ``sweep``.
+Runs marked ``completed = false`` are left out (and listed); a named uid that
+is marked unfinished is refused.
 
 For the sparsely annotated CTC datasets (Fluo-N3DL-DRO / TRIC / TRIF), adding::
 
@@ -77,6 +79,7 @@ from launch_sweep import (  # noqa: E402
     check_no_old_keys,
     check_no_windows_paths,
     read_spec,
+    run_completion,
     save_spec_copy,
 )
 
@@ -133,21 +136,38 @@ def finished(run_dir):
     return (run_dir / "pred_tracks.zarr").is_dir()
 
 
+def unfinished(run_dir):
+    """A run marked ``completed = false``: killed or failed partway (possibly
+    after writing its geff), so evaluate_tracks.py would refuse it. A run with
+    no marker counts as finished, as in ``mhat.dataset.is_complete``."""
+    return run_completion(run_dir) is False
+
+
 def select_uids(spec, stage_dir):
+    """The uids to evaluate. With ``all_runs`` / ``sweep``, runs marked
+    unfinished are left out, and named so they can be rerun."""
     if spec.get("uids"):
         return list(spec["uids"])
     if spec.get("all_runs"):
-        return sorted(
-            p.name for p in stage_dir.iterdir()
+        candidates = [
+            (p.name, p) for p in stage_dir.iterdir()
             if p.is_dir() and (p / "config.toml").is_file() and finished(p)
-        )
-    runs_dir = stage_dir / "sweeps" / spec["sweep"] / "runs"
-    if not runs_dir.is_dir():
-        raise SystemExit(f"sweep {spec['sweep']!r} has no runs/ in {runs_dir.parent}")
-    return sorted(
-        f"sweeps/{spec['sweep']}/runs/{p.name}" for p in runs_dir.iterdir()
-        if p.is_dir() and finished(p)
-    )
+        ]
+    else:
+        runs_dir = stage_dir / "sweeps" / spec["sweep"] / "runs"
+        if not runs_dir.is_dir():
+            raise SystemExit(
+                f"sweep {spec['sweep']!r} has no runs/ in {runs_dir.parent}"
+            )
+        candidates = [
+            (f"sweeps/{spec['sweep']}/runs/{p.name}", p) for p in runs_dir.iterdir()
+            if p.is_dir() and finished(p)
+        ]
+    skipped = sorted(uid for uid, path in candidates if unfinished(path))
+    if skipped:
+        print(f"Leaving out {len(skipped)} unfinished run(s) (completed = false): "
+              f"{', '.join(skipped)}")
+    return sorted(uid for uid, path in candidates if not unfinished(path))
 
 
 def file_stem(uid):
@@ -249,6 +269,13 @@ def main():
     missing = [uid for uid in uids if not finished(stage_dir / uid)]
     if missing:
         raise SystemExit(f"no pred_tracks.zarr for: {missing}")
+    # Named uids are not filtered: one marked unfinished would only fail its
+    # eval job in require_complete, one LSF job per run.
+    not_done = [uid for uid in uids if unfinished(stage_dir / uid)]
+    if not_done:
+        raise SystemExit(
+            f"runs marked unfinished (completed = false), rerun them first: {not_done}"
+        )
 
     reeval_dir = stage_dir / "sweeps" / spec["reeval_id"]
     manifest_path = reeval_dir / "manifest.toml"

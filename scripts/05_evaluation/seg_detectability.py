@@ -26,6 +26,7 @@ import argparse
 import json
 from pathlib import Path
 
+from mhat.dataset import require_complete
 from mhat.evaluation.seg_detectability import (
     CTC_DETECTION_FRACTION,
     evaluate,
@@ -90,6 +91,10 @@ def main():
     args = parser.parse_args()
 
     seg_dir = Path(args.seg_dir)
+    # launch_seg_sweep.py starts this job when the seg job *ends*, whatever its
+    # exit status. A killed seg run has partial fragments or no merge history
+    # (read as "no merges"), so scoring it would rank it as a poor segmentation.
+    require_complete(seg_dir, "Segmentation run")
     label = args.label or seg_dir.name
     out_dir = Path(args.out_dir) if args.out_dir else seg_dir / "detectability"
 

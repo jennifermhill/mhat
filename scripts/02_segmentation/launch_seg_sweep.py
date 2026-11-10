@@ -199,8 +199,8 @@ def main():
     parser.add_argument("--only", nargs="+", default=None)
     parser.add_argument(
         "--retry", action="store_true",
-        help="give selected labels whose run directory already exists a new run name "
-        "(runs/<label>_r2, ...) instead of refusing",
+        help="give selected labels whose run directory holds a crashed run a new run "
+        "name (runs/<label>_r2, ...) instead of refusing; finished runs are skipped",
     )
     args = parser.parse_args()
 
@@ -230,11 +230,12 @@ def main():
         if unknown:
             raise SystemExit(f"unknown labels: {unknown}")
     selected_labels = set(args.only) if args.only else set(labels)
-    uids = assign_uids(
+    uids, done = assign_uids(
         spec, selected_labels,
         {label: run.get("exp_uid") for label, run in previous_runs.items()},
         args.retry, stage=RUN_STAGE,
     )
+    selected_labels -= done
 
     log_dir = sweep_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)

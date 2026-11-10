@@ -35,7 +35,17 @@ from pathlib import Path
 
 import toml
 
+from mhat.dataset import is_complete
 from mhat.evaluation.seg_detectability import CTC_DETECTION_FRACTION
+
+
+def unfinished(record):
+    """Whether the run's seg job started and never finished (``completed =
+    false``). Its outputs are partial, so any detectability.json it has (one
+    scored before the scorer refused unfinished runs) describes a broken pool.
+    """
+    seg_dir = Path(record["seg_dir"])
+    return (seg_dir / "config.toml").is_file() and not is_complete(seg_dir)
 
 
 def load_run(record):
@@ -69,15 +79,24 @@ def main():
 
     loaded = {}
     missing = []
+    not_finished = []
     for record in manifest["runs"]:
+        if unfinished(record):
+            not_finished.append(record["label"])
+            continue
         payload = load_run(record)
         if payload is None:
             missing.append(record["label"])
         else:
             loaded[record["label"]] = payload
 
+    if not_finished:
+        print(
+            f"Leaving out {len(not_finished)} unfinished seg run(s) "
+            f"(completed = false; rerun with --retry): {', '.join(not_finished)}"
+        )
     if not loaded:
-        raise SystemExit("no detectability.json found for any run")
+        raise SystemExit("no detectability.json found for any finished run")
 
     base_detected = (
         detected_set(loaded[baseline_label]) if baseline_label in loaded else None
@@ -190,6 +209,8 @@ def main():
         lines += ["", f"+/- are per-marker detection gains and losses against '{baseline_label}'."]
     if missing:
         lines += ["", f"No results yet for: {', '.join(missing)}"]
+    if not_finished:
+        lines += ["", f"Seg run unfinished (left out): {', '.join(not_finished)}"]
 
     report = "\n".join(lines)
     (sweep_dir / "results.txt").write_text(report + "\n")

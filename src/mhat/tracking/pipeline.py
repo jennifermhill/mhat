@@ -17,7 +17,7 @@ import numpy as np
 import zarr
 
 from funtracks.import_export import import_from_geff
-from mhat.dataset import Dataset, require_dir
+from mhat.dataset import Dataset, require_complete, require_dir
 from mhat.evaluation.evaluate_tracking import (
     read_name_map_and_scale,
     remap_seg_to_track_ids,
@@ -29,12 +29,16 @@ from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 
 
 def resolve_inputs(config):
-    """The input locations a fit or solve config names, checked to exist.
+    """The input locations a fit or solve config names, checked to exist and
+    to have finished.
 
     Raw, segmentation and flow come from the output directory exactly as for
     ``run_tracking.py`` (``Dataset.flow_dirs`` holds the rank-dependent flow
     policy); the ground truth is given explicitly (``gt_tracks``, ``gt_seg``),
-    e.g. the full GT or a subset under ``<output_dir>/gt/subsets/``.
+    e.g. the full GT or a subset under ``<output_dir>/gt/subsets/``. Like
+    ``run_tracking.py``, a seg or flow run marked ``completed = false`` is
+    refused: a killed job leaves partial outputs, and unwritten flow frames
+    read as zero flow.
 
     Returns:
         (ds, raw_dir, seg_dir, flow_dirs, gt_tracks, gt_seg); the GT paths are
@@ -43,6 +47,7 @@ def resolve_inputs(config):
     Raises:
         ValueError: If the config still uses ``gt_data_dir`` (or other keys of
             the old results layout).
+        RuntimeError: If the seg run or a flow run did not finish.
     """
     if "gt_data_dir" in config:
         raise ValueError(
@@ -53,6 +58,10 @@ def resolve_inputs(config):
     raw_dir = ds.require_raw_path()
     seg_dir = require_dir(ds.seg_dir(config["seg_result"]), "Segmentation data directory")
     flow_dirs = ds.flow_dirs(config.get("flow_result"), config["seg_result"])
+    require_complete(seg_dir, "Segmentation run")
+    for kind, flow_dir in flow_dirs.items():
+        if flow_dir is not None:
+            require_complete(flow_dir, f"{kind.upper()} optical flow run")
     gt_tracks = Path(config["gt_tracks"]) if config.get("gt_tracks") else None
     gt_seg = Path(config["gt_seg"]) if config.get("gt_seg") else None
     return ds, raw_dir, seg_dir, flow_dirs, gt_tracks, gt_seg

@@ -15,7 +15,8 @@ run_tracking.py would make from the same config: same outputs, including
 Each config's run is a tracking run at ``<output_dir>/tracking/<exp_uid>``
 (``exp_uid`` defaults to the config's file stem; a grouped uid such as
 ``sweeps/<id>/runs/<token>`` is fine). An existing run is never redone: with
-``--skip-existing`` a finished one is skipped, otherwise it is reported. An
+``--skip-existing`` a finished one (``completed = true``, or no marker) is
+skipped, otherwise it is reported. An
 empty solution writes no ``pred_tracks.zarr``, which is how
 ``collect_gt_amount.py`` recognizes it.
 
@@ -43,7 +44,7 @@ from run_tracking import (
     write_solution,
 )
 
-from mhat.dataset import record_resolved, start_run
+from mhat.dataset import is_complete, record_resolved, start_run
 from mhat.tracking.config_schema import validate_tracking_config
 from mhat.tracking.pipeline import resolve_inputs
 
@@ -106,9 +107,19 @@ def main() -> None:
     for path, config in configs:
         exp_uid = config.get("exp_uid") or path.stem
         config["exp_uid"] = exp_uid
-        if args.skip_existing and (ds.track_dir(exp_uid) / "pred_tracks.zarr").is_dir():
-            print(f"{exp_uid}: already present, skipping")
-            continue
+        run_dir = ds.track_dir(exp_uid)
+        if args.skip_existing and (run_dir / "config.toml").is_file():
+            # Only a finished run is skipped. A job killed during or right after
+            # writing its geff has pred_tracks.zarr but completed = false.
+            if is_complete(run_dir) and (run_dir / "pred_tracks.zarr").is_dir():
+                print(f"{exp_uid}: already present, skipping")
+                continue
+            if not is_complete(run_dir):
+                print(f"{exp_uid}: an earlier run failed, was killed or gave an empty "
+                      "solution (completed = false); delete it or rerun under a new "
+                      "exp_uid")
+                failures.append((exp_uid, "earlier run unfinished"))
+                continue
         print(f"\n=== {exp_uid} ===")
         try:
             out_dir = ds.prepare_run_dir("tracking", exp_uid)

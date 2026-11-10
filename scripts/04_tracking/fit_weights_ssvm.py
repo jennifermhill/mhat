@@ -22,10 +22,12 @@ from __future__ import annotations
 import argparse
 import datetime
 import logging
+from pathlib import Path
 
 import motile
 import toml
 
+from mhat.dataset import mark_complete, start_run
 from mhat.tracking import utils
 from mhat.tracking.gt_annotation import annotate_gt_on_candidate_graph
 from mhat.tracking.pipeline import (  # noqa: F401 -- load_gt is re-exported for the sweep scripts
@@ -115,9 +117,9 @@ def write_learned_config(input_config, solver, learned_path):
 def fit_and_solve(config, raw_dir, seg_dir, flow_dirs, gt_tracks, gt_seg, output_dir):
     configure_logging(output_dir)
 
-    # Persist input config (pre-fit) for reproducibility
-    with open(output_dir / "config.toml", "w") as f:
-        toml.dump(config, f)
+    # Persist input config (pre-fit) for reproducibility, marked unfinished until
+    # fit_and_solve_on_graph has written the outputs.
+    start_run(output_dir, config)
 
     track_graph, fragments, merge_history, exclusion_sets, scale, axes = build_track_graph(
         config, raw_dir, seg_dir, flow_dirs
@@ -182,6 +184,9 @@ def fit_and_solve_on_graph(
     to the annotated region but still wants predictions over the whole field of
     view, so the outputs stay comparable across subset sizes. Defaults to
     `fit_graph`.
+
+    The caller writes ``output_dir/config.toml`` with ``mhat.dataset.start_run``
+    (``completed = false``); this marks it complete once the outputs are written.
 
     Returns a summary dict describing the fit (also useful as fit_summary.json).
     """
@@ -259,29 +264,22 @@ def fit_and_solve_on_graph(
 
     n_solution_nodes = solution_graph.number_of_nodes()
     if n_solution_nodes == 0:
-        # Degenerate fit: nothing selected. Downstream geff/traccuracy cannot
-        # handle an empty prediction, so bail out before writing outputs.
-        print("WARNING: learned weights give an EMPTY solution; skipping output write.")
-        return {
-            "empty_solution": True,
-            "n_fit_nodes": len(fit_graph.nodes),
-            "n_fit_edges": len(fit_graph.edges),
-            "n_solution_nodes": 0,
-            "n_solution_edges": 0,
-            "learned_weights": {
-                k: learned_config[k]
-                for k in _LEARNED_WEIGHT_TO_TOML.values()
-                if k in learned_config
-            },
-        }
+        # Degenerate fit: nothing selected. Its outputs are still written, as
+        # run_tracking.py writes an empty solution (an all-zero pred_seg.zarr and
+        # a geff with no nodes), so the fit dir looks like any other and
+        # evaluation scores it (every GT node a FN).
+        print("WARNING: learned weights give an EMPTY solution.")
 
     print("Saving results...")
     # Same writer as run_tracking.py: node-id-labeled pred_seg.zarr and a geff
     # whose axis names come from the data's own metadata (2D or 3D).
     write_tracking_outputs(solution_graph, fragments, merge_history, scale, axes, output_dir)
+    # The caller wrote config.toml with start_run; a fit killed or raising before
+    # this point stays completed = false, which downstream stages refuse.
+    mark_complete(Path(output_dir))
 
     return {
-        "empty_solution": False,
+        "empty_solution": n_solution_nodes == 0,
         "n_fit_nodes": len(fit_graph.nodes),
         "n_fit_edges": len(fit_graph.edges),
         "n_solution_nodes": n_solution_nodes,

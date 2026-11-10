@@ -11,7 +11,8 @@ particular candidate graph, not of the weights themselves, so whether the same w
 are also degenerate on the test graph is a question to answer by solving rather than
 to assume. The curve then plots the run's real test score, or marks it empty iff the
 TEST solve is empty too. Only a fit that genuinely produced no weights — a crashed fit,
-or a missing learned_weights.toml — is skipped.
+or a missing learned_weights.toml — is skipped, and so is a fit marked unfinished
+(``completed = false``: killed before it finished).
 
 The dense-crop arm is a *training-annotation* protocol, so nothing is cropped here:
 its weights are applied to the whole test volume exactly like every other arm's, and
@@ -45,7 +46,7 @@ import toml
 from fit_weights_ssvm import _LEARNED_WEIGHT_TO_TOML
 from sweep_ssvm_reg import make_eval_config
 
-from mhat.dataset import Dataset
+from mhat.dataset import Dataset, is_complete
 from mhat.tracking.gt_subsets import (
     check_gt_amount_config,
     iter_sweep_runs,
@@ -127,6 +128,13 @@ def main() -> None:
             elif status not in (None, "ok", "not_converged"):
                 skipped.append((token, status))
                 continue
+
+        # A fit killed partway (no fit_summary.json yet) is marked completed = false.
+        # Its weights may even be on disk (they are written before the final
+        # solve), but downstream stages refuse an unfinished run; rerun the fit.
+        if (fit_dir / "config.toml").is_file() and not is_complete(fit_dir):
+            skipped.append((token, "fit unfinished (completed = false)"))
+            continue
 
         learned_path = fit_dir / "learned_weights.toml"
         if not learned_path.is_file():

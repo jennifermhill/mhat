@@ -318,8 +318,8 @@ COMPLETED_KEY = "completed"
 def run_completion(run_dir):
     """A run's ``completed`` marker: True or False, or None when it has none.
 
-    None covers a run with no ``config.toml``, a run older than the marker and
-    an SSVM fit (fits write no marker). Note that ``mhat.dataset.is_complete``
+    None covers a run with no ``config.toml`` and a run older than the marker
+    (including SSVM fits made before 2026-11-10). Note that ``mhat.dataset.is_complete``
     counts a run without the marker as complete; callers here decide what None
     means for them.
     """
@@ -339,7 +339,7 @@ def assign_uids(spec, selected_labels, previous, retry, stage=RUN_STAGE):
     ``<label>_rN``. With ``retry``, a run that says it finished
     (``completed = true``) keeps its uid and is returned in ``done``, for the
     caller to leave unsubmitted: only crashed runs are retried. A run with no
-    marker (an SSVM fit, an older run) can't say, so it is retried as before.
+    marker (one older than it) can't say, so it is retried as before.
 
     Returns:
         (uids, done): label -> uid, and the set of labels not to resubmit.

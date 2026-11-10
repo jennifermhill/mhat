@@ -46,6 +46,7 @@ from pathlib import Path
 import toml
 
 from fit_weights_ssvm import configure_logging, fit_and_solve_on_graph, load_gt
+from mhat.dataset import start_run
 from mhat.tracking.gt_annotation import assign_gt_labels, compute_gt_overlaps
 from mhat.tracking.gt_subsets import (
     check_gt_amount_config,
@@ -218,7 +219,12 @@ def main() -> None:
                 f"  {r['status']}"
             )
 
-        scored = [r for r in rows if r.get("selected") is not None]
+        # An empty fit is evaluated too (every GT node a FN; purity NaN), but it is
+        # never a candidate: a NaN would break max(), and it is a failed fit.
+        scored = [
+            r for r in rows
+            if r.get("selected") is not None and r["status"] != "empty_solution"
+        ]
         if not scored:
             print(
                 f"\nNo scored runs yet ({selection_metric} missing everywhere) — "
@@ -313,8 +319,9 @@ def main() -> None:
         run_config = {k: v for k, v in config.items() if k not in SWEEP_KEYS}
         run_config["ssvm_reg"] = float(reg)
         run_config["exp_uid"] = uid
-        with open(out_dir / "config.toml", "w") as f:
-            toml.dump(run_config, f)
+        # Unfinished until fit_and_solve_on_graph marks it complete; a fit that
+        # raises (status fit_failed) or is killed stays completed = false.
+        start_run(out_dir, run_config)
 
         configure_logging(out_dir)
         row = {

@@ -63,6 +63,7 @@ import numpy as np
 import toml
 
 from fit_weights_ssvm import configure_logging, fit_and_solve_on_graph, load_gt
+from mhat.dataset import start_run
 from mhat.tracking.gt_annotation import assign_gt_labels, compute_gt_overlaps
 from mhat.tracking.gt_crops import (
     CropBox,
@@ -989,8 +990,9 @@ def main() -> None:
             if crop_target is not None:
                 run_config["gt_amount_crop_target_gt_nodes"] = int(crop_target)
         run_config["ssvm_reg"] = run_reg
-        with open(out_dir / "config.toml", "w") as f:
-            toml.dump(run_config, f)
+        # Unfinished until fit_and_solve_on_graph marks it complete; a fit that
+        # raises (status fit_failed) or is killed stays completed = false.
+        start_run(out_dir, run_config)
 
         configure_logging(out_dir)
         try:

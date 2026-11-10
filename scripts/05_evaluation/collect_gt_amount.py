@@ -173,9 +173,10 @@ def scored_outcome(scored_run: Path) -> str:
     ``not_solved``: no run directory, so it never ran. ``solve_failed``: marked
     ``completed = false``, so it was killed or raised. ``empty``: finished with a
     geff that has no nodes (how run_tracking.py and solve_many_weights.py write an
-    empty solution). ``no_prediction``: finished but no geff at all, which is how
-    a fit, and a solve made before the completion marker existed, records an
-    empty solution. ``solved``: anything else.
+    empty solution, and fit_weights_ssvm.py since 2026-11-10). ``no_prediction``:
+    finished but no geff at all, which is how an older fit, and a solve made
+    before the completion marker existed, recorded an empty solution.
+    ``solved``: anything else.
     """
     if not (scored_run / "config.toml").is_file():
         return "not_solved"

@@ -248,7 +248,11 @@ def evaluate(config):
     pred_data_dir = require_dir(
         ds.solution_dir(track_uid, track_stage), f"{track_stage} run"
     )
-    require_complete(pred_data_dir, f"{track_stage} run")
+    # Every pipeline run (tracking or SSVM fit) writes config.toml first, so
+    # one without it is an external result converted to geff (trackmate_to_geff,
+    # ultrack_to_geff): there is no marker to check, and it is scored as is.
+    if (pred_data_dir / "config.toml").is_file():
+        require_complete(pred_data_dir, f"{track_stage} run")
     gt_store, gt_seg, ctc_seg_dir = gt_paths(config)
 
     track_metrics, matched = run_evaluation(

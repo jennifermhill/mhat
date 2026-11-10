@@ -13,8 +13,10 @@ Joins, per run token of the fits sweep (``<output_dir>/ssvm/sweeps/<fits_id>/run
 Two status columns, because they can disagree:
 
   `status`        the outcome on the dataset being SCORED — this is what the curve
-                  plots. `ok`, `not_converged`, `empty_solution_test`, `fit_failed`,
-                  `missing`.
+                  plots. `ok`, `not_converged`, `empty_solution_test`, `fit_failed`;
+                  and, for a result that does not exist yet, `not_solved` (no run
+                  directory), `solve_failed` (`completed = false`) or `missing`
+                  (solved, not evaluated).
   `train_status`  what the fit itself reported, kept for diagnostics.
 
 They differ for a fit that converged and wrote weights whose solution was empty on the
@@ -40,9 +42,11 @@ import re
 from pathlib import Path
 
 import toml
+import zarr
 
 from collect_sweep import find_eval
 
+from mhat.dataset import is_complete
 from mhat.tracking.gt_subsets import (
     check_gt_amount_config,
     iter_sweep_runs,
@@ -163,6 +167,28 @@ def walk_json_path(obj, path):
     return cur
 
 
+def scored_outcome(scored_run: Path) -> str:
+    """What the scored solve (or fit) left on disk.
+
+    ``not_solved``: no run directory, so it never ran. ``solve_failed``: marked
+    ``completed = false``, so it was killed or raised. ``empty``: finished with a
+    geff that has no nodes (how run_tracking.py and solve_many_weights.py write an
+    empty solution). ``no_prediction``: finished but no geff at all, which is how
+    a fit, and a solve made before the completion marker existed, records an
+    empty solution. ``solved``: anything else.
+    """
+    if not (scored_run / "config.toml").is_file():
+        return "not_solved"
+    if not is_complete(scored_run):
+        return "solve_failed"
+    pred = scored_run / "pred_tracks.zarr"
+    if not pred.is_dir():
+        return "no_prediction"
+    if zarr.open(str(pred), mode="r")["nodes/ids"].shape[0] == 0:
+        return "empty"
+    return "solved"
+
+
 def parse_fit_log(fit_dir: Path):
     """Newest logfile's final bundle-method iteration count and epsilon."""
     logs = sorted(fit_dir.glob("fit_weights_ssvm_*.log"))
@@ -265,7 +291,11 @@ def main() -> None:
         row["train_status"] = row["status"]
 
         scored_run = scored_dir / "runs" / token
-        found = find_eval(scored_run, scored_id, metrics_set)
+        outcome = scored_outcome(scored_run)
+        found = (
+            find_eval(scored_run, scored_id, metrics_set)
+            if scored_run.is_dir() else None
+        )
         metrics_path = found / "track_metrics.json" if found else None
         if metrics_path is not None:
             metrics = json.loads(metrics_path.read_text())
@@ -274,14 +304,22 @@ def main() -> None:
             if row["status"] == "empty_solution":
                 row["status"] = "ok"
         else:
-            if row["status"] in ("ok", "empty_solution"):
-                # Distinguish "the weights gave an empty solution on the test set"
-                # (a real, reportable outcome) from "this run was never evaluated".
-                scored_pred = scored_run / "pred_tracks.zarr"
-                empty = "empty_solution_test" if args.side == "test" else "empty_solution"
-                row["status"] = "missing" if scored_pred.is_dir() else empty
             for name, _ in METRIC_FIELDS:
                 row[name] = 0.0 if name in SCORE_FIELDS else None
+        if row["status"] in ("ok", "not_converged", "empty_solution"):
+            # Tell "the weights gave an empty solution on the scored set" (a real,
+            # reportable outcome, drawn as "no solution") from a solve that never
+            # ran, crashed, or ran and was not evaluated yet (drawn as nothing).
+            # An empty solution is drawn as a failure even when it was evaluated:
+            # its real score is 0, but averaging that in would hide the failure.
+            if outcome in ("empty", "no_prediction"):
+                row["status"] = (
+                    "empty_solution_test" if args.side == "test" else "empty_solution"
+                )
+            elif outcome in ("not_solved", "solve_failed"):
+                row["status"] = outcome
+            elif metrics_path is None:
+                row["status"] = "missing"
 
         rows.append(row)
 

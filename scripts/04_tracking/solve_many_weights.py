@@ -17,7 +17,8 @@ Each config's run is a tracking run at ``<output_dir>/tracking/<exp_uid>``
 ``sweeps/<id>/runs/<token>`` is fine). An existing run is never redone: with
 ``--skip-existing`` a finished one (``completed = true``, or no marker) is
 skipped, otherwise it is reported. An
-empty solution writes no ``pred_tracks.zarr``, which is how
+empty solution is a finished run, as in ``run_tracking.py``: an all-zero
+``pred_seg.zarr`` and a ``pred_tracks.zarr`` with no nodes, which is how
 ``collect_gt_amount.py`` recognizes it.
 
 Usage:
@@ -104,6 +105,7 @@ def main() -> None:
     print(f"  {len(track_graph.nodes)} nodes, {len(track_graph.edges)} edges")
 
     failures = []
+    empties = []
     for path, config in configs:
         exp_uid = config.get("exp_uid") or path.stem
         config["exp_uid"] = exp_uid
@@ -115,9 +117,8 @@ def main() -> None:
                 print(f"{exp_uid}: already present, skipping")
                 continue
             if not is_complete(run_dir):
-                print(f"{exp_uid}: an earlier run failed, was killed or gave an empty "
-                      "solution (completed = false); delete it or rerun under a new "
-                      "exp_uid")
+                print(f"{exp_uid}: an earlier run failed or was killed "
+                      "(completed = false); delete it or rerun under a new exp_uid")
                 failures.append((exp_uid, "earlier run unfinished"))
                 continue
         print(f"\n=== {exp_uid} ===")
@@ -128,26 +129,33 @@ def main() -> None:
             failures.append((exp_uid, "run directory exists"))
             continue
         # Same record run_tracking.py makes: unfinished until write_solution
-        # marks it complete, so an empty or failed solve is not taken for a run.
+        # marks it complete, so a failed solve is not taken for a run.
         start_run(out_dir, config)
         record_resolved(
             out_dir, {**bundle.get("resolved", {}), **code_and_solver_versions()}
         )
         try:
             solution_graph = solve_candidate_graph(config, bundle, out_dir)
-            if solution_graph is None or solution_graph.number_of_nodes() == 0:
-                print(f"  {exp_uid}: EMPTY solution; no outputs written")
-                failures.append((exp_uid, "empty_solution"))
-                continue
+            # An empty solution is a finished run, written exactly as run_tracking.py
+            # writes one: an all-zero pred_seg.zarr, a geff with no nodes, and
+            # completed = true. Evaluation scores it (every GT node a FN).
             write_solution(solution_graph, bundle, seg_dir, out_dir)
-            print(
-                f"  {exp_uid}: {solution_graph.number_of_nodes()} nodes, "
-                f"{solution_graph.number_of_edges()} edges -> {out_dir}"
-            )
+            if solution_graph.number_of_nodes() == 0:
+                print(f"  {exp_uid}: WARNING: EMPTY solution -> {out_dir}")
+                empties.append(exp_uid)
+            else:
+                print(
+                    f"  {exp_uid}: {solution_graph.number_of_nodes()} nodes, "
+                    f"{solution_graph.number_of_edges()} edges -> {out_dir}"
+                )
         except Exception:
             print(f"  {exp_uid} FAILED:\n{traceback.format_exc()}")
             failures.append((exp_uid, "exception"))
 
+    if empties:
+        print(f"\n{len(empties)} run(s) gave an EMPTY solution (written, complete):")
+        for exp_uid in empties:
+            print(f"  {exp_uid}")
     if failures:
         print(f"\n{len(failures)} run(s) produced no output:")
         for exp_uid, why in failures:

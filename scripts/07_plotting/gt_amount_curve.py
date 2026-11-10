@@ -12,7 +12,8 @@ annotated object-frame count is the budget they actually share.
 Runs that did not produce a usable result (empty solution, failed fit) are drawn
 as open markers just above 0, labeled "k/n no solution", and excluded from the
 mean — a degenerate fit is not a score of zero, and averaging it in would hide the
-failure.
+failure. Runs with no result yet (`not_solved`, `solve_failed`, `missing`) are not
+failures of the weights: they are left off the plot, with a printed warning.
 
 Pass several metrics to put them side by side in one figure; every panel shows
 both arms.
@@ -49,6 +50,9 @@ import numpy as np
 import toml
 
 OK_STATUSES = {"ok", "not_converged"}
+# No result exists yet (never solved, solve crashed, solved but not evaluated).
+# These are not failures of the weights, so they are not drawn as "no solution".
+INCOMPLETE_STATUSES = {"not_solved", "solve_failed", "missing"}
 
 DEFAULT_METRIC_LABELS = {
     "target_effectiveness": "Target effectiveness",
@@ -130,13 +134,21 @@ def draw_metric(ax, rows, metric, cfg, errorbar="sem", annotate_full=True):
         # seed in its own group and silently average nothing.
         by_group = defaultdict(list)
         failed = defaultdict(list)
+        incomplete = []
         for row in arm_rows:
             value = as_float(row.get(metric))
             key = group_key(row)
             if row["status"] in OK_STATUSES and value is not None:
                 by_group[key].append((x_of(row), value))
+            elif row["status"] in INCOMPLETE_STATUSES:
+                incomplete.append(f"{row['run']} ({row['status']})")
             else:
                 failed[key].append((x_of(row), row["seed"]))
+        if incomplete:
+            print(
+                f"warning: arm {arm_key}: {len(incomplete)} run(s) have no result yet "
+                f"and are left off the plot: {', '.join(incomplete)}"
+            )
 
         # Each condition is summarized at the mean of its seeds' budgets.
         summary = {}

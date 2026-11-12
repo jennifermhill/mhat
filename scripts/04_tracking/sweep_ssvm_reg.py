@@ -17,9 +17,12 @@ dataset, is both cleaner and closer to what a user actually does.
 
 Everything here stays on the train split; the held-out test set is untouched.
 
-The graph, GT and candidate<->GT overlaps are built ONCE and reused across the grid,
-so the whole sweep is a single job (~4 min setup + ~1 min per value). Do not fan it
-out — parallelizing would pay the 4 min setup per value to save seconds.
+The graph, GT and candidate<->GT overlaps are identical across grid values, so this
+runs as a single job and builds them once; fanning the grid out would duplicate that
+setup for every value. Whether that trade favors one job is a property of the
+dataset, not of this script: it holds while the setup costs more than a fit, and
+inverts once a fit costs much more than the setup, when N parallel jobs each pay the
+setup once and finish in roughly the time of a single fit.
 
 The fits are the sweep ``<output_dir>/ssvm/sweeps/<regsweep_id>/`` (default id
 ``regsweep``): run ``<prefix>_rNN`` holds the fit, ``eval_configs/`` one eval config

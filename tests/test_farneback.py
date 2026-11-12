@@ -27,6 +27,7 @@ import zarr
 
 from mhat.opticalflow.farneback import (
     downsample_antialiased,
+    effective_levels_farneback_2d,
     min_size_for_farneback_3d,
     pad_to_pyramid_minimum,
     upsample_linear,
@@ -121,6 +122,68 @@ def test_pad_is_the_least_that_leaves_min_size_after_subsampling(size, ds, min_s
         assert len(range(0, size + pad - 1, ds)) < min_size
 
 
+@pytest.mark.parametrize(
+    "shape, pyr_scale, expected",
+    [
+        ((512, 512), 0.5, 4),  # NC281-high-resT: levels 5+ are a silent no-op
+        ((512, 512), 0.8, 12),  # the only way to buy depth on the same data
+        ((512, 512), 0.7, 7),
+        ((1024, 1024), 0.5, 5),  # Fluo-C2DL-Huh7 / HeLa frame size
+        ((512, 128), 0.5, 2),  # the SHORTER axis sets the cap, not the longer
+        ((40, 40), 0.8, 1),
+        ((32, 32), 0.5, 0),  # already at the floor: base level only
+    ],
+)
+def test_effective_2d_levels_match_measured_cap(shape, pyr_scale, expected):
+    """Measured against cv2 as the smallest `levels` giving identical flow.
+
+    Asking for more than the cap is silently ignored, so getting this wrong
+    would quietly misreport how deep a pyramid a flow run actually used.
+    """
+    assert effective_levels_farneback_2d(shape, pyr_scale, 14) == expected
+    # Never reports more than was asked for.
+    assert effective_levels_farneback_2d(shape, pyr_scale, 2) == min(expected, 2)
+
+
+def test_effective_2d_levels_rejects_a_non_shrinking_pyramid():
+    """pyr_scale >= 1 would never reach the floor; the loop must not spin."""
+    with pytest.raises(ValueError, match="pyr_scale"):
+        effective_levels_farneback_2d((512, 512), 1.0, 4)
+
+
+def test_compute_2d_warns_when_opencv_caps_the_levels(tmp_path, monkeypatch):
+    """A 64 px plane at pyr_scale 0.5 caps at 1 level, so levels=4 must warn.
+
+    Also checks the no-cap case stays silent, which is the half that would make
+    the warning useless if it fired on every run.
+    """
+    import cv2
+
+    from mhat.opticalflow.farneback import compute_farneback_flow_2d
+
+    monkeypatch.setattr(
+        cv2,
+        "calcOpticalFlowFarneback",
+        lambda prev, curr, *a, **k: np.zeros((*prev.shape, 2), dtype=np.float32),
+    )
+
+    movie = np.random.default_rng(0).random((2, 64, 64), dtype=np.float32)
+
+    config = flow_config_2d()
+    config["levels"] = 4
+    config["pyr_scale"] = 0.5
+    with pytest.warns(UserWarning, match="OpenCV will use 1"):
+        run_flow(compute_farneback_flow_2d, config, movie, tmp_path, do_3d=False)
+
+    config["levels"] = 1
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        run_flow(
+            compute_farneback_flow_2d, config, movie, tmp_path / "nocap", do_3d=False
+        )
+    assert not [w for w in caught if "2D Farneback" in str(w.message)]
+
+
 def test_compute_3d_warns_when_padding_dominates(tmp_path):
     """4 real slices, poly_n 5 -> minimum 11 -> 7 padded slices: must warn.
 
@@ -135,7 +198,10 @@ def test_compute_3d_warns_when_padding_dominates(tmp_path):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         out = run_flow(
-            compute_farneback_flow_3d, flow_config_3d(poly_n=5), movie, tmp_path,
+            compute_farneback_flow_3d,
+            flow_config_3d(poly_n=5),
+            movie,
+            tmp_path,
             do_3d=True,
         )
 

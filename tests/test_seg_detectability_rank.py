@@ -1,8 +1,7 @@
 """`seg_detectability` must derive spatial rank from the data, not assume 3D.
 
 Regression test for the 2026-11-09 fix. `coordinate_sums` unpacked
-``Z, Y, X = frag_frame.shape`` and `voxel_scale` returned a 3-tuple unless the
-metadata named exactly three spatial axes, so every 2D run raised
+``Z, Y, X = frag_frame.shape``, so every 2D run raised
 ``ValueError: not enough values to unpack``. That crash is loud, but the
 centroids these feed are not: `coordinate_sums` is summed-coordinate
 arithmetic whose rows are positional, so a rank or axis-order slip returns a
@@ -14,9 +13,8 @@ algorithm, so the fix cannot have moved any existing DRO or NC281 number.
 """
 
 import numpy as np
-import pytest
 
-from mhat.evaluation.seg_detectability import coordinate_sums, voxel_scale
+from mhat.evaluation.seg_detectability import coordinate_sums
 
 
 def original_3d_coordinate_sums(frag_frame, n_ids):
@@ -58,33 +56,3 @@ def test_2d_centroid_is_not_the_transpose():
     frame[0, 5] = 1                      # (y=0, x=5): distinguishes y,x from x,y
     sums = coordinate_sums(frame, 2)
     assert np.allclose(sums[:, 1], [0.0, 5.0])
-
-
-class _FakeFragments:
-    """Stands in for the zarr array: `(t, *spatial)` plus an `attrs` mapping."""
-
-    def __init__(self, ndim, attrs):
-        self.ndim = ndim
-        self.attrs = attrs
-
-
-@pytest.mark.parametrize(
-    "ndim, axes, expected",
-    [
-        # 2D run with 2D metadata -> the real spacing, one entry per axis
-        (3, [{"type": "time"}, {"type": "space", "scale": 0.3},
-             {"type": "space", "scale": 0.3}], (0.3, 0.3)),
-        # 3D run with 3D metadata -> unchanged behavior
-        (4, [{"type": "time"}, {"type": "space", "scale": 2.0},
-             {"type": "space", "scale": 0.4},
-             {"type": "space", "scale": 0.4}], (2.0, 0.4, 0.4)),
-        # metadata absent -> unit spacing AT THE RIGHT RANK (was always 3-long)
-        (3, [], (1.0, 1.0)),
-        # metadata disagrees with the array -> same fallback, still right rank
-        (3, [{"type": "time"}, {"type": "space", "scale": 2.0},
-             {"type": "space", "scale": 0.4},
-             {"type": "space", "scale": 0.4}], (1.0, 1.0)),
-    ],
-)
-def test_voxel_scale_rank_follows_the_array(ndim, axes, expected):
-    assert voxel_scale(_FakeFragments(ndim, {"axes": axes})) == expected

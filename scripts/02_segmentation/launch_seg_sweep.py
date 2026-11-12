@@ -11,6 +11,13 @@ Each run gets a GPU job for ``create_seg_hypotheses.py`` and a dependent CPU job
 for ``scripts/05_evaluation/seg_detectability.py``. A final collect job, gated on
 all of them, writes the comparison table.
 
+Detection is scored with the dataset's own eval matcher. ``[eval]`` is the same
+stub a tracking sweep takes (``matcher``, its threshold key, ``gt_tracks``,
+``gt_seg``; ``metrics`` and the rest are ignored), validated the same way; each
+run's copy goes to ``<sweep>/eval_configs/<label>.toml``. So the recall in the
+table is the ceiling on the node recall a tracking of that segmentation would
+get under that eval.
+
 The sweep lives in ``<output_dir>/segmentation/sweeps/<sweep_id>/``, and so do
 its runs: run ``<label>`` is the segmentation run ``sweeps/<sweep_id>/runs/<label>``
 (a tracking config reads it with that ``seg_result``). As with tracking sweeps, a
@@ -29,9 +36,16 @@ Spec TOML::
     seg_gpu = "num=1"
     seg_walltime = "3:00"
 
+    [eval]                      # as in a tracking sweep spec
+    gt_tracks = ".../gt/ctc/correct_tracks.zarr"
+    gt_seg = ".../gt/ctc/correct_seg.zarr"
+    matcher = "ctc"             # or "point" with point_threshold, "iou" with iou_threshold
+
     [detectability]
-    gt_tra = ".../01_GT/TRA"
     baseline = "aniso_none_cp0" # run label the collect step diffs against
+    size_threshold = 20         # these three must match the tracking config
+    min_cost = 0.0              # (min_merge_cost)
+    max_cost = 1.0              # (max_merge_cost)
 
     [base]                      # a complete seg config (raw_path, output_dir, ...), minus exp_uid
     ...
@@ -61,6 +75,8 @@ from pathlib import Path
 
 import toml
 
+from mhat.evaluation.seg_detectability import matching_settings
+
 REPO = Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(REPO / "scripts" / "04_tracking"))
@@ -85,7 +101,7 @@ DET_INNER = (
     "OPENBLAS_NUM_THREADS={threads} && "
     "conda run -n {env} --no-capture-output "
     "python -u scripts/05_evaluation/seg_detectability.py "
-    "--seg-dir {seg_dir} --gt-tra {gt_tra} --label {label} "
+    "--seg-dir {seg_dir} --eval-config {eval_config} --label {label} "
     "--size-threshold {size_threshold} --min-cost {min_cost} --max-cost {max_cost}"
 )
 
@@ -122,10 +138,24 @@ def validate_spec(spec):
     check_no_windows_paths(spec["base"], "[base]")
 
     det = spec.get("detectability", {})
-    if "gt_tra" not in det:
-        raise SystemExit("[detectability] is missing gt_tra")
-    if not Path(det["gt_tra"]).is_dir():
-        raise SystemExit(f"[detectability] gt_tra {det['gt_tra']} is not a directory")
+    if "gt_tra" in det:
+        raise SystemExit(
+            "[detectability] gt_tra was replaced by an [eval] stub (gt_tracks, "
+            "gt_seg, matcher and its threshold, as in a tracking sweep), so "
+            "detection is scored with the dataset's own eval matcher"
+        )
+    eval_stub = spec.get("eval")
+    if not eval_stub:
+        raise SystemExit("spec is missing the [eval] config stub")
+    check_no_old_keys(eval_stub, "[eval]")
+    check_no_windows_paths(eval_stub, "[eval]")
+    try:
+        settings = matching_settings(eval_stub)
+    except ValueError as error:
+        raise SystemExit(f"[eval] {error}")
+    for key in ("gt_tracks", "gt_seg"):
+        if settings.get(key) and not Path(settings[key]).is_dir():
+            raise SystemExit(f"[eval] {key} {settings[key]} is not a directory")
 
     # The cellpose branch of create_seg_hypotheses reads none of spot_sigma /
     # outline_sigma / threshold / mad_k -- those belong to threshold_labeling --
@@ -248,6 +278,16 @@ def main():
         for record in selected:
             record["spec_copy"] = spec_copy
 
+    # Only the selected runs get a (new) eval config: a run already scored, or
+    # whose det job is still pending, keeps the one it was launched with.
+    eval_dir = sweep_dir / "eval_configs"
+    eval_dir.mkdir(parents=True, exist_ok=True)
+    for record in selected:
+        eval_path = eval_dir / f"{record['label']}.toml"
+        with open(eval_path, "w") as handle:
+            toml.dump(spec["eval"], handle)
+        record["eval_config"] = str(eval_path)
+
     det_jobs = []          # this invocation's det jobs, for the collect gate
     for record in selected:
         label = record["label"]
@@ -267,7 +307,8 @@ def main():
             str(log_dir / f"det_{label}"),
             DET_INNER.format(
                 threads=det_slots, env=env,
-                seg_dir=record["seg_dir"], gt_tra=det["gt_tra"], label=label,
+                seg_dir=record["seg_dir"], eval_config=record["eval_config"],
+                label=label,
                 size_threshold=det.get("size_threshold", 20),
                 min_cost=det.get("min_cost", 0.0),
                 max_cost=det.get("max_cost", 1.0),
@@ -289,7 +330,7 @@ def main():
     # (repeated --only), unless the label was retried under a new run name since.
     for record in records:
         old = previous_runs.get(record["label"], {})
-        for key in ("seg_job_id", "det_job_id", "spec_copy"):
+        for key in ("seg_job_id", "det_job_id", "spec_copy", "eval_config"):
             if not record.get(key):
                 same_run = old.get("exp_uid") == record["exp_uid"]
                 record[key] = old.get(key, "") if same_run else ""

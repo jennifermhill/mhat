@@ -337,10 +337,14 @@ class Dataset:
           the better-resolved in-plane components.
         - 2D data needs the 2D flow; there is no 3D flow to fall back on.
 
+        ``flow_uid`` of ``None`` or ``""`` (the config's explicit
+        ``flow_result = ""``) both mean no optical flow: both entries are
+        ``None``.
+
         Raises:
             FileNotFoundError: If the required flow directory is missing.
         """
-        if flow_uid is None:
+        if not flow_uid:
             return {"2d": None, "3d": None}
 
         fragments_path = self.seg_dir(seg_uid) / "data.zarr"

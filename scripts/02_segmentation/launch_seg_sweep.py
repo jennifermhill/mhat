@@ -18,6 +18,14 @@ run's copy goes to ``<sweep>/eval_configs/<label>.toml``. So the recall in the
 table is the ceiling on the node recall a tracking of that segmentation would
 get under that eval.
 
+**A run keeps the settings it was launched with.** Every launch rebuilds each
+label's seg config, eval config and ``[detectability]`` pool settings from the
+spec, and refuses if that differs from what an already-launched run (queued,
+running or finished) used: the run's own ``config.toml`` when it has one, else
+the files and manifest record written when it was submitted. The manifest,
+``seg_configs/`` and ``eval_configs/`` therefore always describe the runs they
+name. To try a changed setting, give it a new label (or a new ``sweep_id``).
+
 The sweep lives in ``<output_dir>/segmentation/sweeps/<sweep_id>/``, and so do
 its runs: run ``<label>`` is the segmentation run ``sweeps/<sweep_id>/runs/<label>``
 (a tracking config reads it with that ``seg_result``). As with tracking sweeps, a
@@ -75,8 +83,6 @@ from pathlib import Path
 
 import toml
 
-from mhat.evaluation.seg_detectability import matching_settings
-
 REPO = Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(REPO / "scripts" / "04_tracking"))
@@ -115,6 +121,20 @@ COLLECT_INNER = (
 # a sweep must guarantee.
 PROTECTED = {"raw_path", "output_dir", "exp_uid"}
 
+# The matchers seg_detectability.py scores, and the [eval] keys each one takes.
+# The det job validates the stub fully with the eval's own make_matcher
+# (mhat.evaluation.seg_detectability.matching_settings); this is the pre-flight,
+# kept free of mhat imports like launch_sweep's.
+DET_MATCHERS = {"ctc": (), "iou": ("iou_threshold", "one_to_one"),
+                "point": ("point_threshold",)}
+MASK_MATCHERS = ("ctc", "iou")
+MATCHER_KEYS = {"point_threshold", "iou_threshold", "one_to_one"}
+
+# Keys create_seg_hypotheses adds to a run's config.toml on top of the config
+# it was given; they are not settings the spec controls.
+RUN_ADDED_KEYS = ("completed", "waterz_convention", "resolved")
+_ABSENT = object()
+
 
 def set_dotted(config, path, value):
     keys = path.split(".")
@@ -149,13 +169,7 @@ def validate_spec(spec):
         raise SystemExit("spec is missing the [eval] config stub")
     check_no_old_keys(eval_stub, "[eval]")
     check_no_windows_paths(eval_stub, "[eval]")
-    try:
-        settings = matching_settings(eval_stub)
-    except ValueError as error:
-        raise SystemExit(f"[eval] {error}")
-    for key in ("gt_tracks", "gt_seg"):
-        if settings.get(key) and not Path(settings[key]).is_dir():
-            raise SystemExit(f"[eval] {key} {settings[key]} is not a directory")
+    validate_eval_stub(eval_stub)
 
     # The cellpose branch of create_seg_hypotheses reads none of spot_sigma /
     # outline_sigma / threshold / mad_k -- those belong to threshold_labeling --
@@ -193,31 +207,173 @@ def validate_spec(spec):
         raise SystemExit(f"[detectability] baseline {baseline!r} is not a run label")
 
 
-def build_configs(spec, sweep_dir, uids):
-    config_dir = sweep_dir / "seg_configs"
-    config_dir.mkdir(parents=True, exist_ok=True)
+def validate_eval_stub(stub):
+    matcher = stub.get("matcher")
+    if matcher is None:
+        raise SystemExit('[eval] must set `matcher` explicitly (e.g. matcher = "ctc")')
+    if matcher not in DET_MATCHERS:
+        raise SystemExit(
+            f"[eval] matcher {matcher!r}: seg detectability scores "
+            f"{list(DET_MATCHERS)} (not point_to_seg)"
+        )
+    for key in ("match_threshold", "threshold"):
+        if key in stub:
+            raise SystemExit(f"[eval] {key!r} was renamed point_threshold")
+    for key in sorted(MATCHER_KEYS - set(DET_MATCHERS[matcher])):
+        if key in stub:
+            raise SystemExit(f"[eval] {key!r} does not apply to matcher {matcher!r}")
+    if matcher == "point" and "point_threshold" not in stub:
+        raise SystemExit('[eval] matcher = "point" requires point_threshold')
+    required = ("gt_tracks", "gt_seg") if matcher in MASK_MATCHERS else ("gt_tracks",)
+    for key in required:
+        if key not in stub:
+            raise SystemExit(f"[eval] matcher {matcher!r} needs {key}")
+    for key in ("gt_tracks", "gt_seg"):
+        if key in stub and not Path(stub[key]).is_dir():
+            raise SystemExit(f"[eval] {key} {stub[key]} is not a directory")
 
-    records = []
+
+def det_pool(spec):
+    """The [detectability] settings baked into each det job's command."""
+    det = spec.get("detectability", {})
+    return {
+        "size_threshold": det.get("size_threshold", 20),
+        "min_cost": det.get("min_cost", 0.0),
+        "max_cost": det.get("max_cost", 1.0),
+    }
+
+
+def _flat(table, prefix=""):
+    out = {}
+    for key, value in table.items():
+        if isinstance(value, dict):
+            out.update(_flat(value, f"{prefix}{key}."))
+        else:
+            out[f"{prefix}{key}"] = value
+    return out
+
+
+def config_diff(old, new):
+    """``path: old -> new`` for every dotted key that differs.
+
+    Both sides go through a TOML round trip first, so a value read back from a
+    file compares equal to the same value built in memory.
+    """
+    old = _flat(toml.loads(toml.dumps(old)))
+    new = _flat(toml.loads(toml.dumps(new)))
+    return [
+        f"{path}: {old.get(path, '(absent)')!r} -> {new.get(path, '(absent)')!r}"
+        for path in sorted(set(old) | set(new))
+        if old.get(path, _ABSENT) != new.get(path, _ABSENT)
+    ]
+
+
+def build_configs(spec, sweep_dir, uids):
+    """Every label's seg config and run record, built from the spec (unwritten)."""
+    config_dir = sweep_dir / "seg_configs"
+    eval_dir = sweep_dir / "eval_configs"
+    records, configs = [], {}
     for run in spec["runs"]:
         label = run["label"]
         config = copy.deepcopy(spec["base"])
         config["exp_uid"] = uids[label]
         for path, value in run.get("overrides", {}).items():
             set_dotted(config, path, value)
-
-        config_path = config_dir / f"{label}.toml"
-        with open(config_path, "w") as handle:
-            toml.dump(config, handle)
+        configs[label] = config
 
         seg_dir = Path(spec["base"]["output_dir"]) / RUN_STAGE / config["exp_uid"]
         records.append({
             "label": label,
             "exp_uid": config["exp_uid"],
-            "seg_config": str(config_path),
+            "seg_config": str(config_dir / f"{label}.toml"),
+            "eval_config": str(eval_dir / f"{label}.toml"),
             "seg_dir": str(seg_dir),
             "overrides": run.get("overrides", {}),
+            "detectability": det_pool(spec),
         })
-    return records
+    return records, configs
+
+
+def check_launched_runs(spec, records, configs, previous_runs, submitting):
+    """Refuse a spec that no longer describes the runs already launched.
+
+    A label not being submitted now keeps its run. Its seg config must match the
+    run's own ``config.toml`` (what it actually used), or, while its seg job is
+    still queued, the ``seg_configs`` file that job will read. Once a det job was
+    submitted, the eval config and pool settings must match the ones recorded
+    then. Runs launched before eval configs existed have none to compare; they
+    are returned so that none is written for them after the fact.
+
+    Returns:
+        The labels whose det job was launched without an eval config.
+    """
+    problems, no_eval_config = [], set()
+    for record in records:
+        label = record["label"]
+        if label in submitting:
+            continue
+        old = previous_runs.get(label, {})
+        same_run = old.get("exp_uid") == record["exp_uid"]
+
+        run_config = Path(record["seg_dir"]) / "config.toml"
+        if run_config.is_file():
+            used = {k: v for k, v in toml.load(run_config).items()
+                    if k not in RUN_ADDED_KEYS}
+            source = run_config
+        elif same_run and old.get("seg_job_id") and Path(record["seg_config"]).is_file():
+            used, source = toml.load(record["seg_config"]), Path(record["seg_config"])
+        else:
+            used = None
+        if used is not None:
+            diff = config_diff(used, configs[label])
+            if diff:
+                problems.append((label, f"seg config (vs {source})", diff))
+
+        if not (same_run and old.get("det_job_id")):
+            continue
+        if old.get("eval_config") and Path(old["eval_config"]).is_file():
+            diff = config_diff(toml.load(old["eval_config"]), spec["eval"])
+            if diff:
+                problems.append((label, f"[eval] (vs {old['eval_config']})", diff))
+        else:
+            no_eval_config.add(label)
+        if "detectability" in old:
+            diff = config_diff(old["detectability"], det_pool(spec))
+            if diff:
+                problems.append((label, "[detectability] (vs the manifest)", diff))
+
+    if problems:
+        lines = []
+        for label, what, diff in problems:
+            lines.append(f"  [{label}] {what}:")
+            lines += [f"      {change}" for change in diff]
+        raise SystemExit(
+            "The spec no longer matches runs it already launched:\n"
+            + "\n".join(lines)
+            + "\nA launched run keeps the settings it was launched with. Restore "
+            "them, or put the changed settings under a new label (or a new "
+            "sweep_id for a changed [base], [eval] or [detectability])."
+        )
+    return no_eval_config
+
+
+def write_configs(spec, records, configs, no_eval_config):
+    """Write every label's seg and eval config, now that they are checked."""
+    for record in records:
+        path = Path(record["seg_config"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w") as handle:
+            toml.dump(configs[record["label"]], handle)
+        if record["label"] in no_eval_config:
+            # Scored before eval configs existed: leave it without one rather
+            # than write a record of settings it was never scored with.
+            record["eval_config"] = ""
+            del record["detectability"]
+            continue
+        path = Path(record["eval_config"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w") as handle:
+            toml.dump(spec["eval"], handle)
 
 
 def main():
@@ -269,24 +425,18 @@ def main():
 
     log_dir = sweep_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    records = build_configs(spec, sweep_dir, uids)
-    print(f"Wrote {len(records)} seg configs to {sweep_dir / 'seg_configs'}")
+    records, configs = build_configs(spec, sweep_dir, uids)
+    no_eval_config = check_launched_runs(
+        spec, records, configs, previous_runs, selected_labels
+    )
+    write_configs(spec, records, configs, no_eval_config)
+    print(f"Wrote {len(records)} seg and eval configs to {sweep_dir}")
     selected = [record for record in records if record["label"] in selected_labels]
     if not args.dry_run:
         spec_copy = save_spec_copy(raw_spec, sweep_dir)
         print(f"Kept the spec as {sweep_dir / spec_copy}")
         for record in selected:
             record["spec_copy"] = spec_copy
-
-    # Only the selected runs get a (new) eval config: a run already scored, or
-    # whose det job is still pending, keeps the one it was launched with.
-    eval_dir = sweep_dir / "eval_configs"
-    eval_dir.mkdir(parents=True, exist_ok=True)
-    for record in selected:
-        eval_path = eval_dir / f"{record['label']}.toml"
-        with open(eval_path, "w") as handle:
-            toml.dump(spec["eval"], handle)
-        record["eval_config"] = str(eval_path)
 
     det_jobs = []          # this invocation's det jobs, for the collect gate
     for record in selected:
@@ -309,9 +459,7 @@ def main():
                 threads=det_slots, env=env,
                 seg_dir=record["seg_dir"], eval_config=record["eval_config"],
                 label=label,
-                size_threshold=det.get("size_threshold", 20),
-                min_cost=det.get("min_cost", 0.0),
-                max_cost=det.get("max_cost", 1.0),
+                **record["detectability"],
             ),
             # ended(), not done(): create_seg_hypotheses has the same
             # exit-after-writing quirk the tracking jobs do.
@@ -330,7 +478,7 @@ def main():
     # (repeated --only), unless the label was retried under a new run name since.
     for record in records:
         old = previous_runs.get(record["label"], {})
-        for key in ("seg_job_id", "det_job_id", "spec_copy", "eval_config"):
+        for key in ("seg_job_id", "det_job_id", "spec_copy"):
             if not record.get(key):
                 same_run = old.get("exp_uid") == record["exp_uid"]
                 record[key] = old.get(key, "") if same_run else ""

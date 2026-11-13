@@ -2,11 +2,11 @@ import os
 import warnings
 
 import motile
-import numpy as np
+
 from mhat.tracking.division_cost import DivisionCost
 from mhat.tracking.edge_pairs import CurvatureCost
 from mhat.tracking.leaves_scaled_costs import LeavesScaledNodeSelection
-from mhat.tracking.utils import to_nx_graph, report_graph_statistics
+from mhat.tracking.utils import report_graph_statistics, to_nx_graph
 
 
 def gurobi_license_status():

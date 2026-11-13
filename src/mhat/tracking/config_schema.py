@@ -74,35 +74,42 @@ def known_keys() -> set[str]:
     return set(REQUIRED_KEYS) | cost_keys | set(OPTIONAL_KEYS) | set(BRANCH_KEYS)
 
 
-def validate_tracking_config(config: dict, source: str = "the tracking config"):
-    """Raise ``ValueError`` listing every problem with the config's keys.
+def _retired_key_problems(config: dict) -> list[str]:
+    return [
+        f"`{key}` is gone: {advice}"
+        for key, advice in RETIRED_KEYS.items()
+        if key in config
+    ]
 
-    ``flow_result`` is required so that running without optical flow is a
-    decision: set ``flow_result = ""`` for that. A missing or misspelled key
-    would otherwise drop the flow without a word.
-    """
-    problems = []
-    for key, advice in RETIRED_KEYS.items():
-        if key in config:
-            problems.append(f"`{key}` is gone: {advice}")
 
+def _unknown_key_problems(config: dict) -> list[str]:
     known = known_keys()
+    problems = []
     for key in config:
         if key in RETIRED_KEYS or key in known:
             continue
         near = difflib.get_close_matches(key, sorted(known), n=1, cutoff=0.7)
         hint = f" (did you mean `{near[0]}`?)" if near else ""
         problems.append(f"unknown key `{key}`{hint}")
+    return problems
 
+
+def _missing_key_problems(config: dict) -> list[str]:
+    problems = []
     for key in REQUIRED_KEYS:
         if key not in config:
             note = (
-                " (use `flow_result = \"\"` to run without optical flow)"
+                ' (use `flow_result = ""` to run without optical flow)'
                 if key == "flow_result"
                 else ""
             )
             problems.append(f"missing required key `{key}`{note}")
+    return problems
 
+
+def _half_set_cost_problems(config: dict) -> list[str]:
+    """A cost that is on (either value nonzero) but lacks the other key."""
+    problems = []
     for weight, constant in COST_PAIRS:
         on = config.get(weight, 0) != 0 or config.get(constant, 0) != 0
         for key in (weight, constant):
@@ -111,8 +118,21 @@ def validate_tracking_config(config: dict, source: str = "the tracking config"):
                     f"`{key}` is missing, but its cost is on through "
                     f"`{constant if key == weight else weight}`; set both"
                 )
+    return problems
 
+
+def validate_tracking_config(config: dict, source: str = "the tracking config"):
+    """Raise ``ValueError`` listing every problem with the config's keys.
+
+    ``flow_result`` is required so that running without optical flow is a
+    decision: set ``flow_result = ""`` for that. A missing or misspelled key
+    would otherwise drop the flow without a word.
+    """
+    problems = (
+        _retired_key_problems(config)
+        + _unknown_key_problems(config)
+        + _missing_key_problems(config)
+        + _half_set_cost_problems(config)
+    )
     if problems:
-        raise ValueError(
-            f"Problems in {source}:\n  - " + "\n  - ".join(problems)
-        )
+        raise ValueError(f"Problems in {source}:\n  - " + "\n  - ".join(problems))

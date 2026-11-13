@@ -151,8 +151,8 @@ def test_candidate_edges_never_span_an_empty_frame():
 
 def test_a_cost_is_skipped_only_when_weight_and_constant_are_both_zero():
     """A zero weight with a nonzero constant is a flat per-edge offset, not an
-    ablation. Dropping it silently changes the ILP, and `- Drift` style runs
-    rely on `base_edge_constant` staying active."""
+    unused cost. Dropping it silently changes the ILP, and `base_edge_constant`
+    must stay active when every feature cost is off."""
 
     class RecordingSolver:
         def __init__(self):

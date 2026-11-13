@@ -61,11 +61,11 @@ def report_solver_backend():
 def add_costs(solver, config):
     """Add ILP cost terms to the solver.
 
-    A cost is ablated by setting BOTH its weight and constant to 0. A cost
-    whose weight and constant are both 0 is not added to the solver at all, so
-    it adds no variables or constraints and cannot change the solver's
-    tie-breaking. A cost with weight 0 but a nonzero constant is still added:
-    the constant applies to every edge (or node) as a flat offset.
+    A cost whose weight and constant are both 0 is not used: it is not added
+    to the solver at all, so it adds no variables or constraints and cannot
+    change the solver's tie-breaking. A cost with weight 0 but a nonzero
+    constant is still added: the constant applies to every edge (or node) as a
+    flat offset.
 
     ``base_edge_constant`` (default 0) adds a constant-only per-edge selection
     cost, for the case where every feature cost is zeroed and a negative offset

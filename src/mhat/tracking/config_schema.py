@@ -54,10 +54,6 @@ OPTIONAL_KEYS = (
     "resolved",
 )
 
-# Keys the trunk code ignores but saved configs still carry. ``ablate_*`` flags
-# only matter on branches that fit weights; here they do nothing.
-IGNORED_PREFIXES = ("ablate_",)
-
 # Branches that add config keys (e.g. weight fitting, graph caching) list them
 # here rather than loosening the check.
 BRANCH_KEYS: tuple[str, ...] = ()
@@ -93,8 +89,6 @@ def validate_tracking_config(config: dict, source: str = "the tracking config"):
     known = known_keys()
     for key in config:
         if key in RETIRED_KEYS or key in known:
-            continue
-        if key.startswith(IGNORED_PREFIXES):
             continue
         near = difflib.get_close_matches(key, sorted(known), n=1, cutoff=0.7)
         hint = f" (did you mean `{near[0]}`?)" if near else ""

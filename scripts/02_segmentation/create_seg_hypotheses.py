@@ -286,6 +286,22 @@ if __name__ == "__main__":
     # Fail on a pre-2026-09-17 (x-first) neighborhood before any work is done.
     ndim = zarr.open(data_dir, "r").ndim - 2  # raw is (t, c, *spatial)
     check_waterz_neighborhood(config["affinity_params"]["neighborhood"], ndim)
+    # Same for the agglomeration threshold: it is used only after cellpose and
+    # the affinities, so a missing one would burn the GPU job and leave a
+    # `completed = false` stub behind.
+    if "merge_threshold" not in config:
+        if "merge_thresholds" in config:
+            raise ValueError(
+                "`merge_thresholds` was renamed `merge_threshold` (a scalar): "
+                f"replace merge_thresholds = {config['merge_thresholds']!r} "
+                "with a single value."
+            )
+        raise ValueError("The config is missing `merge_threshold`.")
+    threshold = config["merge_threshold"]
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+        raise ValueError(
+            f"`merge_threshold` must be a single number, got {threshold!r}."
+        )
 
     ds.bind_raw()
 
@@ -303,8 +319,6 @@ if __name__ == "__main__":
     output_root = zarr.open(output_dir / "data.zarr", "a")
     generate_fragments(data_dir, output_root, config["seg_params"])
     generate_fluorescent_affinities(data_dir, output_root, config["affinity_params"])
-
-    threshold = config["merge_threshold"]
 
     merge_history_file = output_dir / "merge_history.csv"
     get_segmentation(

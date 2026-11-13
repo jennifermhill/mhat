@@ -522,8 +522,16 @@ def mark_complete(run_dir: Path) -> None:
 def is_complete(run_dir: Path) -> bool:
     """False only for a run marked unfinished. A config with no ``completed``
     key (every run made before the marker existed) counts as complete.
+
+    A run directory with no ``config.toml`` at all also counts as complete.
+    Every pipeline run writes its config first (``start_run``), so a directory
+    without one holds an external result converted to geff (TrackMate,
+    Ultrack, ...): there is no marker to check, and it is taken as is.
     """
-    return bool(toml.load(Path(run_dir) / "config.toml").get(COMPLETED_KEY, True))
+    path = Path(run_dir) / "config.toml"
+    if not path.is_file():
+        return True
+    return bool(toml.load(path).get(COMPLETED_KEY, True))
 
 
 def require_complete(run_dir: Path, what: str) -> Path:

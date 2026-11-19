@@ -207,9 +207,7 @@ class Dataset:
         ground truth under ``<output_dir>/gt/``.
         """
         path = absolute_path(path)
-        output_dir = next(
-            (d for d in path.parents if (d / RAW_RECORD).is_file()), None
-        )
+        output_dir = next((d for d in path.parents if (d / RAW_RECORD).is_file()), None)
         if output_dir is None:
             return None
         dataset = cls(output_dir=output_dir)
@@ -324,9 +322,7 @@ class Dataset:
             raise ValueError(f"stage must be one of {SOLUTION_STAGES}, got {stage!r}")
         return self.output_dir / stage / check_uid(uid)
 
-    def flow_dirs(
-        self, flow_uid: str | None, seg_uid: str
-    ) -> dict[str, Path | None]:
+    def flow_dirs(self, flow_uid: str | None, seg_uid: str) -> dict[str, Path | None]:
         """The flow directories a tracking run uses, as ``{"2d": ..., "3d": ...}``.
 
         Which flow is required depends on the data's rank, read from the
@@ -337,10 +333,14 @@ class Dataset:
           the better-resolved in-plane components.
         - 2D data needs the 2D flow; there is no 3D flow to fall back on.
 
+        ``flow_uid`` of ``None`` or ``""`` (the config's explicit
+        ``flow_result = ""``) both mean no optical flow: both entries are
+        ``None``.
+
         Raises:
             FileNotFoundError: If the required flow directory is missing.
         """
-        if flow_uid is None:
+        if not flow_uid:
             return {"2d": None, "3d": None}
 
         fragments_path = self.seg_dir(seg_uid) / "data.zarr"
@@ -437,8 +437,8 @@ class Dataset:
 
     @staticmethod
     def new_uid() -> str:
-        """A fresh run uid: the current time, ``%Y-%m-%d_%H-%M-%S``."""
-        return datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        """A fresh run uid: the current local time, ``%Y-%m-%d_%H-%M-%S``."""
+        return datetime.datetime.now().astimezone().strftime("%Y-%m-%d_%H-%M-%S")
 
     # --- discovery and provenance ---
 
@@ -522,8 +522,16 @@ def mark_complete(run_dir: Path) -> None:
 def is_complete(run_dir: Path) -> bool:
     """False only for a run marked unfinished. A config with no ``completed``
     key (every run made before the marker existed) counts as complete.
+
+    A run directory with no ``config.toml`` at all also counts as complete.
+    Every pipeline run writes its config first (``start_run``), so a directory
+    without one holds an external result converted to geff (TrackMate,
+    Ultrack, ...): there is no marker to check, and it is taken as is.
     """
-    return bool(toml.load(Path(run_dir) / "config.toml").get(COMPLETED_KEY, True))
+    path = Path(run_dir) / "config.toml"
+    if not path.is_file():
+        return True
+    return bool(toml.load(path).get(COMPLETED_KEY, True))
 
 
 def require_complete(run_dir: Path, what: str) -> Path:

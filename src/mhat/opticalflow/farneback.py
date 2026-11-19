@@ -83,7 +83,7 @@ def downsample_antialiased(frames, factors):
         return frames
     n_lead = frames.ndim - len(factors)
     sigma = (0.0,) * n_lead + tuple(f / 2 if f > 1 else 0.0 for f in factors)
-    frames = frames.rechunk({ax: -1 for ax in range(n_lead, frames.ndim)})
+    frames = frames.rechunk(dict.fromkeys(range(n_lead, frames.ndim), -1))
     blurred = frames.map_blocks(
         lambda block: gaussian_filter(
             block.astype(np.float32), sigma=sigma, mode="nearest"
@@ -112,6 +112,41 @@ def normalize_to_uint8(frames):
     return ((frames - min_val) / (max_val - min_val) * 255).astype(np.uint8)
 
 
+def effective_levels_farneback_2d(shape, pyr_scale, levels, min_size=32):
+    """Pyramid levels ``cv2.calcOpticalFlowFarneback`` will actually use.
+
+    OpenCV extends its pyramid only while both image axes stay at least
+    ``min_size`` = 32 px (``optflowgf.cpp``): it stops at the first level where
+    ``min(rows, cols) * pyr_scale ** k`` falls below that and then **silently
+    ignores every level requested beyond it**, so a ``levels`` above the cap
+    changes nothing at all. That is easy to misread as "pyramid depth does not
+    matter here" -- on 512 px data at ``pyr_scale`` 0.5 the cap is 4, so 5 and
+    above give bit-identical flow, and only a larger ``pyr_scale`` buys depth
+    (0.8 allows 12). ``levels`` counts levels *below* full resolution, so 0 is a
+    legitimate answer: the base level alone.
+
+    ``shape`` is the (rows, cols) OpenCV is handed, i.e. **after**
+    ``downsample_factor`` has been applied -- the cap is on what it sees, the
+    same way the 3D pyramid minimum applies after subsampling
+    (:func:`pad_to_pyramid_minimum`).
+
+    Verified against ``cv2.calcOpticalFlowFarneback`` (2026-11-12) over 30
+    combinations of shape and ``pyr_scale``, including non-square and
+    cap-is-zero cases: the value returned is the smallest ``levels`` whose flow
+    is bit-identical to a much larger request.
+    """
+    if not 0 < pyr_scale < 1:
+        raise ValueError(f"pyr_scale must be in (0, 1), got {pyr_scale}")
+
+    used, scale = 0, 1.0
+    while used < int(levels):
+        scale *= pyr_scale
+        if min(shape) * scale < min_size:
+            break
+        used += 1
+    return used
+
+
 def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     """In-plane Farneback flow, computed independently on every 2D plane.
 
@@ -119,11 +154,39 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     empty for a 2D one, so the plane loop below runs once per z slice in 3D and
     exactly once in 2D. Nothing else about the computation differs.
     """
-    T, *lead, Y, X = zarr_img.shape
+    _T, *lead, Y, X = zarr_img.shape
 
-    ds_factor = config.get('downsample_factor', 1)
+    ds_factor = config.get("downsample_factor", 1)
 
     frames_ds = downsample_antialiased(zarr_img, (ds_factor, ds_factor))
+
+    # OpenCV caps the pyramid at 32 px and ignores the rest of the requested
+    # levels without saying so, which reads as "depth does not help" when the
+    # deeper runs are in fact the same run (effective_levels_farneback_2d).
+    plane_shape = frames_ds.shape[-2:]
+    used_levels = effective_levels_farneback_2d(
+        plane_shape, config["pyr_scale"], config["levels"]
+    )
+    if used_levels < config["levels"]:
+        at_08 = effective_levels_farneback_2d(plane_shape, 0.8, config["levels"])
+        if min(plane_shape) < 32:
+            hint = (
+                "the plane is already below the 32 px floor, so no level "
+                "under full resolution is possible at any pyr_scale"
+            )
+        elif at_08 > used_levels:
+            hint = f"raise pyr_scale (0.8 would allow {at_08} here)"
+        else:
+            hint = "pyr_scale is already as deep as this plane size allows"
+        warnings.warn(
+            f"2D Farneback: levels={config['levels']} was requested but OpenCV "
+            f"will use {used_levels} -- it stops below 32 px, and the shorter "
+            f"plane axis ({min(plane_shape)} px after downsampling by "
+            f"{ds_factor}) at pyr_scale={config['pyr_scale']} reaches that at "
+            f"level {used_levels + 1}. Levels above the cap change nothing, so "
+            f"the extra depth is not being applied; {hint}.",
+            stacklevel=2,
+        )
 
     print("Normalizing all frames...")
     frames_norm = normalize_to_uint8(frames_ds)
@@ -133,35 +196,37 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
         print(f"Computing flow for plane {plane_no}/{n_planes - 1} {plane}")
         frames_slice = frames_norm[(slice(None), *plane)]
         prev_frame = frames_slice[0].compute()
-        if config['hyperparams']["enhance_contrast"]:
+        if config["hyperparams"]["enhance_contrast"]:
             prev_frame = enhance_contrast_AHE(prev_frame)
 
         prev_flow = None
 
         for i in tqdm(range(1, frames_slice.shape[0]), desc="Computing optical flow"):
-
             curr_frame = frames_slice[i].compute()
-            if config['hyperparams']["enhance_contrast"]:
+            if config["hyperparams"]["enhance_contrast"]:
                 curr_frame = enhance_contrast_AHE(curr_frame)
 
             flow = cv2.calcOpticalFlowFarneback(
                 prev_frame,
                 curr_frame,
                 None,
-                pyr_scale=config['pyr_scale'],
-                levels=config['levels'],
-                winsize=config['winsize'],
-                iterations=config['iterations'],
-                poly_n=config['poly_n'],
-                poly_sigma=config['poly_sigma'],
-                flags=cv2.OPTFLOW_FARNEBACK_GAUSSIAN
+                pyr_scale=config["pyr_scale"],
+                levels=config["levels"],
+                winsize=config["winsize"],
+                iterations=config["iterations"],
+                poly_n=config["poly_n"],
+                poly_sigma=config["poly_sigma"],
+                flags=cv2.OPTFLOW_FARNEBACK_GAUSSIAN,
             )
             # OpenCV returns (dx, dy); the store is (vy, vx), in axis order like
             # every other component vector in the repo (see utils.FLOW_CHANNEL_ORDER).
             flow = flow[..., ::-1]
 
-            if prev_flow is not None and config['hyperparams']['temporal_smoothing'] is True:
-                alpha = config['hyperparams']['temporal_smoothing_sigma']
+            if (
+                prev_flow is not None
+                and config["hyperparams"]["temporal_smoothing"] is True
+            ):
+                alpha = config["hyperparams"]["temporal_smoothing_sigma"]
                 flow = alpha * flow + (1 - alpha) * prev_flow
 
             prev_frame = curr_frame
@@ -172,12 +237,12 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
                 # Displacements were measured in downsampled pixels.
                 flow *= ds_factor
 
-            output_zarr['flow_raw'][(i - 1, *plane)] = flow.astype(np.float32)
+            output_zarr["flow_raw"][(i - 1, *plane)] = flow.astype(np.float32)
 
     # Add empty flow for the last frame (since we compute flow between pairs of frames)
-    output_zarr['flow_raw'][-1, ...] = np.zeros((*lead, Y, X, 2), dtype=np.float32)
+    output_zarr["flow_raw"][-1, ...] = np.zeros((*lead, Y, X, 2), dtype=np.float32)
 
-    return output_zarr['flow_raw']  # return the computed flow dataset
+    return output_zarr["flow_raw"]  # return the computed flow dataset
 
 
 def min_size_for_farneback_3d(scale, levels, poly_n):
@@ -232,9 +297,9 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     assert zarr_img.ndim == 4, (
         f"3D optical flow needs a (t, z, y, x) movie, got shape {zarr_img.shape}"
     )
-    T, Z, Y, X = zarr_img.shape
+    _T, Z, Y, X = zarr_img.shape
 
-    ds_factor = config.get('downsample_factor', [1, 1, 1])
+    ds_factor = config.get("downsample_factor", [1, 1, 1])
 
     # Pad each axis up to the smallest length the pyramid can survive (see
     # min_size_for_farneback_3d), measured after downsampling, which is what
@@ -243,9 +308,9 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     # axis says about the data. Odd sizes are fine and are left alone.
     pads = []
     for name, size, ds, scale in zip(
-        "ZYX", (Z, Y, X), ds_factor, config['pyr_scale'], strict=True
+        "ZYX", (Z, Y, X), ds_factor, config["pyr_scale"], strict=True
     ):
-        min_size = min_size_for_farneback_3d(scale, config['levels'], config['poly_n'])
+        min_size = min_size_for_farneback_3d(scale, config["levels"], config["poly_n"])
         pad = pad_to_pyramid_minimum(size, ds, min_size)
         n_real = -(-size // ds)
         n_padded = -(-(size + pad) // ds) - n_real
@@ -264,7 +329,9 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
         pads.append(pad)
     pad_z, pad_y, pad_x = pads
     if pad_z != 0 or pad_y != 0 or pad_x != 0:
-        zarr_img = da.pad(zarr_img, ((0,0),(0,pad_z),(0,pad_y),(0,pad_x)), mode='edge')
+        zarr_img = da.pad(
+            zarr_img, ((0, 0), (0, pad_z), (0, pad_y), (0, pad_x)), mode="edge"
+        )
 
     frames_ds = downsample_antialiased(zarr_img, ds_factor)
 
@@ -272,28 +339,27 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     frames_norm = normalize_to_uint8(frames_ds)
 
     prev_frame = frames_norm[0].compute()
-    if config['hyperparams']['enhance_contrast']:
+    if config["hyperparams"]["enhance_contrast"]:
         prev_frame = enhance_contrast_AHE(prev_frame)
 
     prev_flow = None
 
     for i in tqdm(range(1, frames_norm.shape[0]), desc="Computing optical flow"):
-
         curr_frame = frames_norm[i].compute()
-        if config['hyperparams']['enhance_contrast']:
+        if config["hyperparams"]["enhance_contrast"]:
             curr_frame = enhance_contrast_AHE(curr_frame)
 
         vx, vy, vz, confidence = farneback_3d(
             prev_frame,
             curr_frame,
-            iters=config['iterations'],
-            num_levels=config['levels'],
-            scale=config['pyr_scale'],
-            spatial_size=config['poly_n'],
-            sigma_k=config['poly_sigma'],
-            filter_type=config['filter_type'],
-            filter_size=config['winsize'],
-            presmoothing=config['presmoothing']
+            iters=config["iterations"],
+            num_levels=config["levels"],
+            scale=config["pyr_scale"],
+            spatial_size=config["poly_n"],
+            sigma_k=config["poly_sigma"],
+            filter_type=config["filter_type"],
+            filter_size=config["winsize"],
+            presmoothing=config["presmoothing"],
         )
 
         vx_np = vx.cpu().numpy()
@@ -305,10 +371,13 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
         # back as separate arrays.
         flow = np.stack((vz_np, vy_np, vx_np), axis=-1)
 
-        if prev_flow is not None and config['hyperparams']['temporal_smoothing'] is True:
-            alpha = config['hyperparams']['temporal_smoothing_sigma']
+        if (
+            prev_flow is not None
+            and config["hyperparams"]["temporal_smoothing"] is True
+        ):
+            alpha = config["hyperparams"]["temporal_smoothing_sigma"]
             flow = alpha * flow + (1 - alpha) * prev_flow
-        
+
         prev_frame = curr_frame
         prev_flow = flow
 
@@ -320,18 +389,19 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
             # Displacements were measured in downsampled voxels. Components are
             # stored in axis order, so this is a plain broadcast.
             flow *= np.asarray(ds_factor, dtype=flow.dtype)
-        
+
         # Unpad (only needed when nothing was upsampled).
         flow = flow[:Z, :Y, :X, :]
         confidence_np = confidence_np[:Z, :Y, :X]
 
-        output_zarr['flow_raw'][i-1] = flow.astype(np.float32)
+        output_zarr["flow_raw"][i - 1] = flow.astype(np.float32)
         # Stored as opticalflow3D returns it (a residual, smaller is better);
         # readers turn it into a score with utils.confidence_score.
-        output_zarr['confidence'][i-1] = confidence_np.astype(np.float32)
+        output_zarr["confidence"][i - 1] = confidence_np.astype(np.float32)
 
-    # Add empty flow and confidence for the last frame (since we compute flow between pairs of frames)
-    output_zarr['flow_raw'][-1] = np.zeros((Z, Y, X, 3), dtype=np.float32)
-    output_zarr['confidence'][-1] = np.zeros((Z, Y, X), dtype=np.float32)
+    # Add empty flow and confidence for the last frame (flow is computed
+    # between pairs of frames)
+    output_zarr["flow_raw"][-1] = np.zeros((Z, Y, X, 3), dtype=np.float32)
+    output_zarr["confidence"][-1] = np.zeros((Z, Y, X), dtype=np.float32)
 
-    return output_zarr['flow_raw']
+    return output_zarr["flow_raw"]

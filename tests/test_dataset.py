@@ -117,9 +117,12 @@ def test_unfinished_run_is_refused_and_unlisted(tmp_path):
     mark_complete(finished)
     legacy = ds.prepare_run_dir("tracking", "legacy")
     (legacy / "config.toml").write_text("max_edge_distance = 50\n")
+    # An external result converted to geff (TrackMate, Ultrack) has no config.
+    external = ds.prepare_run_dir("tracking", "external")
 
     with pytest.raises(RuntimeError, match="did not finish"):
         require_complete(started, "Tracking run")
     require_complete(finished, "Tracking run")
     require_complete(legacy, "Tracking run")
+    require_complete(external, "Tracking run")
     assert ds.runs("tracking") == ["finished", "legacy"]

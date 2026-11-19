@@ -2,10 +2,11 @@ import os
 import warnings
 
 import motile
+
 from mhat.tracking.division_cost import DivisionCost
 from mhat.tracking.edge_pairs import CurvatureCost
 from mhat.tracking.leaves_scaled_costs import LeavesScaledNodeSelection
-from mhat.tracking.utils import to_nx_graph, report_graph_statistics
+from mhat.tracking.utils import report_graph_statistics, to_nx_graph
 
 
 def gurobi_license_status():
@@ -98,6 +99,7 @@ def add_costs(solver, config, force_all=False, no_merges=False):
     the segmentation has no merge hierarchy, so those node attributes are never
     computed and referencing them would fail.
     """
+
     def _include(ablate_key, weight_key, const_key):
         """Decide whether to add a feature cost under the active regime."""
         if force_all:
@@ -187,8 +189,14 @@ def add_costs(solver, config, force_all=False, no_merges=False):
     elif force_all:
         add_cohesion = add_adhesion = not config.get("ablate_cohesion_adhesion", False)
     else:
-        add_cohesion = config.get("cohesion_weight", 0) != 0 or config.get("cohesion_constant", 0) != 0
-        add_adhesion = config.get("adhesion_weight", 0) != 0 or config.get("adhesion_constant", 0) != 0
+        add_cohesion = (
+            config.get("cohesion_weight", 0) != 0
+            or config.get("cohesion_constant", 0) != 0
+        )
+        add_adhesion = (
+            config.get("adhesion_weight", 0) != 0
+            or config.get("adhesion_constant", 0) != 0
+        )
 
     if add_cohesion:
         solver.add_cost(

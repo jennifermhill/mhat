@@ -151,8 +151,8 @@ def test_candidate_edges_never_span_an_empty_frame():
 
 def test_a_cost_is_skipped_only_when_weight_and_constant_are_both_zero():
     """A zero weight with a nonzero constant is a flat per-edge offset, not an
-    ablation. Dropping it silently changes the ILP, and `- Drift` style runs
-    rely on `base_edge_constant` staying active."""
+    unused cost. Dropping it silently changes the ILP, and `base_edge_constant`
+    must stay active when every feature cost is off."""
 
     class RecordingSolver:
         def __init__(self):
@@ -198,9 +198,7 @@ def test_the_most_expensive_merge_is_a_candidate_at_max_cost_one():
     fragments = np.zeros((8, 8), dtype=np.uint64)
     fragments[1:4, 1:4] = 1
     fragments[1:4, 4:7] = 2
-    merge_history = np.array(
-        [[1, 2, 3, 0.0, 0], [3, 4, 5, 1.0, 0]], dtype=float
-    )
+    merge_history = np.array([[1, 2, 3, 0.0, 0], [3, 4, 5, 1.0, 0]], dtype=float)
     fragments[5:8, 1:4] = 4  # merged with 3 by the cost-1.0 row
 
     graph, _ = create_multihypo_graph.nodes_from_fragments(
@@ -225,9 +223,7 @@ def test_leaves_below_size_threshold_do_not_count_towards_num_leaves():
     fragments[1:4, 1:4] = 1  # 9 px
     fragments[1:4, 4:7] = 2  # 9 px
     fragments[7, 1:3] = 3  # 2 px, below the threshold
-    merge_history = np.array(
-        [[1, 2, 4, 0.2, 0], [4, 3, 5, 0.6, 0]], dtype=float
-    )
+    merge_history = np.array([[1, 2, 4, 0.2, 0], [4, 3, 5, 0.6, 0]], dtype=float)
 
     graph, _ = create_multihypo_graph.nodes_from_fragments(
         fragments,

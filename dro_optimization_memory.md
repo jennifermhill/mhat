@@ -15,6 +15,23 @@ divisions**, while the data itself does contain divisions.
 
 ## Current Best — 01_nuclei (TE / TF)
 
+> **SUPERSEDED 2026-09-15, corrected here 2026-11-18.** Everything in this section is the
+> state at the *end of ILP cost tuning* and was never updated when the campaign moved
+> upstream to segmentation — that work went into the agent memory store instead of the
+> repo, and has now been migrated into
+> `dro_optimization_log.md` → "01_nuclei — segmentation campaign (2026-09-10 to
+> 2026-09-15)". **The actual current best is `dro6_aniso5fs1_mc5_div_ctcseeded`**:
+> cellpose `anisotropy = 5.0` + `flow3D_smooth = 1` through the unchanged `dro1_g_mc5_div`
+> costs, **pruned TRA 0.7173** / DET 0.7192 / LNK 0.7042 / SEG 0.6649 / TE 0.6547, against
+> the old 0.6530 / 0.5544. One segmentation change beat the whole 5-batch cost campaign.
+> **The dataset was PARKED on 2026-09-15** with every in-scope axis closed by a measured
+> negative; do not reopen it without a new idea. `03_nuclei_div` is separate and was still
+> live. Note the metric switch: the TE 0.7211 below is unpruned TE on the old
+> segmentation, not comparable to the pruned TRA above.
+
+### State at the end of cost tuning (historical, 2026-08-28)
+
+
 **`dro1_g_mc8_nodiv` (batch 1, 2026-08-28) — TE=0.7211, TF=0.7211, fn_nodes=179,
 fn_edges=982, SEG=0.7178, LNK=0.8936, 0 divisions** (+0.0860 TE over baseline).
 
@@ -102,6 +119,25 @@ sum 0.7460 / 0.8161, 0/64 divisions recovered.
 | B5 `dw1000` | drift_weight 1000 | 0.7196 | 0.7196 | 176 | 984 | 0.7178 | 0.8934 | 0 | more edge discrimination hurts |
 
 ## Established Principles
+
+- **Segmentation, not the ILP, was the lever on this dataset.** `anisotropy` was unset for
+  every run before 2026-09-10 while the data is 5× anisotropic (z 2.03 µm vs xy 0.406 µm),
+  so mask centroids were displaced by up to 2.03 µm against ~1.04 µm of real drift. Fixing
+  it cut collisions 32 → 2 and moved pruned TRA 0.653 → 0.717.
+- **Rank a seg sweep on 50 frames, not the 5-frame crop.** The crop overstates recall by
+  up to 2 points for any knob that actually moves recall (misses concentrate in late
+  frames), and it was the reason dro7's trade was mispredicted.
+- **Recall dominates fusion here.** Over-merge 3.7× better, collisions 2-4× better and
+  offset p90 better still lost 0.04 TRA once recall fell 0.993 → 0.961. `over_merge_rate`
+  describes fusion honestly but is **not** a tracking objective, and pruned TRA is
+  monotonically anti-correlated with it.
+- **Classify FN nodes by the matcher's own criterion.** `01_nuclei` uses `CTCMatcher`
+  (>50% marker coverage, no distance threshold), so any proximity radius is invented; use
+  `detectability.json`'s `tight_node`. On point/linajea-matched datasets centroid distance
+  IS the criterion.
+- **The error budget is 123 break events, 20:1 amplification**, ~63% under-segmentation —
+  and 93% of the fusing blobs are base cellpose fragments, not merge-tree nodes, so
+  `min_merge_cost` / `max_merge_cost` cannot help.
 
 - **TE is fragmentation-limited, not recall-limited.** The run with the best node *and*
   edge recall (B1R5: fn_nodes 131, fn_edges 849) scores 0.085 TE *below* the run with the
@@ -196,6 +232,18 @@ sum 0.7460 / 0.8161, 0/64 divisions recovered.
    +0.0047 on the 5->8 step, and B5 shows the solve is on a plateau. Not worth a batch.
 
 ## Falsified Hypotheses
+
+- **"Pushing cellpose to over-segment will fix the fusion"** — falsified twice, for
+  different reasons. droseg2 falsified it on `diameter` (U-shaped, optimum at the TRUE
+  value; overshooting buys ~6-nucleus blobs). droseg3 then showed `cellprob_threshold` DOES
+  reduce over-merge monotonically — and dro7 showed that converts into *worse* tracking,
+  because it shrinks masks off the dim nuclei instead of separating touching ones.
+- **"`max_children` 5 → 8 will recover the k-NN-starved breaks"** — 0.7061 → 0.6987; the
+  extra edges go to false positives. The starved successors sit ~9 µm away, past the
+  5.71 µm drift break-even, so they were never cheap enough to select.
+- **"`collisions` is the right seg ranking metric"** — it only fires when two *annotated*
+  markers share a candidate, and DRO annotates 189 of ~4600 objects per frame, so most
+  fusion is invisible to it.
 
 - **"`max_children` is the single biggest lever" (plan root cause #1)** — it is real but
   small and saturating (+0.017 TE over 3->8), and worth ~1/4 of the divisions axis.

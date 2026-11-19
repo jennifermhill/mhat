@@ -104,3 +104,24 @@ adhesion is bracketed at the baseline −100, drift at 100/−2000. See the log 
 **Notes:**
 - Drift cost_std=824 at w=100 is in the "active" regime (≥900 threshold per CLAUDE.md is approximate; 824 clearly works here).
 - All other attributes off (weight=0). Curvature std=10.272 → target weight ~88 for cost_std=900, untested.
+
+**Spread ratios and target weights** (migrated from the agent memory store 2026-11-18; the
+table above is at `drift_weight = 100`, these were computed on the `drift_weight = 25`
+baseline run, job 149685769, ~64 min on 8 slots, stats at
+`scripts/04_tracking/logs/stats_149685769.out` — the attribute means/stds are identical,
+only the weights differ):
+
+- **Cohesion is essentially useless here**: std/mean = **0.088**, well under the 0.3 spread
+  threshold. Every node has cohesion ≈ 0.98, so `cohesion_weight` cannot discriminate.
+- **Adhesion has marginal spread**: std/mean = 0.248 — limited but non-zero.
+- **`drift_dist` has good spread**: std/mean = 0.886, the best lever for edge
+  discrimination.
+- At the *baseline* weights every cost std sits far below the 900 "discrimination"
+  threshold, i.e. the ILP was running on constants rather than weights — globally
+  encouraging selection with little discrimination.
+- To target cost_std ≈ 900: `drift_weight` ≈ **109**, `adhesion_weight` ≈ **3947**,
+  `cohesion_weight` ≈ **10465** — though cohesion has no spread, so it stays ineffective
+  at any weight.
+
+Use these as anchors when proposing weight magnitudes. Re-run the stats only if
+`seg_result`, `size_threshold` or the flow inputs change; otherwise the distributions hold.

@@ -533,3 +533,40 @@ regularization.
 | `src/mhat/tracking/gt_subsets.py` | track sampling, graph surgery, masked-GT materialization, run-token parsing |
 | `src/mhat/tracking/gt_crops.py` | crop-box sampling, candidate bboxes, cropped-GT materialization |
 | `src/mhat/tracking/gt_annotation.py` | `compute_gt_overlaps` (cacheable) + `assign_gt_labels` |
+
+---
+
+## Stage 1 on NC281-sparse `02_nuclei_denoised_train` — why 0.0121 was not taken as final
+
+> Migrated from the agent memory store 2026-11-18. Recorded because the *reason* the
+> stage-1 winner was treated as provisional is not obvious from the number alone.
+
+Done 2026-08-03: a 13-point grid `0.1 … 0.01` (`regsweep_r00..r12`), all `ok`, gates
+passed (2896 nodes / 7981 edges, `n_labeled = 10877` on every run). Winner
+`ssvm_reg = 0.0121` at TE 0.8093, i.e. `ssvm_reg_effective_target = 131.61`.
+
+**It was not accepted as final because TE rose monotonically across the whole grid**
+(0.7512 → 0.8093) and the winner sat one point off the bottom edge on a plateau — the last
+three points are **0.8074 / 0.8093 / 0.8074**, a 0.0019 spread. The bracketing gate passed
+only on that dip, which is too thin to call a turnover. Purity was flat (~0.928)
+throughout, so lower reg was buying coverage at no purity cost. The value also came in
+below the plan's prior expectation of 0.02-0.05 — expected, since the 2026-08-03 masking
+fix changed the labeled-variable counts, so the older effective-261 target does not carry
+over.
+
+A six-point extension `0.00825 … 0.00316` (`regsweep_r13..r18`, effective reg 89.7 → 34.4)
+was launched the same day as LSF job 153257591. **Whether it was ever collected is not
+recorded** — the later NC281 and MDA231 GT-amount curves proceeded on the
+effective-regularizer rule, so treat the extension as superseded by those results rather
+than as an open action.
+
+**Do not reorder `DEFAULT_REGS` in `scripts/04_tracking/sweep_ssvm_reg.py`.** Run
+directories are `regsweep_r{list index}`, so inserting a value above index 13 silently
+repoints completed runs at different regularizers. **Append only.**
+
+Env note, verified 2026-08-25: `regsweep_r1..r18` were fit under `mhat2`; continue under
+`mhat-cluster`. `structsvm` is the **same SHA** in both (`0.2.1.dev2+g6fbea1e9c`), so the
+reg-scaling measurement is not confounded and the earlier and later points stay
+comparable. **`mhat2` can no longer run SSVM fits at all** — its `structsvm` was an
+editable install pointing at a checkout that no longer exists, so `import structsvm` fails
+there.

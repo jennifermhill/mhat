@@ -763,3 +763,478 @@ FP-D and IS overtake the FN-edge gain, bracketing the optimum at -4 / -5 / -6."
 
 `launch_sweep.py` was changed for this sweep: a linajea-only `[eval]` no longer
 requires `matcher`, and `--dep` gates every tracking job on an LSF dependency.
+
+---
+
+## 01_nuclei — segmentation campaign (2026-09-10 to 2026-09-15)
+
+> **Migrated into this log on 2026-11-18 from the agent memory store**, where it had
+> been recorded instead of here. It belongs chronologically between "Campaign status
+> (2026-09-09)" and the `03_nuclei_div` section, and is appended rather than inserted so
+> nothing above moves. Everything below is the primary record — it was not written down
+> anywhere else in the repo.
+
+Cost tuning closed on 2026-09-09 with TE 0.7211 and the verdict that **the only remaining
+levers were upstream**. This is that upstream campaign.
+
+### The reframing that started it — DRO is 5x anisotropic and cellpose never knew
+
+`01_nuclei.zarr` has z scale 2.03 µm against y/x 0.406 µm — ratio **5.0**. The production
+segmentation `2026-08-21_12-03-48` and both `01_nuclei_short` runs set **no `anisotropy`**,
+and cellpose defaults it to `None` = isotropic. With z mis-scaled, mask centroids are
+displaced along z, and **one z-plane of error is 2.03 µm — larger than the ~1.04 µm of
+real per-frame drift.** That reframes "the successor object is not in the segmentation"
+as "the object is there but its centre is in the wrong place". Setting `anisotropy = 5.0`
+makes cellpose resample z 5× before dynamics, so those runs cost roughly 5× the isotropic
+ones.
+
+Scale facts for this dataset: GT TRA markers are uniform **75-voxel seeds**, not nucleus
+outlines; GT SEG is per-2D-slice with median 282 px², so a nucleus is ~19 px across in xy
+(~7.7 µm) and ~3.8 z-planes, i.e. ~710 voxels.
+
+### droseg1 — wave 1, 12 conditions (complete 2026-09-10)
+
+Sweep over `anisotropy` (unset / 2.5 / 5.0), `cellprob_threshold` (−3, −1, 0, +2),
+`flow3D_smooth` (0 / 1 / [2,1,1]) and `min_size`, on `01_nuclei_short` (frames 0-4,
+verified byte-identical to frames 0-4 of `01_nuclei`). Spec
+`scripts/02_segmentation/dro_seg_sweep.toml`.
+
+Baseline (= production, 945 markers): gated detection recall 0.9915 (8 undetectable);
+8 markers in 4 blobs sharing a candidate (0.85%); candidate-centroid offset median
+1.40 µm / p90 3.69 µm, 300/937 over 2 µm; candidate volume / marker volume median 14.1.
+
+| run | collided | off_med (µm) | off>2µm | recall |
+|---|---|---|---|---|
+| **aniso5_cp0_fs1** | **2** | 1.383 | 270 | **0.9947** |
+| aniso5_cp0 | 2 | 1.448 | 259 | 0.9735 |
+| aniso25_cp0 | 4 | 1.318 | 233 | 0.9841 |
+| base_iso_cp0 (production) | 32 | 1.387 | 323 | 0.9947 |
+| iso_cp0_fsz2 | 68 | 2.614 | 561 | 1.0000 |
+| aniso5_cpm1_fsz2 | 76 | 2.847 | 581 | 0.9989 |
+
+- **`anisotropy = 5.0` cuts collisions 32 → 2** (16×). The single biggest lever found, and
+  a correctness fix rather than a tuning choice.
+- Bare `aniso5` costs recall (0.9947 → 0.9735); **`flow3D_smooth = 1` buys it back at no
+  cost in collisions** — mild smoothing helps *because* anisotropy upsamples z 5× and
+  makes the z flow noisier.
+- **`flow3D_smooth = [2,1,1]` is strongly harmful either way** (collisions 68-76, offset
+  2.6-2.8 µm). Use 1, not a z-weighted list.
+- `cellprob_threshold` barely moves anything once anisotropy is right; it only changes
+  candidate volume.
+- `iso_cp0_fsz2` scores **recall 1.0000 with 68 collisions** — the cleanest demonstration
+  that recall must not be the ranking metric while it is saturated.
+
+**Rule written here, later re-scoped twice:** do not rank DRO segmentations on detection
+recall (the 75-voxel seeds mean any blob swallowing the seed counts as a detection); rank
+on collisions with offset as tiebreaker. **Superseded for any knob that moves recall —
+see dro7 below — and inverted on `03_nuclei_div`, where recall is the binding constraint.**
+
+### droseg2 — wave 2, oversegmentation knobs (complete 2026-09-10)
+
+Built on the argument that the merge tree can reassemble fragments but nothing downstream
+can split a fused blob. Spec `scripts/02_segmentation/dro_seg_sweep2.toml`.
+
+| run | rescale | collided | off_med / p90 µm | recall | vol med / p90 |
+|---|---|---|---|---|---|
+| **d19** (true diameter) | 1.58 | **4** | 1.33 / 3.94 | 0.9905 | 12.4 / 28.4 |
+| d15 | 2.00 | 6 | 1.35 / 3.77 | 0.9926 | 12.5 / 25.0 |
+| ref_iso_cp0 (baseline) | 1.00 | 32 | 1.39 / 4.10 | 0.9947 | 13.8 / 28.1 |
+| d12 | 2.50 | 40 | 1.46 / **8.36** | 0.9894 | 12.5 / **65.2** |
+| cp4 | 1.00 | 28 | 1.40 / 4.04 | 0.9862 | 8.6 / 18.4 |
+| cp6 | 1.00 | 14 | 1.32 / 3.55 | 0.8984 | 5.9 / 12.9 |
+| sharpen3 / d12_sharpen3 | — | — | — | **0.0000** | — |
+
+- **The premise was FALSIFIED.** `diameter` is a calibration fix, not oversegmentation
+  pressure, and its optimum is the TRUE value: the curve is U-shaped (rescale → collided)
+  1.00 → 32, 1.58 (**d19**) → **4**, 2.00 → 6, 2.50 → 40, 3.33 → 68. Overshooting downward
+  buys large spurious blobs, not splitting — `d12`'s p90 candidate is 65 marker-volumes
+  (~6 nuclei). Both winning knobs (`anisotropy = 5`, `diameter = 19`) are cases of telling
+  cpsam the truth about scale, in z and in xy.
+- **`min_size` is inert** — `d12_ms3` reproduces `d12` to every decimal, because tracking's
+  `size_threshold = 20` dominates anything cellpose does below ~20.
+- **`sharpen_radius = 3` yields an entirely EMPTY segmentation**, zero fragments in every
+  frame, verified in the zarr. Do not retry sharpening on DRO. (The key is
+  `sharpen_radius`, not the `sharpen` the docstring advertises.)
+- Why over-segmenting does not pay, measured: `recall_frag` stays ~0.99 at every rung, so
+  fragments still clear the CTC 50% bar. The *typical* candidate is correctly sized
+  everywhere (12.4-13.8 marker-volumes ≈ one nucleus); the colliding minority falls back
+  to merge-tree nodes that grow with rescale, 23 marker-volumes at d19 → **61.7 (~6 nuclei)
+  at d9**. More fragments = more badly-fused merge nodes, because the merge tree is built
+  from raw-intensity affinities.
+- **Anisotropy subsumes diameter**: every aniso5 condition floors at 2 collisions, and
+  adding `diameter = 19` only costs recall.
+- **Always re-baseline inside the sweep.** Wave 1's `base_iso_cp0` and wave 2's
+  `ref_iso_cp0` are the same parameters in separate sweeps and agree exactly (32
+  collisions, 0.9947 recall) — but the Aug-2026 run at those parameters gives 8. Compare
+  against an arm run in the same sweep, never a number carried over from an older vintage.
+- Launcher gotcha, since fixed: `launch_seg_sweep.py --only` used to gate its collect job
+  on only the selected runs, firing early and overwriting `results.csv` with a partial
+  table. It now gates on every run's det job id.
+
+### `aniso5_fs1` on the full dataset — the biggest single win (2026-09-11/12)
+
+`aniso5_fs1` (`anisotropy = 5.0` + `flow3D_smooth = 1`) re-run through
+`dro1_g_mc5_div`'s **unchanged** ILP costs, so segmentation is the only variable.
+Pruned TRA, `dro6_aniso5fs1_mc5_div_ctcseeded` vs the previous best
+`dro1_g_mc5_div_ctcseeded`:
+
+| | old | aniso5_fs1 |
+|---|---|---|
+| TRA | 0.6530 | **0.7173** |
+| DET | 0.6552 | **0.7192** |
+| LNK | 0.6375 | **0.7042** |
+| TE | 0.5544 | **0.6547** |
+| fn_edges | 3245 | **2651** |
+| SEG | 0.7283 | **0.6649** |
+
+Best TRA/DET/LNK/TE/fn_edges of every ctcseeded run by a wide margin — **one segmentation
+change beat the entire 5-batch ILP campaign**, vindicating the "remaining levers are
+upstream" call. Seeded lineages reaching frame 49 went 87/180 → **118/183**.
+
+**SEG is the one regression** (0.7283 → 0.6649) and it is real, not a pruning artifact —
+the eval set `seg_track_result` to the unpruned run. Better centroids and fewer collisions
+help *linking*; voxel-level overlap with the SEG GT got worse. **Do not assume a seg that
+improves TRA improves SEG.**
+
+Runtime caveat: ~1722 s/frame, 14 h 07 m total, 13× slower than `03_nuclei_div`.
+
+### Error anatomy of the best run (2026-09-14)
+
+Scripts and JSON in `logs/dro_error_anatomy/` (`error_anatomy.py`,
+`break_vs_detectability.py`, `bucket_sizes.py`); they join the cached candidate graph, the
+unpruned solution, the pruned one and the segmentation's `detectability.json`, which share
+node ids, so no geff scale conversion is involved.
+
+**The whole error budget is 123 break events.** 2477 FN nodes = 123 breaks (GT edge whose
+source matched, target did not) + 2348 downstream + 6 frame-0 misses — **20.1 lost nodes
+per break**, and 50% of breaks are by t=12. 61/123 terminate the lineage; 62/123 continue
+onto a wrong object, and those 62 are where the 1654 FP nodes come from (**FPs are
+misrouted lineages, not spurious detections**).
+
+**Classify by the matcher's own criterion.** A first pass using "nearest candidate centroid
+within 3 µm" reported 52% segmentation and was wrong here: `01_nuclei` is scored with
+`CTCMatcher`, which matches on >50% marker coverage with no distance threshold, and the
+candidate-centroid offset is median 1.30 µm / p90 3.62 µm, so a 3 µm radius sweeps in
+masses of correctly detected nuclei. Classify instead against `detectability.json`'s
+per-marker `tight_node` — no radius needed.
+
+| break cause | n | `tight_size_ratio` median (all markers: 11.0) |
+|---|---|---|
+| GRAPH: detecting candidate outside the k-NN cap | 58 | 21.7 (29 of 58 > 20×) |
+| LINK: candidate selected, not on the seeded lineage | 40 | 22.6 (24 of 40 > 20×) |
+| SEG: marker genuinely undetectable | 16 | — |
+| GRAPH: beyond `max_edge_distance` | 8 | **2652.7**, offset 33.6 µm |
+| ILP: edge existed, candidate not selected | 1 | 36.4 |
+
+**Root cause: under-segmentation ~63%** (16 undetectable + 61 whose only covering candidate
+is a >20× blob ≈ 2+ nuclei), genuine k-NN-cap ~24%, ILP/linking ~14%. `tight_size_ratio` at
+break markers is ~2× the all-marker median and correlates with the predecessor→candidate
+distance at **r = 0.94**, so "the edge was never proposed" is mostly a *symptom*: the only
+object covering the nucleus is a merged blob whose centroid is ~9 µm away, which both
+pushes it out of the k nearest and would make the edge cost-prohibitive anyway (drift
+break-even is 5.71 µm at `drift_weight = 350` / `drift_constant = −2000`).
+
+**`max_children` is a hard k-nearest cap, not just the MaxChildren constraint** —
+`utils.add_cand_edges` does `next_kdtree.query(..., k=max_children,
+distance_upper_bound=max_edge_distance)`. Verified: 2,005,229 simple edges / 409,315 nodes
+= 4.9; out-degree reads 25 only because division hyperedges flatten (5 + C(5,2)×2). Rescue
+rates in the k-NN bucket: k=8 → 32/66, k=15 → 48/66, k=25 → 54/66.
+
+**Edge-level linking is nearly solved**: only 80 of 9261 GT edges are FN with both
+endpoints matched (55 ILP-rejected, 25 never candidates). Their GT displacement is normal
+(1.30 µm vs 1.29 TP) while their *predicted* node distance is 6.05 µm and `area_diff` 0.61
+vs 0.06 — the same merged-object story.
+
+### Over-merge rate replaces collisions as the seg metric (Jennifer's catch, 2026-09-14)
+
+In `seg_detectability.summarize`, collisions are built as
+`claims.setdefault(entry["tight_node"], []).append(marker)` — they fire **only when two
+ANNOTATED markers share a candidate.** DRO annotates 189 of ~4600 objects per frame, so a
+blob fusing an annotated nucleus with an *unannotated* neighbour is invisible to it, even
+though it displaces the centroid and breaks the link just the same. `tight_size_ratio` sees
+those, because the blob is simply ~2× the size and it needs only one annotated marker.
+
+**Definition: over-merge rate = fraction of detected markers with `tight_size_ratio` > 20**
+(~2 nuclei; the all-marker median is 11.0 = one nucleus).
+
+Re-ranking the 24 existing `01_nuclei_short` runs (`logs/dro_error_anatomy/rerank.py`, off
+the existing `detectability.json`, no re-segmentation) gives Spearman(collision rate,
+over-merge rate) = **0.75** — correlated, but the disagreements are at the top of the
+ranking, where it matters:
+
+| run | recall | collided | >20× | rank by collisions → by over-merge |
+|---|---|---|---|---|
+| cp6 | 0.8984 | 14 | **2.7%** | 12 → 1 |
+| aniso5_cp2 | 0.9767 | 2 | 4.8% | 3 → 2 |
+| cp4 | 0.9862 | 28 | 7.1% | 14 → 3 |
+| aniso5_cp0 | 0.9735 | 2 | 11.5% | 5 → 4 |
+| **aniso5_cp0_fs1** (production) | 0.9947 | 2 | **20.2%** | **1 → 12** |
+| ref_iso_cp0 (old baseline) | 0.9947 | 32 | 27.8% | 18 → 18 |
+
+- **`flow3D_smooth = 1` buys its recall by FUSING**: aniso5_cp0 → aniso5_cp0_fs1 is recall
+  0.9735 → 0.9947 but over-merge 11.5% → 20.2%. The knob that made `aniso5_fs1` the winner
+  is also what leaves it over-merging.
+- **`cellprob_threshold` up is the real over-segmentation lever**, which droseg2 dismissed
+  on the wrong metric.
+- **Where the fused blob comes from, and it settles the fix:** at the 123 break markers the
+  detecting candidate is a **base cellpose FRAGMENT in 93%** of cases (114/123, size ratio
+  median 22.6), a merge-tree node in only 7% (ratio ~2600 — the runaway agglomerations). In
+  the LINK bucket it is 100% fragments, and base fragments alone clear the CTC bar for
+  98/123. So **cellpose is emitting single labels spanning ~2 nuclei**; agglomeration is not
+  the culprit and `min_merge_cost` / `max_merge_cost` will not help.
+
+### droseg3 on `01_nuclei_short` — the cellprob ladder (complete 2026-09-14)
+
+9 runs, jobs 154285432-154285450, spec `scripts/02_segmentation/dro_seg_sweep3.toml`. All
+carry `anisotropy = 5.0` (settled, not under test). Includes an in-sweep re-baseline
+`ref_aniso5_cp0_fs1`, per droseg2's vintage lesson.
+
+| run | overmrg | srP90 | collided | off_med | recall |
+|---|---|---|---|---|---|
+| aniso5_cp5 | 2.1% | 10.1 | 0 | 1.286 | 0.9344 |
+| aniso5_cp4 | 3.7% | 12.7 | 0 | 1.371 | 0.9683 |
+| **aniso5_cp3** | 4.5% | 15.0 | 0 | 1.391 | 0.9757 |
+| aniso5_cp2 | 4.8% | 16.8 | 2 | 1.423 | 0.9767 |
+| **aniso5_cp4_fs1** | 7.9% | 17.6 | 2 | 1.329 | **0.9862** |
+| aniso5_cp3_fs1 | 10.6% | 20.7 | 2 | 1.335 | 0.9905 |
+| aniso5_cp0 | 11.5% | 21.5 | 2 | 1.448 | 0.9735 |
+| aniso5_cp2_fs1 | 13.1% | 24.4 | 2 | 1.372 | 0.9926 |
+| ref_aniso5_cp0_fs1 (production) | 20.2% | 31.4 | 2 | 1.383 | 0.9947 |
+
+**Premise supported at the pool level**: over-merge falls monotonically with cellprob in
+both ladders (11.5 → 4.8 → 4.5 → 3.7 → 2.1% without fs1; 20.2 → 13.1 → 10.6 → 7.9% with
+it), so droseg2's "over-segmentation does not pay" really was an artifact of ranking on
+collisions. `aniso5_cp2` strictly dominates `aniso5_cp0`.
+
+Code changed for this wave (`experiments` only — `seg_detectability.py` does not exist on
+`mhat_dicty`): `src/mhat/evaluation/seg_detectability.py` gained `OVER_MERGE_RATIO = 20.0`,
+`n_over_merged` / `over_merge_rate` in `summarize` and a report line, verified against an
+independent computation on 3 runs; `scripts/05_evaluation/collect_seg_sweep.py` emits
+`over_merged`, `over_merge_rate`, `size_ratio_median/p90` and ranks on over-merge, with
+rows from older `detectability.json` sorting last rather than tying at 0.
+
+### dro7 — seg × `max_children`, and the campaign's closing negative (2026-09-15)
+
+4 chains, jobs 154286595-154286608: the two droseg3 winners on the full 50 frames against
+production `aniso5_fs1`, crossed with `max_children` 5 vs 8, ILP costs held FIXED at the
+`dro6` best. Build `logs/dro7_launch/build_dro7.py`.
+
+| run | TRA | DET | LNK | SEG | fn_edges | fn_nodes | fp_nodes | TE |
+|---|---|---|---|---|---|---|---|---|
+| **dro6_aniso5fs1_mc5** (previous best) | **0.7173** | 0.7192 | 0.7042 | **0.6649** | **2651** | **2477** | 1654 | **0.6547** |
+| dro7_cp4fs1_mc5 | 0.7061 | 0.7080 | 0.6929 | 0.3629 | 2783 | 2634 | **1181** | 0.6500 |
+| dro7_cp4fs1_mc8 | 0.6987 | 0.7003 | 0.6881 | 0.3629 | 2819 | 2682 | 1474 | 0.6427 |
+| dro7_cp3_mc5 | 0.6747 | 0.6771 | 0.6581 | 0.4521 | 3124 | 2917 | 1327 | 0.6247 |
+| dro7_cp3_mc8 | 0.6747 | 0.6767 | 0.6611 | 0.4521 | 3089 | 2878 | 1760 | 0.6230 |
+
+**Every run loses to dro6.** Two clean negatives:
+
+1. **Pruned TRA is monotonically ANTI-correlated with over-merge rate.** over-merge
+   20.2% → 7.9% → 4.5% gives TRA 0.7173 → 0.7061 → 0.6747. The segmentation metric improved
+   2.5-5× and tracking got worse every time. **`over_merge_rate` describes fusion honestly
+   but is NOT a tracking objective.**
+2. **`max_children` 8 never beats 5** here: 0.7061 → 0.6987 (cp4fs1) and 0.6747 → 0.6747
+   (cp3), while fp_nodes rise sharply (1181 → 1474, 1327 → 1760). The old 3 → 5 gain does
+   not extend; the extra k-NN edges are spent on false positives. Combined with the error
+   anatomy (k-NN-starved successors sit ~9 µm away, past the 5.71 µm break-even) this
+   closes the axis.
+
+**SEG collapses** 0.6649 → 0.3629 / 0.4521: raising `cellprob_threshold` shrinks masks well
+below the GT nucleus extent, and DET falls with it as predicted objects stop covering >50%
+of the GT marker.
+
+**Unexpected bonus: tracking is 8-16× faster.** Fewer candidates (308,865 / 358,640 nodes
+vs 409,315) → 51 min and 1 h 44 against dro6's 14 h 07 m. mc8 costs 2 h 48 / 5 h 06 and
+70-80 GB peak. **A higher-cellprob segmentation is a cheap harness** if a future experiment
+needs many DRO tracking runs, even though it scores worse.
+
+**Why the trade lost — the 5-frame crop overstated recall.** Full 50-frame
+`seg_detectability` closes the loop:
+
+| segmentation | recall 5-frame | **recall 50tp** | undetectable | over-merge 50tp | collided | off>2µm | TRA |
+|---|---|---|---|---|---|---|---|
+| `aniso5_fs1` | 0.9947 | **0.9930** | **66** | 17.4% | 104 | 2516 | **0.7173** |
+| `aniso5_cp4_fs1` | 0.9862 | **0.9657** | **324** | 4.7% | 46 | 2196 | 0.7061 |
+| `aniso5_cp3` | 0.9757 | **0.9614** | **365** | 2.9% | 28 | 2127 | 0.6747 |
+
+**The short crop is not a safe proxy for recall.** The 5-frame estimate was high by 2.05
+points for cp4_fs1 and 1.43 for cp3, but only 0.17 for the baseline — the error scales with
+how much the knob moves recall. Misses concentrate in LATE frames: cp4_fs1 has 41 misses in
+frames 0-9 and **137 in frames 40-49**, so frames 0-4 sample the easiest part of the
+sequence. Every DRO seg sweep before this was ranked on frames 0-4.
+
+The arithmetic reconciles: undetectable markers went 66 → 324 (+258), at the measured 0.24
+breaks per undetectable marker ≈ +62 breaks; over-merged markers went 1637 → 432 (−1205),
+at 61 breaks per 1637 ≈ −45 breaks. Net worse, which is what TRA shows.
+
+**Recall dominates fusion on this dataset.** Every segmentation-side metric except recall
+improved (over-merge 3.7×, collisions 2-4×, off>2µm 13%, offset p90 3.62 → 2.99) and
+tracking still got worse. **This inverts droseg1's "never rank on detection recall" rule**,
+which was written when recall sat at 0.99 across every condition and so had no variance to
+spend; once a knob actually moves recall, recall is the binding constraint.
+
+### Parked (2026-09-15, Jennifer's call) — 01_nuclei only
+
+Best stands at `dro6_aniso5fs1_mc5_div_ctcseeded`, **pruned TRA 0.7173** (DET 0.7192,
+LNK 0.7042, SEG 0.6649, TE 0.6547).
+
+| axis | verdict |
+|---|---|
+| ILP cost tuning | exhausted over 5 batches, 34 runs, best +0.0004 |
+| `divisions` / `division_weight` | TE monotonic to zero divisions; not a shippable endpoint |
+| `max_children` | 3→5 helped, **5→8 does not**; extra k-NN edges go to FPs |
+| cellpose `anisotropy` | the one big win (TRA 0.653 → 0.717); already applied |
+| cellpose `diameter` | non-monotonic, optimum at the true value, not a lever |
+| cellpose `cellprob_threshold` up | **falsified downstream** — over-merge 3.7× better, TRA 0.04 worse |
+| `sharpen_radius`, `min_size` | empty segmentation / inert |
+| learned affinity model | out of scope by design |
+
+**Standing diagnosis:** all 2477 FN nodes trace to 123 break events (20:1), ~63%
+under-segmentation — the nucleus is detected but only inside a blob spanning ~2 cells,
+displacing its centroid ~9 µm and putting the correct link past the 5.71 µm drift
+break-even. The in-scope cure (shrink masks via cellprob) costs more recall than the fusion
+it removes, because it shrinks masks off the dim nuclei instead of separating touching ones.
+
+**If it is reopened**, two things to know first: rank on 50 frames, not the 5-frame crop;
+and `waterz_params.scoring_function` is untried (`"symmetric"` vs the default
+`OneMinus<MeanAffinity>`), but it only reaches the 9 runaway merge-tree blobs, not the 114
+cellpose fragments, so the expected ceiling is low.
+
+### Diagnostics gotcha found during this campaign
+
+The FN-node report header read `Proximity threshold: 20.0` even though the eval config
+carried `fn_proximity_threshold = 3.0`. Two names, two scopes: `diagnostics.py:102` reads
+**`proximity_threshold` inside the `[diagnostics]` table**, while `fn_analysis.py:670` falls
+back to **`fn_proximity_threshold` at the TOP LEVEL**, then `match_threshold`, then 20.0. So
+`[diagnostics] fn_proximity_threshold` matches neither and silently gets 20 µm, at which
+essentially every FN node is classed "matcher miss" (2040 of 2477) and the
+segmentation/solver split is meaningless. The per-node distances are still written to
+`diagnostics/diagnostics_summary.json`, so a botched run can be re-classified offline.
+Choosing R: on DRO the offset between a GT marker centroid and its *correctly matched*
+predicted object is median 1.17 µm / p90 2.71 µm, so R = 3 clips ~10% of good matches —
+report across R = 2/3/5 rather than trusting one radius. For `dro7` the eval used
+`proximity_threshold = 5.0` for this reason.
+
+---
+
+## CTC frame-0 seed pruning, and why pruned TRA disagrees with TE (2026-09-10)
+
+> Also migrated from the agent memory store on 2026-11-18.
+
+### The method
+
+For Fluo-N3DL-DRO / TRIC / TRIF the CTC evaluates only the cells seeded by the **first
+frame of the gold reference** and counts every other tracked cell as an error. Those
+frame-0 markers ship with the challenge sequences and using them is *required*, not
+leakage — only frames 1..T−1 are withheld. **So sparse-GT CTC metrics are obtainable
+after all.**
+
+- `src/mhat/evaluation/ctc_seed_prune.py` — match each frame-0 marker to one predicted
+  object under the CTC >50%-cover rule, keep everything forward-reachable, write a sibling
+  tracking result.
+- `scripts/05_evaluation/prune_to_ctc_seeds.py <eval_config.toml> [--dry-run]` —
+  `--dry-run` reports matching and lineage survival without copying the segmentation. Run
+  it first: **surviving lineages are the ceiling on pruned TRA.**
+- `evaluate_tracks.py` gained **`seg_track_result`** — note, NOT `seg_result`, which in a
+  *tracking* config is the segmentation-stage uid (`fn_analysis.py:704`). Getting this
+  wrong silently scores SEG against the wrong store.
+
+**DRO `full_50tp` (eval `full_50tp_ctcseeded`):** 189 markers → 180 detected, 9 missed at
+frame 0, no merge collisions; 231,752 → 7,126 nodes. Only **87/180 lineages reach frame
+49** (median last frame 47, mean 34.2). TRA **0.6163**, DET 0.6186, LNK 0.6003 (unpruned
+0 / 0 / 0.880). The dominant error is **lineage truncation, not FPs** (fn_nodes 3476 vs
+fp_nodes 1173).
+
+### Pruned TRA and TE are different objectives — and the cost campaign optimized the wrong one
+
+Batch of 19 CTC-pruned re-evals (`reevals/dro_ctcprune`, spec
+`scripts/05_evaluation/dro_ctcprune_reeval.toml`). Across 20 runs:
+
+| predictor (from the unpruned sweeps) | Pearson r vs pruned TRA |
+|---|---|
+| `target_effectiveness` | **−0.462** |
+| `fn_edges` | **−0.754** |
+| lineages surviving to frame 49 | +0.556 |
+
+**Every run with TE ≥ 0.70 scores TRA below the untuned baseline.** The declared TE winner
+`dro1_g_mc8_nodiv` (TE 0.7211) gives TRA 0.5690 — 0.047 *worse* than `full_50tp` (0.6163).
+
+**Mechanism.** DRO GT has zero divisions, yet enabling divisions *helps* pruned TRA: with
+more than one successor allowed the solver keeps an edge it would otherwise drop, so the
+lineage does not break. A spurious division costs a few AOGM points; a broken lineage costs
+every node downstream of it. TE barely notices *where* a track breaks, so the cost campaign
+drove divisions to zero, raised TE and destroyed TRA. **Those conclusions are valid for TE
+only — do not carry them into TRA work.**
+
+Survival is necessary but not sufficient: `dro2_ad2000` has the most surviving lineages
+(134) but TRA 0.5974, because its fp 1968 is the highest in the batch.
+
+TRA best at the time was `dro1_g_mc5_div`, TRA 0.6530 (DET 0.6552, LNK 0.6375, fp 1736,
+fn 3072, ns 25), differing from `full_50tp` in **`max_children` 3 → 5 alone**, both with
+`divisions = true`; 110/180 lineages survive vs 87. **Superseded 2026-09-12** by
+`dro6_aniso5fs1_mc5_div` at TRA 0.7173 — same ILP costs, better segmentation.
+
+Left untested: `max_children = 8, divisions = true`. With divisions on only mc 3 and 5
+exist and TRA was still rising at mc 5. Costs a full graph rebuild (~12 h) — both
+`max_children` and `divisions` are in `GRAPH_CACHE_KEYS`, so it is a cache miss. Note dro7
+later closed mc 5 → 8 with `divisions` as configured there.
+
+## droseg3 on `03_nuclei_div_short` — cellprob DOWN (complete 2026-09-14)
+
+> Migrated 2026-11-18. Both this and the `01_nuclei_short` sweep were named `droseg3` and
+> ran concurrently; sweep dirs are dataset-scoped so the collision was harmless. **They
+> push `cellprob_threshold` in OPPOSITE directions** — down here (dim, detection-limited
+> nuclei), up on `01_nuclei` (fused nuclei).
+
+| label | centroid recall | over-merge | collide | cov p50 |
+|---|---|---|---|---|
+| `cp_m6` | 0.9621 | 0.4439 | 0.0543 | 791 |
+| `cp_m5` | 0.9358 | 0.2897 | 0.0510 | 610 |
+| **`cp_m4`** | **0.8905** | 0.1652 | 0.0444 | 472 |
+| `cp_m3` | 0.8033 | 0.0903 | 0.0263 | 388 |
+| `cp_m2` | 0.6790 | 0.0539 | 0.0181 | 305 |
+| `cp_m1` | 0.5440 | 0.0352 | 0.0099 | 247 |
+| `cp_m2_d16` | 0.5276 | 0.0403 | 0.0115 | 235 |
+| `ref_cp0` | 0.4198 | 0.0212 | 0.0033 | 200 |
+| `d16` | 0.2905 | 0.0087 | 0.0016 | 180 |
+
+- **`cellprob_threshold` is a huge lever here: centroid recall 0.42 → 0.89 at `cp_m4`.**
+  The optimum is bracketed on marginal net (recall gained minus over-merge paid): the step
+  turns negative at `cp_m4 → cp_m5` (+0.045 recall for +0.125 over-merge). Best cumulative
+  net is `cp_m4` (+0.327), with `cp_m3` close (+0.314) at little more than half the fusion
+  (0.090 vs 0.165) — **`cp_m3` is the conservative pick since fusion is irreversible.**
+- **`diameter` is DEAD on this dataset and declaring it actively hurts.** `d16` is the
+  worst condition (0.2905, −0.129 below baseline) and `cp_m2_d16` (0.5276) is well below
+  `cp_m2` alone (0.6790). **droseg2's "optimum at the TRUE diameter" did NOT transfer** —
+  plausibly because `rescale = 30/d` upscales, and upsampling a dim object adds no signal.
+- **over-merge runs 3-4× collisions at every rung** (cp_m4: 0.165 vs 0.044). On sparse GT
+  `collision_rate` needs two annotated nuclei in one blob and so misses nearly every
+  fusion — treat it as a lower bound. Ranking on collisions alone made `cp_m3 → cp_m4` look
+  like an easy win (+0.069 net); with over-merge it is +0.012. Threshold here is 863 vox =
+  411 (one 03div nucleus) × 2.1, and `cover_volume_p50/p75/p90` are recorded so it can be
+  re-derived.
+- **Not validated downstream.** All of this is centroid recall on a 5-frame crop; the
+  decisive test is a full 50-frame segmentation at cp_m3/cp_m4 → tracking → linajea eval
+  against the current `aniso5_fs1` numbers.
+
+### linajea GT — verification and three traps (2026-09-11, migrated 2026-11-18)
+
+The two GT sides (now `<D>/gt/side_{1,2}/`, each a `correct_tracks.zarr` converted by
+`scripts/05_evaluation/linajea_to_geff.py`) were verified against
+`linajea_baselines_t261-310.json` under LSF job 154272882:
+
+- **Edge counts match the published baselines exactly** — side_1 5,882 nodes / 5,751
+  edges, side_2 5,603 / 5,488, against `gt_edges` 5751 and 5488 in the baselines file. The
+  conversion and the crop window are right, so results are directly comparable to the
+  published figures.
+- **The geffs are already cropped AND rebased to t = 0..49**, matching the 50-frame
+  `03_nuclei_div` zarr. **Do not pass `linajea_t_min` / `linajea_t_max` for these** — the
+  frames are no longer in the original t261-310 numbering.
+- **The two sides annotate disjoint cells.** Scoring side_2 against side_1 gives
+  normalized `fn_edges = 1.0` — zero edges matched. They must be **scored independently**,
+  exactly as the baselines report them, and never concatenated.
+- `linajea_metrics.evaluate(gt, gt)` is error-free on this GT (0 FN/FP/IS, 5751/5751
+  matched), so the metric is self-consistent.
+
+Metric defaults, both correct for DRO: `MATCHING_THRESHOLD_UM = 15 * 0.406` (6.09 µm) and
+`DEFAULT_VOXEL_SIZE = (2.03, 0.406, 0.406)`.

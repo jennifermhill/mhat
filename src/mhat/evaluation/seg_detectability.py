@@ -75,9 +75,13 @@ whether the detecting object is the *right* object:
                 candidate's centroid, in world units. A center several
                 micrometers off the nucleus makes the correct link look longer
                 than a wrong one.
-``over_merge``  (mask matchers only) GT nodes whose tight candidate exceeds
-                ``OVER_MERGE_RATIO`` mask volumes, i.e. is too big to be one
-                cell. Unlike collisions it needs only one annotated node.
+``over_merge``  GT nodes whose tight candidate is bigger than
+                ``over_merge_ratio`` whole cells, i.e. too big to be one cell.
+                Unlike collisions it needs only one annotated node, so it sees
+                the fusions sparse GT hides. It needs ``cell_volume`` (the
+                volume of one cell, in voxels) and reports ``None`` without it
+                -- there is no way to derive a cell's volume from the GT alone
+                when the GT mask is a seed marker rather than an outline.
 """
 
 from __future__ import annotations
@@ -91,11 +95,19 @@ import numpy as np
 # CTC's detection rule. Strictly greater than, per the benchmark definition.
 CTC_DETECTION_FRACTION = 0.5
 
-# A detected marker whose smallest covering candidate exceeds this many marker
-# volumes is fused with at least one neighbor. The DRO median is ~11 (= one
-# nucleus, a 75-voxel marker inside a ~710-voxel nucleus), so ~2x that is the
-# point where the candidate can no longer be a single cell.
-OVER_MERGE_RATIO = 20.0
+# A detected node whose smallest covering candidate is bigger than this many
+# whole cells is fused with at least one neighbor. Two cells' worth of voxels
+# cannot be one cell.
+#
+# This used to be expressed against the *GT mask* volume as a flat 20, which is
+# only the same rule when the GT mask happens to be ~1/10 of a cell: DRO's
+# 75-voxel marker in a ~710-voxel nucleus is ~11 mask volumes, so "> 20 masks"
+# meant "> ~1.8 cells" there and nowhere else. On hand-drawn GT the mask IS the
+# cell (ratio ~1) and 20 never fires; on Fluo-N3DL-TRIC the 9-voxel marker sits
+# in a ~1300-voxel nucleus (ratio ~140) and 20 fires on every node, correct or
+# not. The rule is about cells, so it is stated in cells, and the cell volume is
+# a parameter -- see `summarize`.
+DEFAULT_OVER_MERGE_RATIO = 2.0
 
 POOLS = ("frag", "gated", "ungated")
 
@@ -163,10 +175,19 @@ def matching_settings(eval_config):
     return settings
 
 
-def make_criterion(settings, size_threshold, min_cost, max_cost):
+def make_criterion(
+    settings,
+    size_threshold,
+    min_cost,
+    max_cost,
+    cell_volume=None,
+    over_merge_ratio=DEFAULT_OVER_MERGE_RATIO,
+):
     """Everything that decides a detectability number, as stored in the json.
 
     Two runs are comparable (gained/lost, one table) only when this is equal.
+    ``over_merge`` is in here because the over-merge counts depend on it, so
+    two runs scored against different cell volumes must not share a table.
     """
     return {
         "matching": dict(settings),
@@ -174,6 +195,10 @@ def make_criterion(settings, size_threshold, min_cost, max_cost):
             "size_threshold": size_threshold,
             "min_cost": min_cost,
             "max_cost": max_cost,
+        },
+        "over_merge": {
+            "cell_volume": cell_volume,
+            "over_merge_ratio": over_merge_ratio,
         },
     }
 
@@ -226,11 +251,15 @@ def load_merge_history(path):
     rows = []
     with open(path) as handle:
         for row in csv.DictReader(handle):
-            rows.append([
-                int(row["a"]), int(row["b"]), int(row["c"]),
-                float(row.get("cost", row.get("score", 0.0))),
-                int(row["timepoint"]),
-            ])
+            rows.append(
+                [
+                    int(row["a"]),
+                    int(row["b"]),
+                    int(row["c"]),
+                    float(row.get("cost", row.get("score", 0.0))),
+                    int(row["timepoint"]),
+                ]
+            )
     if not rows:
         return np.empty((0, 5))
     return np.array(rows, dtype=np.float64)
@@ -259,7 +288,7 @@ def prepare_merge_history(merge_history, max_node_id, n_frames):
         max_node_id += 1
         c = merge_history[idx][2]
         merge_history[idx][2] = max_node_id
-        later = merge_history[idx + 1:, :3]
+        later = merge_history[idx + 1 :, :3]
         later[later == c] = max_node_id
 
     return merge_history
@@ -276,7 +305,12 @@ def marker_overlaps(gt_frame, frag_frame):
     gt_vals = gt_frame[mask].astype(np.int64)
     frag_vals = frag_frame[mask].astype(np.int64)
 
-    marker_sizes = dict(zip(*(x.tolist() for x in np.unique(gt_vals, return_counts=True))))
+    marker_sizes = dict(
+        zip(
+            *(x.tolist() for x in np.unique(gt_vals, return_counts=True)),
+            strict=True,
+        )
+    )
 
     # A single key per (marker, fragment) pair. `frag_vals` is a label image, so
     # its max bounds the fragment side of the key.
@@ -284,7 +318,7 @@ def marker_overlaps(gt_frame, frag_frame):
     keys, counts = np.unique(gt_vals * stride + frag_vals, return_counts=True)
 
     overlaps = {}
-    for key, count in zip(keys.tolist(), counts.tolist()):
+    for key, count in zip(keys.tolist(), counts.tolist(), strict=True):
         marker, frag = divmod(key, stride)
         if frag == 0:
             continue  # background: contributes to no candidate
@@ -304,10 +338,14 @@ def coordinate_sums(frag_frame, n_ids):
     one gives (y, x).
     """
     lead, *trailing = frag_frame.shape
-    grids = [
-        grid.ravel().astype(np.float64)
-        for grid in np.meshgrid(*(np.arange(n) for n in trailing), indexing="ij")
-    ] if trailing else []
+    grids = (
+        [
+            grid.ravel().astype(np.float64)
+            for grid in np.meshgrid(*(np.arange(n) for n in trailing), indexing="ij")
+        ]
+        if trailing
+        else []
+    )
 
     sums = np.zeros((frag_frame.ndim, n_ids), dtype=np.float64)
     for i in range(lead):
@@ -328,8 +366,10 @@ def marker_centroids(gt_frame):
     n = int(labels.max()) + 1
     counts = np.bincount(labels, minlength=n)
     out = {}
-    sums = [np.bincount(labels, weights=axis.astype(np.float64), minlength=n)
-            for axis in coords]
+    sums = [
+        np.bincount(labels, weights=axis.astype(np.float64), minlength=n)
+        for axis in coords
+    ]
     for marker in np.nonzero(counts)[0]:
         out[int(marker)] = tuple(float(s[marker] / counts[marker]) for s in sums)
     return out
@@ -394,8 +434,15 @@ def candidate_pool(frag_frame, merges, size_threshold, min_cost, max_cost):
 
 
 def frame_detectability(
-    gt_nodes, gt_frame, frag_frame, merges, size_threshold, min_cost, max_cost,
-    scale, settings,
+    gt_nodes,
+    gt_frame,
+    frag_frame,
+    merges,
+    size_threshold,
+    min_cost,
+    max_cost,
+    scale,
+    settings,
 ):
     """Per GT node: the best score and whether it is detected, in each pool.
 
@@ -413,12 +460,14 @@ def frame_detectability(
 
     if settings["matcher"] == "point":
         return _point_scores(gt_nodes, size, pools, centroid, settings)
-    return _mask_scores(gt_nodes, gt_frame, frag_frame, size, pools, tree,
-                        centroid, scale, settings)
+    return _mask_scores(
+        gt_nodes, gt_frame, frag_frame, size, pools, tree, centroid, scale, settings
+    )
 
 
-def _mask_scores(gt_nodes, gt_frame, frag_frame, size, pools, tree, centroid,
-                 scale, settings):
+def _mask_scores(
+    gt_nodes, gt_frame, frag_frame, size, pools, tree, centroid, scale, settings
+):
     overlaps, marker_sizes = marker_overlaps(gt_frame, frag_frame)
     for a, b, c in tree:
         combined = dict(overlaps.get(a, {}))
@@ -433,6 +482,7 @@ def _mask_scores(gt_nodes, gt_frame, frag_frame, size, pools, tree, centroid,
     gt_centroids = marker_centroids(gt_frame)
 
     if settings["matcher"] == "ctc":
+
         def score(count, marker_size, node_size):
             return count / marker_size
 
@@ -450,8 +500,8 @@ def _mask_scores(gt_nodes, gt_frame, frag_frame, size, pools, tree, centroid,
     out = {}
     for marker in gt_nodes:
         marker_size = marker_sizes.get(marker, 0)
-        best = {pool: 0.0 for pool in POOLS}
-        detected = {pool: False for pool in POOLS}
+        best = dict.fromkeys(POOLS, 0.0)
+        detected = dict.fromkeys(POOLS, False)
         # The *tightest* passing candidate, not the best-scoring one: under IoGT
         # the merge tree runs up to a single blob that covers every marker, so
         # "best" would name that blob for all of them and make the offset and
@@ -464,7 +514,11 @@ def _mask_scores(gt_nodes, gt_frame, frag_frame, size, pools, tree, centroid,
                 if node in pools[pool]:
                     best[pool] = max(best[pool], value)
                     detected[pool] = detected[pool] or ok
-            if ok and node in pools["gated"] and (tight is None or size[node] < size[tight]):
+            if (
+                ok
+                and node in pools["gated"]
+                and (tight is None or size[node] < size[tight])
+            ):
                 tight = node
         offset = None
         if tight is not None:
@@ -476,10 +530,16 @@ def _mask_scores(gt_nodes, gt_frame, frag_frame, size, pools, tree, centroid,
             "detected": detected,
             "tight_node": int(tight) if tight is not None else 0,
             "offset": offset,
-            # Volume of the tightest detecting candidate over the GT mask's.
-            # CTC markers are often seeds, not nucleus outlines, so this is well
-            # above 1 even when the segmentation is perfect (~10 on DRO).
-            "tight_size_ratio": size[tight] / marker_size if tight is not None else None,
+            # Volume of the tightest detecting candidate, in voxels. Stored
+            # absolutely so the over-merge threshold can be re-derived from a
+            # finished run without re-scoring it.
+            "tight_volume": int(size[tight]) if tight is not None else None,
+            # The same over the GT mask's volume. CTC markers are often seeds,
+            # not nucleus outlines, so this is well above 1 even when the
+            # segmentation is perfect (~10 on DRO, ~140 on TRIC).
+            "tight_size_ratio": size[tight] / marker_size
+            if tight is not None
+            else None,
         }
     return out
 
@@ -498,7 +558,9 @@ def _point_scores(gt_nodes, size, pools, centroid, settings):
         if not nodes:
             nearest[pool] = None
             continue
-        distances, index = cKDTree(np.asarray([centroid(n) for n in nodes])).query(points)
+        distances, index = cKDTree(np.asarray([centroid(n) for n in nodes])).query(
+            points
+        )
         nearest[pool] = (nodes, distances, index)
 
     out = {}
@@ -517,9 +579,15 @@ def _point_scores(gt_nodes, size, pools, centroid, settings):
             nodes, distances, index = nearest["gated"]
             entry["tight_node"] = int(nodes[index[i]])
             entry["offset"] = float(distances[i])
+            # A point has no volume of its own, but the candidate does, so
+            # over-merge works here as long as `cell_volume` is given -- and
+            # this is exactly where it is needed, since sparse point GT hides
+            # most fusions from `collisions`.
+            entry["tight_volume"] = int(size[entry["tight_node"]])
         else:
             entry["tight_node"] = 0
             entry["offset"] = None
+            entry["tight_volume"] = None
         entry["tight_size_ratio"] = None  # a point has no volume to compare to
         out[int(marker)] = entry
     return out
@@ -588,8 +656,12 @@ def gt_mask_frame(gt_seg, t, frame_nodes, seg_path):
 
 
 def evaluate(
-    seg_dir, settings, n_frames=None, size_threshold=20,
-    min_cost=0.0, max_cost=1.0,
+    seg_dir,
+    settings,
+    n_frames=None,
+    size_threshold=20,
+    min_cost=0.0,
+    max_cost=1.0,
 ):
     """Per-frame, per-GT-node detectability for one segmentation run."""
     import zarr
@@ -607,7 +679,9 @@ def evaluate(
         )
     track_scale = [axis["scale"] for axis in axes]
     scale = tuple(track_scale[1:])
-    print(f"  voxel scale ({', '.join(spatial_axis_names(axes))}) = {scale}", flush=True)
+    print(
+        f"  voxel scale ({', '.join(spatial_axis_names(axes))}) = {scale}", flush=True
+    )
     total_frames = fragments.shape[0]
     n_frames = total_frames if n_frames is None else min(n_frames, total_frames)
 
@@ -643,7 +717,9 @@ def evaluate(
     merge_history = prepare_merge_history(merge_history, max_node_id, n_frames)
 
     if gt_seg is not None and gt_seg.shape[0] < n_frames:
-        raise ValueError(f"{settings['gt_seg']} has {gt_seg.shape[0]} frames, need {n_frames}")
+        raise ValueError(
+            f"{settings['gt_seg']} has {gt_seg.shape[0]} frames, need {n_frames}"
+        )
 
     per_frame = []
     for t in range(n_frames):
@@ -659,8 +735,15 @@ def evaluate(
         merges = merge_history[merge_history[:, 4] == t] if len(merge_history) else []
         per_frame.append(
             frame_detectability(
-                frame_nodes, gt_frame, frag_frame, merges,
-                size_threshold, min_cost, max_cost, scale, settings,
+                frame_nodes,
+                gt_frame,
+                frag_frame,
+                merges,
+                size_threshold,
+                min_cost,
+                max_cost,
+                scale,
+                settings,
             )
         )
         print(f"  frame {t}: {len(per_frame[-1])} GT nodes", flush=True)
@@ -668,13 +751,49 @@ def evaluate(
     return per_frame
 
 
-def summarize(per_frame):
-    """Recall under each pool, plus collisions, offsets, and where losses sit."""
-    totals = {pool: 0 for pool in POOLS}
+def _present(entries, key):
+    """Every entry's ``key``, skipping entries that do not carry it."""
+    return [e[key] for e in entries if e.get(key) is not None]
+
+
+def _over_merge_counts(volumes, cell_volume, over_merge_ratio):
+    """(threshold volume, nodes over it, why it could not be measured).
+
+    Counted in whole cells, so it needs a cell volume. Without one the count is
+    None, not 0 -- "no fusions found" and "not measured" must not look the same
+    in a table whose tie-break reads this column.
+    """
+    if not len(volumes):
+        return None, None, "nothing detected"
+    if cell_volume is None:
+        return (
+            None,
+            None,
+            (
+                "cell_volume not given (pass --cell-volume, in voxels; the GT mask "
+                "is a seed marker on CTC-converted ground truth, so its volume "
+                "cannot stand in for a cell's)"
+            ),
+        )
+    threshold = float(over_merge_ratio) * float(cell_volume)
+    return threshold, int((volumes > threshold).sum()), None
+
+
+def summarize(per_frame, cell_volume=None, over_merge_ratio=DEFAULT_OVER_MERGE_RATIO):
+    """Recall under each pool, plus collisions, offsets, and where losses sit.
+
+    ``cell_volume`` is the volume of ONE cell, in voxels; a tight candidate
+    bigger than ``over_merge_ratio`` of them is counted as fused with a
+    neighbor. Without it the over-merge counts are ``None`` rather than
+    guessed: the GT mask is a seed marker on every CTC-converted ground truth,
+    so its volume is not a cell's and no threshold expressed against it
+    transfers between datasets. ``gt_mask_volume_median`` is reported so a
+    ground truth whose masks DO outline whole cells can be read straight off.
+    """
+    totals = dict.fromkeys(POOLS, 0)
     n = 0
     misses = []
-    offsets = []
-    size_ratios = []
+    detected_entries = []
     collisions = []
 
     for t, frame in enumerate(per_frame):
@@ -690,20 +809,27 @@ def summarize(per_frame):
             if not entry["detected"]["gated"]:
                 misses.append({"t": t, "marker": marker, **entry})
                 continue
-            if entry.get("offset") is not None:
-                offsets.append(entry["offset"])
-            if entry.get("tight_size_ratio") is not None:
-                size_ratios.append(entry["tight_size_ratio"])
+            detected_entries.append(entry)
             claims.setdefault(entry["tight_node"], []).append(marker)
 
         for node, markers in claims.items():
             if len(markers) > 1:
                 collisions.append({"t": t, "node": node, "markers": markers})
 
+    offsets = _present(detected_entries, "offset")
+    size_ratios = _present(detected_entries, "tight_size_ratio")
+    tight_volumes = _present(detected_entries, "tight_volume")
+    # Truthiness, not `is not None`: a marker_size of 0 means no GT mask at all.
+    gt_mask_volumes = [e["size"] for e in detected_entries if e.get("size")]
+
     n_collided = sum(len(c["markers"]) for c in collisions)
     offsets_arr = np.asarray(offsets)
     ratios_arr = np.asarray(size_ratios)
-    n_over = int((ratios_arr > OVER_MERGE_RATIO).sum()) if size_ratios else None
+    volumes_arr = np.asarray(tight_volumes)
+
+    over_merge_volume, n_over, unavailable = _over_merge_counts(
+        volumes_arr, cell_volume, over_merge_ratio
+    )
 
     return {
         "n_markers": n,
@@ -723,11 +849,28 @@ def summarize(per_frame):
         "offset_p90": float(np.percentile(offsets_arr, 90)) if offsets else None,
         "size_ratio_median": float(np.median(ratios_arr)) if size_ratios else None,
         "size_ratio_p90": float(np.percentile(ratios_arr, 90)) if size_ratios else None,
-        # Over-merge needs a GT mask volume, so it is None under `point`, and
-        # None rather than 0 when nothing was detected.
-        "over_merge_ratio": OVER_MERGE_RATIO,
+        # Absolute candidate volumes, so a finished run can be re-thresholded
+        # against a corrected cell_volume without being scored again.
+        "tight_volume_median": (
+            float(np.median(volumes_arr)) if tight_volumes else None
+        ),
+        "tight_volume_p90": (
+            float(np.percentile(volumes_arr, 90)) if tight_volumes else None
+        ),
+        # Read this off when the GT masks outline whole cells (hand-drawn GT):
+        # it is then the cell_volume to pass. On marker GT it is the seed size,
+        # which is exactly why it cannot be used automatically.
+        "gt_mask_volume_median": (
+            float(np.median(gt_mask_volumes)) if gt_mask_volumes else None
+        ),
+        "cell_volume": cell_volume,
+        "over_merge_ratio": over_merge_ratio,
+        "over_merge_volume": over_merge_volume,
+        "over_merge_unavailable": unavailable,
         "n_over_merged": n_over,
-        "over_merge_rate": n_over / len(size_ratios) if size_ratios else None,
+        "over_merge_rate": (
+            n_over / len(tight_volumes) if n_over is not None else None
+        ),
         "collisions": collisions,
         "misses": misses,
     }
@@ -770,9 +913,11 @@ def format_report(label, summary, criterion):
         "",
         "Is the detecting object the RIGHT object?",
         "-" * 78,
-        f"  GT nodes sharing a candidate with another GT node: "
-        f"{summary['n_markers_collided']} in {summary['n_collisions']} blobs"
-        f"  ({summary['collision_rate']:.4f})",
+        (
+            f"  GT nodes sharing a candidate with another GT node: "
+            f"{summary['n_markers_collided']} in {summary['n_collisions']} blobs"
+            f"  ({summary['collision_rate']:.4f})"
+        ),
         "      each one is a link MaxParents(1) cannot make at any cost",
     ]
     if summary["offset_median"] is not None:
@@ -781,26 +926,53 @@ def format_report(label, summary, criterion):
             f"{summary['offset_median']:.2f}, mean {summary['offset_mean']:.2f}, "
             f"p90 {summary['offset_p90']:.2f}"
         )
+    if summary.get("tight_volume_median") is not None:
+        lines.append(
+            f"  candidate volume (voxels): median "
+            f"{summary['tight_volume_median']:.0f}, "
+            f"p90 {summary['tight_volume_p90']:.0f}"
+        )
     if summary["size_ratio_median"] is not None:
-        lines += [
+        lines.append(
             f"  candidate volume / GT mask volume: median "
-            f"{summary['size_ratio_median']:.1f}, p90 {summary['size_ratio_p90']:.1f}",
-            f"  OVER-MERGED (> {summary['over_merge_ratio']:.0f}x GT mask volume, "
-            f"i.e. fused with a neighbor): {summary['n_over_merged']} "
-            f"({summary['over_merge_rate']:.4f})",
-            "      unlike collisions above, this counts fusions with "
-            "UNANNOTATED neighbors too",
+            f"{summary['size_ratio_median']:.1f}, p90 {summary['size_ratio_p90']:.1f}"
+        )
+    if summary.get("over_merge_rate") is not None:
+        lines += [
+            (
+                f"  OVER-MERGED (> {summary['over_merge_ratio']:.2f} cells = "
+                f"{summary['over_merge_volume']:.0f} voxels, i.e. fused with a "
+                f"neighbor): {summary['n_over_merged']} "
+                f"({summary['over_merge_rate']:.4f})"
+            ),
+            (
+                "      unlike collisions above, this counts fusions with "
+                "UNANNOTATED neighbors too"
+            ),
         ]
+    else:
+        why = summary.get("over_merge_unavailable")
+        lines.append(f"  OVER-MERGED: not measured -- {why}")
+        if summary.get("gt_mask_volume_median") is not None:
+            lines.append(
+                f"      GT mask volume median is "
+                f"{summary['gt_mask_volume_median']:.0f} voxels; if those masks "
+                f"outline whole cells, that is the --cell-volume to pass"
+            )
 
     n_miss = len(summary["misses"])
     lines += [
         "",
         f"Undetectable by the tracker's pool: {n_miss}",
-        f"  ... of which the ungated merge tree would rescue: "
-        f"{summary['gated_misses_rescued_by_ungated']}"
-        "   (filter problem, not segmentation)",
-        f"  ... genuinely absent from every union of fragments: "
-        f"{n_miss - summary['gated_misses_rescued_by_ungated']}",
+        (
+            f"  ... of which the ungated merge tree would rescue: "
+            f"{summary['gated_misses_rescued_by_ungated']}"
+            "   (filter problem, not segmentation)"
+        ),
+        (
+            f"  ... genuinely absent from every union of fragments: "
+            f"{n_miss - summary['gated_misses_rescued_by_ungated']}"
+        ),
     ]
 
     if n_miss:
@@ -813,8 +985,10 @@ def format_report(label, summary, criterion):
         near = [m for m in summary["misses"] if _near_miss(m, criterion["matching"])]
         lines += [
             "",
-            f"Near misses: {len(near)}"
-            "   -- these are the ones a small segmentation change can flip",
+            (
+                f"Near misses: {len(near)}"
+                "   -- these are the ones a small segmentation change can flip"
+            ),
         ]
     return "\n".join(lines)
 

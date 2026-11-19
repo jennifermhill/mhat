@@ -47,15 +47,21 @@ Spec TOML::
     [eval]                      # as in a tracking sweep spec
     gt_tracks = ".../gt/ctc/correct_tracks.zarr"
     gt_seg = ".../gt/ctc/correct_seg.zarr"
-    matcher = "ctc"             # or "point" with point_threshold, "iou" with iou_threshold
+    matcher = "ctc"             # or "point" + point_threshold, "iou" + iou_threshold
 
     [detectability]
     baseline = "aniso_none_cp0" # run label the collect step diffs against
     size_threshold = 20         # these three must match the tracking config
     min_cost = 0.0              # (min_merge_cost)
     max_cost = 1.0              # (max_merge_cost)
+    cell_volume = 1300          # ONE cell, in voxels. No default, and nothing in
+                                # the GT can supply it: a CTC GT mask is a seed
+                                # marker, not a cell outline. Omit it and the
+                                # over-merge column reads "not measured" rather
+                                # than a number scaled to the wrong object.
+    over_merge_ratio = 2.0      # candidate bigger than this many cells = fused
 
-    [base]                      # a complete seg config (raw_path, output_dir, ...), minus exp_uid
+    [base]                      # a complete seg config (raw_path, ...), minus exp_uid
     ...
 
     [[runs]]
@@ -108,7 +114,7 @@ DET_INNER = (
     "conda run -n {env} --no-capture-output "
     "python -u scripts/05_evaluation/seg_detectability.py "
     "--seg-dir {seg_dir} --eval-config {eval_config} --label {label} "
-    "--size-threshold {size_threshold} --min-cost {min_cost} --max-cost {max_cost}"
+    "{pool_args}"
 )
 
 COLLECT_INNER = (
@@ -125,8 +131,11 @@ PROTECTED = {"raw_path", "output_dir", "exp_uid"}
 # The det job validates the stub fully with the eval's own make_matcher
 # (mhat.evaluation.seg_detectability.matching_settings); this is the pre-flight,
 # kept free of mhat imports like launch_sweep's.
-DET_MATCHERS = {"ctc": (), "iou": ("iou_threshold", "one_to_one"),
-                "point": ("point_threshold",)}
+DET_MATCHERS = {
+    "ctc": (),
+    "iou": ("iou_threshold", "one_to_one"),
+    "point": ("point_threshold",),
+}
 MASK_MATCHERS = ("ctc", "iou")
 MATCHER_KEYS = {"point_threshold", "iou_threshold", "one_to_one"}
 
@@ -179,8 +188,10 @@ def validate_spec(spec):
     inert = set()
     if seg_params.get("seg_method") == "cellpose":
         inert |= {
-            "seg_params.spot_sigma", "seg_params.outline_sigma",
-            "seg_params.threshold", "seg_params.mad_k",
+            "seg_params.spot_sigma",
+            "seg_params.outline_sigma",
+            "seg_params.threshold",
+            "seg_params.mad_k",
         }
         if seg_params.get("cellpose_params", {}).get("do_3D"):
             inert.add("seg_params.cellpose_params.flow_threshold")
@@ -236,11 +247,34 @@ def validate_eval_stub(stub):
 def det_pool(spec):
     """The [detectability] settings baked into each det job's command."""
     det = spec.get("detectability", {})
-    return {
+    pool = {
         "size_threshold": det.get("size_threshold", 20),
         "min_cost": det.get("min_cost", 0.0),
         "max_cost": det.get("max_cost", 1.0),
     }
+    # Passed through only when the spec sets them, so this file does not have to
+    # carry a copy of seg_detectability's default (it is kept free of mhat
+    # imports), and so "never specified" and "specified at the default" stay
+    # distinguishable to the relaunch check above.
+    for key in ("cell_volume", "over_merge_ratio"):
+        if det.get(key) is not None:
+            pool[key] = det[key]
+    return pool
+
+
+def det_cli(pool):
+    """``det_pool`` as flags for scripts/05_evaluation/seg_detectability.py."""
+    args = (
+        f" --size-threshold {pool['size_threshold']}"
+        f" --min-cost {pool['min_cost']} --max-cost {pool['max_cost']}"
+    )
+    for key, flag in (
+        ("cell_volume", "--cell-volume"),
+        ("over_merge_ratio", "--over-merge-ratio"),
+    ):
+        if pool.get(key) is not None:
+            args += f" {flag} {pool[key]}"
+    return args
 
 
 def _flat(table, prefix=""):
@@ -282,15 +316,17 @@ def build_configs(spec, sweep_dir, uids):
         configs[label] = config
 
         seg_dir = Path(spec["base"]["output_dir"]) / RUN_STAGE / config["exp_uid"]
-        records.append({
-            "label": label,
-            "exp_uid": config["exp_uid"],
-            "seg_config": str(config_dir / f"{label}.toml"),
-            "eval_config": str(eval_dir / f"{label}.toml"),
-            "seg_dir": str(seg_dir),
-            "overrides": run.get("overrides", {}),
-            "detectability": det_pool(spec),
-        })
+        records.append(
+            {
+                "label": label,
+                "exp_uid": config["exp_uid"],
+                "seg_config": str(config_dir / f"{label}.toml"),
+                "eval_config": str(eval_dir / f"{label}.toml"),
+                "seg_dir": str(seg_dir),
+                "overrides": run.get("overrides", {}),
+                "detectability": det_pool(spec),
+            }
+        )
     return records, configs
 
 
@@ -317,10 +353,15 @@ def check_launched_runs(spec, records, configs, previous_runs, submitting):
 
         run_config = Path(record["seg_dir"]) / "config.toml"
         if run_config.is_file():
-            used = {k: v for k, v in toml.load(run_config).items()
-                    if k not in RUN_ADDED_KEYS}
+            used = {
+                k: v
+                for k, v in toml.load(run_config).items()
+                if k not in RUN_ADDED_KEYS
+            }
             source = run_config
-        elif same_run and old.get("seg_job_id") and Path(record["seg_config"]).is_file():
+        elif (
+            same_run and old.get("seg_job_id") and Path(record["seg_config"]).is_file()
+        ):
             used, source = toml.load(record["seg_config"]), Path(record["seg_config"])
         else:
             used = None
@@ -384,7 +425,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--only", nargs="+", default=None)
     parser.add_argument(
-        "--retry", action="store_true",
+        "--retry",
+        action="store_true",
         help="give selected labels whose run directory holds a crashed run a new run "
         "name (runs/<label>_r2, ...) instead of refusing; finished runs are skipped",
     )
@@ -404,11 +446,14 @@ def main():
     det_walltime = lsf.get("det_walltime", "1:00")
 
     det = spec["detectability"]
-    sweep_dir = Path(spec["base"]["output_dir"]) / RUN_STAGE / "sweeps" / spec["sweep_id"]
+    sweep_dir = (
+        Path(spec["base"]["output_dir"]) / RUN_STAGE / "sweeps" / spec["sweep_id"]
+    )
     manifest_path = sweep_dir / "manifest.toml"
     previous_runs = (
         {r["label"]: r for r in toml.load(manifest_path).get("runs", [])}
-        if manifest_path.is_file() else {}
+        if manifest_path.is_file()
+        else {}
     )
     labels = [run["label"] for run in spec["runs"]]
     if args.only:
@@ -417,9 +462,11 @@ def main():
             raise SystemExit(f"unknown labels: {unknown}")
     selected_labels = set(args.only) if args.only else set(labels)
     uids, done = assign_uids(
-        spec, selected_labels,
+        spec,
+        selected_labels,
         {label: run.get("exp_uid") for label, run in previous_runs.items()},
-        args.retry, stage=RUN_STAGE,
+        args.retry,
+        stage=RUN_STAGE,
     )
     selected_labels -= done
 
@@ -438,13 +485,15 @@ def main():
         for record in selected:
             record["spec_copy"] = spec_copy
 
-    det_jobs = []          # this invocation's det jobs, for the collect gate
+    det_jobs = []  # this invocation's det jobs, for the collect gate
     for record in selected:
         label = record["label"]
         print(f"[{label}]")
         seg_job = bsub(
             f"{spec['sweep_id']}_seg_{label}",
-            seg_slots, seg_walltime, seg_queue,
+            seg_slots,
+            seg_walltime,
+            seg_queue,
             str(log_dir / f"seg_{label}"),
             SEG_INNER.format(env=env, cfg=record["seg_config"]),
             dry_run=args.dry_run,
@@ -453,13 +502,17 @@ def main():
         record["seg_job_id"] = seg_job or ""
         det_job = bsub(
             f"{spec['sweep_id']}_det_{label}",
-            det_slots, det_walltime, det_queue,
+            det_slots,
+            det_walltime,
+            det_queue,
             str(log_dir / f"det_{label}"),
             DET_INNER.format(
-                threads=det_slots, env=env,
-                seg_dir=record["seg_dir"], eval_config=record["eval_config"],
+                threads=det_slots,
+                env=env,
+                seg_dir=record["seg_dir"],
+                eval_config=record["eval_config"],
                 label=label,
-                **record["detectability"],
+                pool_args=det_cli(record["detectability"]),
             ),
             # ended(), not done(): create_seg_hypotheses has the same
             # exit-after-writing quirk the tracking jobs do.
@@ -504,7 +557,10 @@ def main():
     gate = [record["det_job_id"] for record in records if record.get("det_job_id")]
     if gate:
         bsub(
-            f"{spec['sweep_id']}_collect", 1, "0:20", det_queue,
+            f"{spec['sweep_id']}_collect",
+            1,
+            "0:20",
+            det_queue,
             str(log_dir / "collect"),
             COLLECT_INNER.format(env=env, manifest=manifest_path),
             dep_job=" && ".join(f"ended({job})" for job in gate),

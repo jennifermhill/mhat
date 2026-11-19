@@ -233,6 +233,7 @@ extend-select = [
 ignore = [
   "S311",   # random numbers for cryptography
   "S101",   # asserts not allowed
+  "C901",   # function complexity; not enforced in this repo
 ]
 
 [tool.uv]

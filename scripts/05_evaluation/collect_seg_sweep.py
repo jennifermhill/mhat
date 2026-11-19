@@ -19,8 +19,14 @@ Columns:
   ``baseline`` run, and the reverse. Recall can stay flat while both are large,
   which means the run traded one set of cells for another.
 - ``over_merge_rate``: the fraction of detected GT nodes whose smallest
-  matching candidate is too big to be one cell. It breaks ties in recall. Blank
-  under ``point``, which has no GT volume to compare to.
+  matching candidate is bigger than ``over_merge_ratio`` whole cells, i.e.
+  fused with a neighbor. It breaks ties in recall. **Blank unless the sweep set
+  ``[detectability] cell_volume``** — a cell's volume cannot be read off the
+  ground truth, because a CTC GT mask is a seed marker, not a cell outline, so
+  without it the column is not measured rather than guessed. Each run's
+  ``detectability_report.txt`` says so, and its ``detectability.json`` carries
+  ``tight_volume_median`` / ``tight_volume_p90`` so a finished sweep can be
+  re-thresholded without re-scoring.
 
 Everything else (collisions, size ratios, offsets, frag/ungated recall) stays in
 each run's ``detectability.json``.
@@ -107,7 +113,8 @@ def main():
             # scored before the metric existed.
             "over_merge_rate": (
                 round(summary["over_merge_rate"], 4)
-                if summary.get("over_merge_rate") is not None else ""
+                if summary.get("over_merge_rate") is not None
+                else ""
             ),
         }
         if base is not None:
@@ -117,10 +124,12 @@ def main():
         rows.append(row)
 
     # Recall is the constraint, so it ranks first; an empty pool sorts last.
-    rows.sort(key=lambda row: (
-        -row["recall"],
-        row["over_merge_rate"] if row["over_merge_rate"] != "" else float("inf"),
-    ))
+    rows.sort(
+        key=lambda row: (
+            -row["recall"],
+            row["over_merge_rate"] if row["over_merge_rate"] != "" else float("inf"),
+        )
+    )
 
     results_path = sweep_dir / "results.csv"
     with open(results_path, "w", newline="") as handle:
@@ -132,13 +141,16 @@ def main():
     width = max(len("label"), *(len(row["label"]) for row in rows)) + 2
     print(f"{'label':<{width}}" + "".join(f"{f:>16}" for f in FIELDS[1:]))
     for row in rows:
-        print(f"{row['label']:<{width}}"
-              + "".join(f"{str(row[f]):>16}" for f in FIELDS[1:]))
+        print(
+            f"{row['label']:<{width}}" + "".join(f"{row[f]!s:>16}" for f in FIELDS[1:])
+        )
     if baseline:
         print(f"\ngained/lost are against '{baseline}'.")
     if unfinished:
-        print(f"Left out, seg run unfinished (rerun with --retry): "
-              f"{', '.join(unfinished)}")
+        print(
+            f"Left out, seg run unfinished (rerun with --retry): "
+            f"{', '.join(unfinished)}"
+        )
     if missing:
         print(f"No results yet for: {', '.join(missing)}")
     print(f"Wrote {results_path}")

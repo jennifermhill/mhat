@@ -6,7 +6,6 @@ from typing import Any
 import networkx as nx
 import numpy as np
 import skimage
-from tqdm import trange
 
 from .utils import nodes_from_segmentation, set_position_attrs
 
@@ -109,7 +108,9 @@ def renumber_merge_history(merge_history: np.ndarray, max_node_id: int) -> np.nd
         merge_history[idx][2] = max_node_id
         # replace all instances of c after this row and later with new node id
         if idx < merge_history.shape[0]:
-            merge_history[idx + 1 :, :3][merge_history[idx + 1 :, :3] == c] = max_node_id
+            merge_history[idx + 1 :, :3][merge_history[idx + 1 :, :3] == c] = (
+                max_node_id
+            )
 
     return merge_history
 
@@ -155,8 +156,9 @@ def _union_slice(s1, s2):
     """Smallest bounding box containing both inputs (either may be None)."""
     if s1 is None or s2 is None:
         return s1 if s2 is None else s2
-    return tuple(slice(min(a.start, b.start), max(a.stop, b.stop))
-                 for a, b in zip(s1, s2))
+    return tuple(
+        slice(min(a.start, b.start), max(a.stop, b.stop)) for a, b in zip(s1, s2)
+    )
 
 
 def nodes_from_fragments(
@@ -182,9 +184,10 @@ def nodes_from_fragments(
             Fragments (no merge) get cohesion = 1. (Higher is more favorable)
         "adhesion": NC, where NC is the normalized cost of the next merge with
             this node as a child. High next merge cost → high adhesion.
-            Top-level merges (no next merge) get adhesion = 1. (Higher is more favorable)
+            Top-level merges (no next merge) get adhesion = 1. (Higher is more
+            favorable)
     Also calculates average flow in segment for each node if flow is provided.
-        If both 2D and 3D flow are provided, uses 2D flow for XY motion and 
+        If both 2D and 3D flow are provided, uses 2D flow for XY motion and
         3D flow for Z motion.
 
     Args:
@@ -248,8 +251,7 @@ def nodes_from_fragments(
     # towards num_leaves, or the merged node would cost more than every
     # combination of leaves that can actually be selected in its place.
     leaf_is_candidate = {
-        int(rp.label): not (size_threshold and rp.area < size_threshold)
-        for rp in props
+        int(rp.label): not (size_threshold and rp.area < size_threshold) for rp in props
     }
 
     graph: nx.DiGraph | None = None
@@ -264,13 +266,16 @@ def nodes_from_fragments(
         if cost >= min_cost and graph is None:
             # get the initial fragments we want to populate the cand graph with
             graph = nodes_from_segmentation(
-                fragments, raw_img=raw_img,
-                flow_3d=flow_3d, flow_2d=flow_2d,
+                fragments,
+                raw_img=raw_img,
+                flow_3d=flow_3d,
+                flow_2d=flow_2d,
                 confidence_3d=confidence_3d,
                 z_flow_min_confidence=z_flow_min_confidence,
                 z_flow_min_pass_pixels=z_flow_min_pass_pixels,
                 size_threshold=size_threshold,
-                tp=tp, scale=scale
+                tp=tp,
+                scale=scale,
             )
 
         # merge the fragments and add to history. Only the union of the two
@@ -297,20 +302,25 @@ def nodes_from_fragments(
                     flow_3d=flow_3d[sl] if flow_3d is not None else None,
                     flow_2d=flow_2d[sl] if flow_2d is not None else None,
                     confidence_3d=(
-                        confidence_3d[sl] if confidence_3d is not None else None),
+                        confidence_3d[sl] if confidence_3d is not None else None
+                    ),
                     z_flow_min_confidence=z_flow_min_confidence,
                     z_flow_min_pass_pixels=z_flow_min_pass_pixels,
                     size_threshold=size_threshold,
-                    tp=tp, scale=scale
+                    tp=tp,
+                    scale=scale,
                 )
                 # shift the cropped centroid back into whole-frame coordinates
                 for _, data in node_graph.nodes(data=True):
-                    set_position_attrs(data, [
-                        p + s.start * sc
-                        for p, s, sc in zip(
-                            data["centroid"], sl, scale[1:], strict=True
-                        )
-                    ])
+                    set_position_attrs(
+                        data,
+                        [
+                            p + s.start * sc
+                            for p, s, sc in zip(
+                                data["centroid"], sl, scale[1:], strict=True
+                            )
+                        ],
+                    )
                 graph.add_nodes_from(node_graph.nodes(data=True))
 
             # add conflicting segs to conflict sets
@@ -346,13 +356,16 @@ def nodes_from_fragments(
                 )
             timepoint = int(tp)
         graph = nodes_from_segmentation(
-            fragments, raw_img=raw_img,
-            flow_3d=flow_3d, flow_2d=flow_2d,
+            fragments,
+            raw_img=raw_img,
+            flow_3d=flow_3d,
+            flow_2d=flow_2d,
             confidence_3d=confidence_3d,
             z_flow_min_confidence=z_flow_min_confidence,
             z_flow_min_pass_pixels=z_flow_min_pass_pixels,
             size_threshold=size_threshold,
-            tp=timepoint, scale=scale,
+            tp=timepoint,
+            scale=scale,
         )
 
     for node in graph.nodes():

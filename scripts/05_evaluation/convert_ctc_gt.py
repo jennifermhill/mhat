@@ -55,11 +55,14 @@ def main():
         "output_dir", type=Path, help="directory to write the two stores into"
     )
     parser.add_argument(
-        "--raw", type=Path, required=True,
+        "--raw",
+        type=Path,
+        required=True,
         help="raw movie zarr the ground truth annotates (source of axes and scale)",
     )
     parser.add_argument(
-        "--overwrite", action="store_true",
+        "--overwrite",
+        action="store_true",
         help="replace correct_tracks.zarr / correct_seg.zarr if they already exist",
     )
     args = parser.parse_args()

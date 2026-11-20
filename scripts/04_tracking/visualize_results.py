@@ -37,7 +37,11 @@ def main(
     viewer.window.add_dock_widget(widget)
 
     tracks_viewer, _, _ = load_tracks(
-        viewer, source.tracks_path, source.seg_path, scale, source.name,
+        viewer,
+        source.tracks_path,
+        source.seg_path,
+        scale,
+        source.name,
         compute=compute,
     )
     if tracks_viewer.tracking_layers.tracks_layer is not None:
@@ -55,31 +59,40 @@ def main(
 
     napari.run()
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="View one set of tracks in napari over its raw movie: a "
-                    "run's predictions, or a ground truth."
+        "run's predictions, or a ground truth."
     )
     parser.add_argument(
-        "tracks", type=Path,
+        "tracks",
+        type=Path,
         help="a tracking run, <output_dir>/tracking/<uid>, or an SSVM fit, "
-             "<output_dir>/ssvm/<uid> (or its config.toml); or a ground truth, "
-             "e.g. <output_dir>/gt/ctc or its correct_tracks.zarr",
+        "<output_dir>/ssvm/<uid> (or its config.toml); or a ground truth, "
+        "e.g. <output_dir>/gt/ctc or its correct_tracks.zarr",
     )
     parser.add_argument(
-        "--raw", type=Path, default=None,
+        "--raw",
+        type=Path,
+        default=None,
         help="raw movie to show, if the path in raw.toml is not valid on this "
-             "machine, or the tracks are outside any output directory",
+        "machine, or the tracks are outside any output directory",
     )
     parser.add_argument(
-        "--seg", type=Path, default=None,
+        "--seg",
+        type=Path,
+        default=None,
         help="segmentation to show, instead of the one beside the tracks "
-             "(pred_seg.zarr / correct_seg.zarr)",
+        "(pred_seg.zarr / correct_seg.zarr)",
     )
     parser.add_argument(
-        "--labels", type=Path, action="append", default=[],
+        "--labels",
+        type=Path,
+        action="append",
+        default=[],
         help="an extra label store to show on the same scale (repeatable), "
-             "e.g. a ground truth's collisions/collisions_only_seg_green.zarr",
+        "e.g. a ground truth's collisions/collisions_only_seg_green.zarr",
     )
     parser.add_argument(
         "--compute",
@@ -88,6 +101,9 @@ if __name__ == '__main__':
     )
     args = parser.parse_args()
     main(
-        args.tracks, raw_path=args.raw, seg_path=args.seg, compute=args.compute,
+        args.tracks,
+        raw_path=args.raw,
+        seg_path=args.seg,
+        compute=args.compute,
         extra_labels=args.labels,
     )

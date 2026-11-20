@@ -5,26 +5,26 @@ from pathlib import Path
 import numpy as np
 import toml
 import zarr
-from scipy.ndimage import label
-# from scipy.ndimage.filters import maximum_filter
-# from scipy.ndimage.morphology import distance_transform_edt
-from skimage.segmentation import relabel_sequential, watershed
 from skimage.filters import gaussian
 
+# from scipy.ndimage.filters import maximum_filter
+# from scipy.ndimage.morphology import distance_transform_edt
+from skimage.segmentation import relabel_sequential
+
 from mhat.dataset import Dataset, mark_complete, start_run
+from mhat.segmentation.affinities import (
+    compute_fluorescent_affinities,
+    unwritten_mask,
+)
 from mhat.segmentation.agglomerate import (
     WATERZ_CONVENTION,
     agglomerate_frame,
     check_waterz_neighborhood,
 )
-from mhat.segmentation.threshold_labeling import threshold_labeling
 from mhat.segmentation.labels import offset_labels
-from mhat.segmentation.affinities import (
-    compute_affinities,
-    compute_fluorescent_affinities,
-    unwritten_mask,
-)
+from mhat.segmentation.threshold_labeling import threshold_labeling
 from mhat.utils import get_axes_metadata, seg_chunks
+
 
 def generate_fragments(data_zarr: Path, output_root, config):
     zarr_root = zarr.open(data_zarr, "r+")
@@ -39,13 +39,16 @@ def generate_fragments(data_zarr: Path, output_root, config):
     spatial_shape = raw_data.shape[2:]
 
     output_root.create_dataset(
-        "fragments", shape=(T, *spatial_shape), chunks=seg_chunks(spatial_shape),
-        dtype=np.uint32, overwrite=True
+        "fragments",
+        shape=(T, *spatial_shape),
+        chunks=seg_chunks(spatial_shape),
+        dtype=np.uint32,
+        overwrite=True,
     )
-    output_root['fragments'].attrs["axes"] = axes
+    output_root["fragments"].attrs["axes"] = axes
 
     seg_method = config["seg_method"]
-    if seg_method == 'file':
+    if seg_method == "file":
         # Fragments made elsewhere: any (t, *spatial) integer label array the
         # same shape as the raw movie. They are relabeled below like every
         # other method's, so per-frame numbering (1..n each frame) is fine.
@@ -66,7 +69,7 @@ def generate_fragments(data_zarr: Path, output_root, config):
                 f"Fragments at {fragments_path} must be integer labels, "
                 f"got {external.dtype}"
             )
-    elif seg_method == 'cellpose':
+    elif seg_method == "cellpose":
         # torch and cellpose are the [segmentation] extra, so the core install
         # imports them only when this backend is used.
         import torch
@@ -89,13 +92,13 @@ def generate_fragments(data_zarr: Path, output_root, config):
     for tp in range(T):
         print(f"Processing frame {tp}")
         frame = raw_data[tp, 0]
-        if seg_method == 'file':
+        if seg_method == "file":
             # Numbered 1..n before the offset below, whatever the source's
             # numbering: already-unique ids (e.g. fragments from an earlier
             # run) would otherwise be shifted again on every frame and grow
             # without bound. MHAT's own fragments come back with the same ids.
             labels, _, _ = relabel_sequential(np.asarray(external[tp]))
-        elif seg_method == 'cellpose':
+        elif seg_method == "cellpose":
             labels = segment_with_cellpose(frame, gpu=gpu, **cellpose_kwargs)
         else:
             labels = threshold_labeling(
@@ -108,9 +111,10 @@ def generate_fragments(data_zarr: Path, output_root, config):
             )
 
         labels, max_node_id = offset_labels(
-            labels, max_node_id, dtype=output_root['fragments'].dtype
+            labels, max_node_id, dtype=output_root["fragments"].dtype
         )
-        output_root['fragments'][tp] = labels
+        output_root["fragments"][tp] = labels
+
 
 def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
     zarr_root = zarr.open(data_zarr, "r+")
@@ -133,12 +137,14 @@ def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
 
     affinity_shape = (T, n_edges, *spatial_shape)
     output_root.create_dataset(
-        "affinities", shape=affinity_shape,
+        "affinities",
+        shape=affinity_shape,
         chunks=seg_chunks((n_edges, *spatial_shape)),
-        dtype=np.float32, overwrite=True
+        dtype=np.float32,
+        overwrite=True,
     )
-    output_root['affinities'].attrs["axes"] = axes
-    output_root['affinities'].attrs["neighborhood"] = [
+    output_root["affinities"].attrs["axes"] = axes
+    output_root["affinities"].attrs["neighborhood"] = [
         list(offset) for offset in neighborhood
     ]
 
@@ -154,7 +160,7 @@ def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
                     f"smoothing has {len(smoothing_sigma)} sigmas but this "
                     f"dataset is {ndim}D: {config['smoothing']}"
                 )
-            frame = gaussian(frame, sigma=smoothing_sigma) 
+            frame = gaussian(frame, sigma=smoothing_sigma)
         affinities[tp] = compute_fluorescent_affinities(frame, neighborhood)
 
     # Normalize affinities to [0, 1] and invert
@@ -162,15 +168,16 @@ def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
     min_val = np.min(affinities)
     if max_val > 0:
         affinities = (affinities - min_val) / (max_val - min_val)
-    
+
     affinities = 1.0 - affinities
 
-    # Planes with no voxel one neighborhood step back were never computed. 
+    # Planes with no voxel one neighborhood step back were never computed.
     # They came out of the inversion as perfect affinity; make them perfect
     # dissimilarity instead.
     affinities[:, unwritten_mask(spatial_shape, neighborhood)] = 0.0
 
-    output_root['affinities'][:] = affinities
+    output_root["affinities"][:] = affinities
+
 
 # def watershed_from_boundary_distance(
 #     boundary_distances, boundary_mask, id_offset=0, min_seed_distance=50
@@ -217,6 +224,7 @@ def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
 
 #     return fragments
 
+
 def get_segmentation(output_root, threshold, outfile, neighborhood=None):
     """Agglomerate the fragments frame by frame and record the merge history.
 
@@ -236,15 +244,18 @@ def get_segmentation(output_root, threshold, outfile, neighborhood=None):
         neighborhood = output_root["affinities"].attrs.get("neighborhood")
 
     output_root.create_dataset(
-        "segmentations", shape=(T, *spatial_shape),
-        chunks=seg_chunks(spatial_shape), dtype=np.uint32, overwrite=True
+        "segmentations",
+        shape=(T, *spatial_shape),
+        chunks=seg_chunks(spatial_shape),
+        dtype=np.uint32,
+        overwrite=True,
     )
-    output_root['segmentations'].attrs["axes"] = axes
-    output_root['segmentations'].attrs["waterz_convention"] = WATERZ_CONVENTION
+    output_root["segmentations"].attrs["axes"] = axes
+    output_root["segmentations"].attrs["waterz_convention"] = WATERZ_CONVENTION
 
     # Process each timepoint and channel separately
     all_merge_history = []
-    
+
     for t in range(T):
         print(f"Processing timepoint {t}")
 
@@ -256,22 +267,22 @@ def get_segmentation(output_root, threshold, outfile, neighborhood=None):
             # scoring_function="ContactArea<RegionGraphType>",
         )
 
-        output_root['segmentations'][t] = segmentation
-        
+        output_root["segmentations"][t] = segmentation
+
         for row in merge_history:
-            row['cost'] = row.pop('score')  # Rename 'score' to 'cost'
-            row['timepoint'] = t
+            row["cost"] = row.pop("score")  # Rename 'score' to 'cost'
+            row["timepoint"] = t
             all_merge_history.append(row)
 
     # Write all merge history to file
     fields = ["a", "b", "c", "cost", "timepoint"]
-
 
     with open(outfile, "w") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
         for row in all_merge_history:
             writer.writerow(row)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -322,7 +333,9 @@ if __name__ == "__main__":
 
     merge_history_file = output_dir / "merge_history.csv"
     get_segmentation(
-        output_root, threshold, merge_history_file,
+        output_root,
+        threshold,
+        merge_history_file,
         neighborhood=config["affinity_params"]["neighborhood"],
     )
     mark_complete(output_dir)

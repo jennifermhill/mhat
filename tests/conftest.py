@@ -75,8 +75,12 @@ def build_raw(fragments):
 
     for t in range(T):
         base = 10 * t
-        for label, level in ((base + 1, 100.0), (base + 2, 105.0),
-                             (base + 3, 150.0), (base + 4, 155.0)):
+        for label, level in (
+            (base + 1, 100.0),
+            (base + 2, 105.0),
+            (base + 3, 150.0),
+            (base + 4, 155.0),
+        ):
             raw[t][fragments[t] == label] = level
 
     return raw

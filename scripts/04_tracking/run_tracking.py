@@ -1,15 +1,15 @@
-import csv
 import argparse
+import csv
 import importlib.metadata
 from pathlib import Path
 
+import geff
 import motile
+import networkx as nx
 import numpy as np
 import toml
-import tifffile as tiff
 import zarr
-import geff
-import networkx as nx
+from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 
 from mhat.dataset import (
     Dataset,
@@ -29,7 +29,6 @@ from mhat.utils import (
     get_experiment_metadata,
     seg_chunks,
 )
-from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 
 
 def code_and_solver_versions() -> dict:
@@ -42,7 +41,7 @@ def code_and_solver_versions() -> dict:
     info = {}
     try:
         info.update(get_experiment_metadata())
-    except Exception as exc:  # gitpython missing, or not a git checkout
+    except Exception as exc:  # noqa: BLE001  gitpython missing, or not a git checkout
         print(f"Code version not recorded: {exc}")
     uses_gurobi, _ = gurobi_license_status()
     info["ilp_solver"] = "gurobi" if uses_gurobi else "scip"
@@ -54,12 +53,18 @@ def code_and_solver_versions() -> dict:
     return info
 
 
-def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_dir: Path):
+def run_tracking(
+    config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_dir: Path
+):
 
     raw_zarr_path = raw_dir
     seg_zarr_path = seg_dir / "data.zarr"
-    flow_2d_zarr_path = flow_dirs["2d"] / "flow.zarr" if flow_dirs["2d"] is not None else None
-    flow_3d_zarr_path = flow_dirs["3d"] / "flow.zarr" if flow_dirs["3d"] is not None else None
+    flow_2d_zarr_path = (
+        flow_dirs["2d"] / "flow.zarr" if flow_dirs["2d"] is not None else None
+    )
+    flow_3d_zarr_path = (
+        flow_dirs["3d"] / "flow.zarr" if flow_dirs["3d"] is not None else None
+    )
     output_seg_path = output_dir / "pred_seg.zarr"
     merge_history_csv_path = seg_dir / "merge_history.csv"
     normalized_merge_history_csv_path = output_dir / "normalized_merge_history.csv"
@@ -79,7 +84,8 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     fragments = seg_zarr_root[seg_group]
     n_total_frames = fragments.shape[0]
     n_frames = (
-        min(max_timepoints, n_total_frames) if max_timepoints is not None
+        min(max_timepoints, n_total_frames)
+        if max_timepoints is not None
         else n_total_frames
     )
     if n_frames < n_total_frames:
@@ -143,9 +149,13 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     # shape actually processed, so the timepoint loops and the output zarr all
     # follow from it (and n_frames feeds add_disappear_ignore_attr) rather than
     # from the zarr on disk.
-    img_shape = (n_frames,) + tuple(fragments.shape[1:])
-    raw_shape = (n_frames,) + raw_zarr.shape[2:]
-    print(f"Raw image shape: {raw_shape}, segmentation shape: {img_shape}, flow_2d shape: {flow_2d_shape if flow_2d_zarr is not None else None}, flow_3d shape: {flow_3d_shape if flow_3d_zarr is not None else None}")
+    img_shape = (n_frames, *fragments.shape[1:])
+    raw_shape = (n_frames, *raw_zarr.shape[2:])
+    print(
+        f"Raw image shape: {raw_shape}, segmentation shape: {img_shape}, "
+        f"flow_2d shape: {flow_2d_shape if flow_2d_zarr is not None else None}, "
+        f"flow_3d shape: {flow_3d_shape if flow_3d_zarr is not None else None}"
+    )
     axes = get_axes_metadata(seg_zarr_root[seg_group])
     # The fragments copied the raw movie's axes when they were made, and the
     # tracking output takes its scale (and so every world-unit cost) from that
@@ -213,7 +223,8 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
         z_flow_min_confidence = None
     if confidence_3d is not None and z_flow_min_confidence is not None:
         print(
-            f"Confidence-based Z flow filtering enabled: min confidence={z_flow_min_confidence}, "
+            "Confidence-based Z flow filtering enabled: "
+            f"min confidence={z_flow_min_confidence}, "
             f"min passing pixels={z_flow_min_pass_pixels}"
         )
 
@@ -289,7 +300,8 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
     if confidence_3d is not None and z_flow_min_confidence is not None:
         n_total = all_cand_graph.number_of_nodes()
         n_unreliable = sum(
-            1 for _, d in all_cand_graph.nodes(data=True)
+            1
+            for _, d in all_cand_graph.nodes(data=True)
             if not d.get("z_flow_reliable", True)
         )
         print(
@@ -297,7 +309,9 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
             f"({100 * n_unreliable / n_total:.1f}%) — these use XY-only drift_dist"
         )
 
-    utils.add_cand_edges(all_cand_graph, max_edge_distance, max_children=config["max_children"])
+    utils.add_cand_edges(
+        all_cand_graph, max_edge_distance, max_children=config["max_children"]
+    )
     print("Edges before hyperedges: ", all_cand_graph.number_of_edges())
     all_cand_graph = utils.add_hyperedges(all_cand_graph, divisions=config["divisions"])
     print("Edges after hyperedges: ", all_cand_graph.number_of_edges())
@@ -332,38 +346,45 @@ def run_tracking(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict, output_d
 
     assign_tracklet_ids(solution_graph)
 
-    output_zarr_root = zarr.open(output_seg_path, mode="a", shape=img_shape, chunks=seg_chunks(img_shape[1:]), dtype=np.uint32)
+    output_zarr_root = zarr.open(
+        output_seg_path,
+        mode="a",
+        shape=img_shape,
+        chunks=seg_chunks(img_shape[1:]),
+        dtype=np.uint32,
+    )
     output_zarr_root.attrs["axes"] = axes
     for timepoint in range(img_shape[0]):
         output_zarr_root[timepoint] = lookup[fragments[timepoint]]
 
     # Save tracks to geff file format
-    metadata = geff.GeffMetadata(directed=True, 
-                                 related_objects=[{
-                                     "type": "labels", 
-                                     "path": "../pred_seg.zarr",
-                                     "node_prop": "label"
-                                 }],
-                                 node_props_metadata={},
-                                 edge_props_metadata={},
-                                 )
+    metadata = geff.GeffMetadata(
+        directed=True,
+        related_objects=[
+            {"type": "labels", "path": "../pred_seg.zarr", "node_prop": "label"}
+        ],
+        node_props_metadata={},
+        edge_props_metadata={},
+    )
     # Axis names come from the data's own metadata rather than a 3D literal, so
     # a 2D run writes ["time", "y", "x"] and does not declare a z axis that no
     # node property backs. On every 3D dataset in this repo the metadata already
     # reads exactly time/z/y/x, so this is byte-identical there.
     axis_names = [axis["name"] for axis in axes]
     axis_types = [
-        axis.get("type", "time" if i == 0 else "space")
-        for i, axis in enumerate(axes)
+        axis.get("type", "time" if i == 0 else "space") for i, axis in enumerate(axes)
     ]
-    geff.write(solution_graph,
-               output_filepath_geff,
-               axis_names=axis_names,
-               axis_types=axis_types,
-               axis_scales=scale,
-               metadata=metadata,
-               overwrite=True)
+    geff.write(
+        solution_graph,
+        output_filepath_geff,
+        axis_names=axis_names,
+        axis_types=axis_types,
+        axis_scales=scale,
+        metadata=metadata,
+        overwrite=True,
+    )
     mark_complete(output_dir)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -377,7 +398,9 @@ if __name__ == "__main__":
     print(f"Loading raw data from {raw_dir}")
     ds.bind_raw()
 
-    seg_dir = require_dir(ds.seg_dir(config["seg_result"]), "Segmentation data directory")
+    seg_dir = require_dir(
+        ds.seg_dir(config["seg_result"]), "Segmentation data directory"
+    )
     print(f"Loading segmentation data from {seg_dir}")
 
     # Which flow is required depends on the data's rank (see Dataset.flow_dirs).

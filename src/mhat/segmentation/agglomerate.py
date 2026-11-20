@@ -1,6 +1,3 @@
-import csv
-from pathlib import Path
-
 import numpy as np
 
 # waterz's affinity contract, established empirically (2026-09-15; the sign probe

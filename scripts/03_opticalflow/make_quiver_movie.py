@@ -55,6 +55,8 @@ from matplotlib.collections import PatchCollection
 from matplotlib.colors import Normalize
 from matplotlib.figure import Figure
 from matplotlib.patches import Wedge
+from tqdm import tqdm
+
 from mhat.dataset import RAW_RECORD, Dataset, absolute_path, require_dir
 from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.utils import get_axes_metadata
@@ -64,7 +66,6 @@ from mhat.visualization.video_frames import (
     prepare_frames_dir,
     write_video,
 )
-from tqdm import tqdm
 
 COLORMAP = cc.m_CET_C8
 DIRECTION_NORM = Normalize(vmin=-np.pi, vmax=np.pi)

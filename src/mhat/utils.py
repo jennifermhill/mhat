@@ -1,5 +1,6 @@
 """Small helpers shared across the pipeline scripts."""
 
+import itertools
 import statistics
 import xml.etree.ElementTree as et
 from collections.abc import Mapping
@@ -49,7 +50,8 @@ def spatial_axis_names(axes) -> list[str]:
     the funtracks name map) follows from it rather than assuming 3D.
     """
     names = [
-        _axis_field(axis, "name") for axis in axes
+        _axis_field(axis, "name")
+        for axis in axes
         if _axis_field(axis, "type") == "space"
     ]
     if names:
@@ -57,7 +59,8 @@ def spatial_axis_names(axes) -> list[str]:
     # Axes written without a "type" (none this pipeline produces, but a
     # hand-edited store might): everything that is not the time axis is spatial.
     return [
-        _axis_field(axis, "name") for axis in axes
+        _axis_field(axis, "name")
+        for axis in axes
         if _axis_field(axis, "name") != "time"
     ]
 
@@ -75,16 +78,16 @@ def seg_chunks(spatial_shape, tile=512):
     ``from_ctc_to_geff`` for ``correct_seg.zarr``, so the three stay consistent.
     """
     n = len(spatial_shape)
-    return (1, *(
-        min(tile, size) if i >= n - 2 else 1
-        for i, size in enumerate(spatial_shape)
-    ))
+    return (
+        1,
+        *(min(tile, size) if i >= n - 2 else 1 for i, size in enumerate(spatial_shape)),
+    )
 
 
 def default_axes(ndim: int) -> list[dict]:
     """Unit-scale time + space axes for data of this rank."""
-    return [dict(name='time', type='time', unit='second', scale=1.0)] + [
-        dict(name=name, type='space', unit='micrometer', scale=1.0)
+    return [{"name": "time", "type": "time", "unit": "second", "scale": 1.0}] + [
+        {"name": name, "type": "space", "unit": "micrometer", "scale": 1.0}
         for name in position_names(ndim)
     ]
 
@@ -191,14 +194,14 @@ TIME_UNIT_SECONDS = {
 
 
 def _get_pixels_element(xml_file, res_lvl=0):
-    XML_tree = et.parse(xml_file)
+    XML_tree = et.parse(xml_file)  # noqa: S314  local OME-XML sidecar, not untrusted
     XML_root = XML_tree.getroot()
 
-    images = XML_root.findall('ome:Image', OME_NAMESPACES)
+    images = XML_root.findall("ome:Image", OME_NAMESPACES)
     if res_lvl >= len(images):
         res_lvl = 0
 
-    return images[res_lvl].find('ome:Pixels', OME_NAMESPACES)
+    return images[res_lvl].find("ome:Pixels", OME_NAMESPACES)
 
 
 def get_voxel_dims_from_XML(xml_file, res_lvl=0):
@@ -210,9 +213,9 @@ def get_voxel_dims_from_XML(xml_file, res_lvl=0):
     """
     pixels = _get_pixels_element(xml_file, res_lvl)
 
-    pixel_size_x = float(pixels.get('PhysicalSizeX'))
-    pixel_size_y = float(pixels.get('PhysicalSizeY'))
-    pixel_size_z = pixels.get('PhysicalSizeZ')
+    pixel_size_x = float(pixels.get("PhysicalSizeX"))
+    pixel_size_y = float(pixels.get("PhysicalSizeY"))
+    pixel_size_z = pixels.get("PhysicalSizeZ")
     pixel_size_z = None if pixel_size_z is None else float(pixel_size_z)
     return pixel_size_x, pixel_size_y, pixel_size_z
 
@@ -220,24 +223,26 @@ def get_voxel_dims_from_XML(xml_file, res_lvl=0):
 def get_time_increment_from_XML(xml_file, res_lvl=0):
     """Return the frame interval in seconds from an OME-XML file, or None.
 
-    Prefers the Pixels/@TimeIncrement attribute. Reads the per-plane DeltaT 
-    timestamps if the Pixels/@TimeIncrement attribute is missing. 
+    Prefers the Pixels/@TimeIncrement attribute. Reads the per-plane DeltaT
+    timestamps if the Pixels/@TimeIncrement attribute is missing.
     Returns None if no time metadata is found.
     """
     pixels = _get_pixels_element(xml_file, res_lvl)
 
-    increment = pixels.get('TimeIncrement')
+    increment = pixels.get("TimeIncrement")
     if increment is not None:
-        unit = pixels.get('TimeIncrementUnit', 's')
+        unit = pixels.get("TimeIncrementUnit", "s")
         return float(increment) * TIME_UNIT_SECONDS.get(unit, 1.0)
 
     # No TimeIncrement: derive the interval from the plane timestamps.
     delta_t_by_timepoint = {}
-    for plane in pixels.findall('ome:Plane', OME_NAMESPACES):
-        delta_t, the_t = plane.get('DeltaT'), plane.get('TheT')
+    for plane in pixels.findall("ome:Plane", OME_NAMESPACES):
+        delta_t, the_t = plane.get("DeltaT"), plane.get("TheT")
         if delta_t is None or the_t is None:
             continue
-        seconds = float(delta_t) * TIME_UNIT_SECONDS.get(plane.get('DeltaTUnit', 's'), 1.0)
+        seconds = float(delta_t) * TIME_UNIT_SECONDS.get(
+            plane.get("DeltaTUnit", "s"), 1.0
+        )
         # A timepoint spans many z/channel planes; the first one starts it.
         the_t = int(the_t)
         if the_t not in delta_t_by_timepoint or seconds < delta_t_by_timepoint[the_t]:
@@ -249,7 +254,7 @@ def get_time_increment_from_XML(xml_file, res_lvl=0):
 
     gaps = [
         delta_t_by_timepoint[later] - delta_t_by_timepoint[earlier]
-        for earlier, later in zip(timepoints, timepoints[1:])
+        for earlier, later in itertools.pairwise(timepoints)
     ]
     return statistics.median(gaps)
 
@@ -267,7 +272,9 @@ def get_axes_from_ome_xml(zarr_path, res_lvl=0):
     if not ome_metadata_path.exists():
         return None
 
-    pixel_size_x, pixel_size_y, pixel_size_z = get_voxel_dims_from_XML(ome_metadata_path, res_lvl)
+    pixel_size_x, pixel_size_y, pixel_size_z = get_voxel_dims_from_XML(
+        ome_metadata_path, res_lvl
+    )
 
     time_increment = get_time_increment_from_XML(ome_metadata_path, res_lvl)
     if time_increment is None:
@@ -275,17 +282,21 @@ def get_axes_from_ome_xml(zarr_path, res_lvl=0):
         time_increment = 1.0
 
     axes = [
-        dict(name='time', type='time', unit='second', scale=time_increment),
-        dict(name='channel', type='channel', scale=1.0),
+        {"name": "time", "type": "time", "unit": "second", "scale": time_increment},
+        {"name": "channel", "type": "channel", "scale": 1.0},
     ]
     # A 2D acquisition has no PhysicalSizeZ. Emit four axes rather than a z axis
     # with a made-up spacing: the array it describes has no z either.
     if pixel_size_z is not None:
         axes.append(
-            dict(name='z', type='space', unit='micrometer', scale=pixel_size_z)
+            {"name": "z", "type": "space", "unit": "micrometer", "scale": pixel_size_z}
         )
-    axes.append(dict(name='y', type='space', unit='micrometer', scale=pixel_size_y))
-    axes.append(dict(name='x', type='space', unit='micrometer', scale=pixel_size_x))
+    axes.append(
+        {"name": "y", "type": "space", "unit": "micrometer", "scale": pixel_size_y}
+    )
+    axes.append(
+        {"name": "x", "type": "space", "unit": "micrometer", "scale": pixel_size_x}
+    )
     return axes
 
 

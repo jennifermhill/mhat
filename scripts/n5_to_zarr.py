@@ -33,10 +33,9 @@ def build_axes(voxel_size, time_scale, time_unit):
     One space axis per ``voxel_size`` entry, named from the tail of (z, y, x),
     so a 2-tuple describes a 2D movie and a 3-tuple a 3D one.
     """
-    names = ("z", "y", "x")[-len(voxel_size):]
+    names = ("z", "y", "x")[-len(voxel_size) :]
     return [
-        {"name": "time", "type": "time", "unit": time_unit,
-         "scale": float(time_scale)},
+        {"name": "time", "type": "time", "unit": time_unit, "scale": float(time_scale)},
         {"name": "channel", "type": "channel", "scale": 1.0},
     ] + [
         {"name": name, "type": "space", "unit": "micrometer", "scale": float(size)}
@@ -52,7 +51,11 @@ def main():
     parser.add_argument("--t-min", type=int, required=True, help="first frame (incl)")
     parser.add_argument("--t-max", type=int, required=True, help="last frame (incl)")
     parser.add_argument(
-        "--voxel-size", type=float, nargs="+", metavar="SIZE", required=True,
+        "--voxel-size",
+        type=float,
+        nargs="+",
+        metavar="SIZE",
+        required=True,
         help="Voxel size in micrometers: Z Y X for a 3D volume, Y X for a 2D one",
     )
     parser.add_argument("--time-scale", type=float, default=1.0)
@@ -87,7 +90,7 @@ def main():
     # One chunk per displayed plane: singleton along everything but the last two.
     chunks = (1, 1) + (1,) * (len(spatial_shape) - 2) + spatial_shape[-2:]
     print(f"source {src.shape} {src.dtype}, chunks {src.chunks}")
-    print(f"cropping t {args.t_min}..{args.t_max} -> {T} frames, rebased to 0..{T-1}")
+    print(f"cropping t {args.t_min}..{args.t_max} -> {T} frames, rebased to 0..{T - 1}")
 
     out = zarr.open(
         str(args.output_zarr),

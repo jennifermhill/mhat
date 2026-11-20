@@ -1,9 +1,9 @@
 import argparse
 from pathlib import Path
 
+import dask.array as da
 import napari
 import zarr
-import dask.array as da
 
 from mhat.dataset import Dataset, absolute_path
 from mhat.utils import get_axes_metadata
@@ -19,11 +19,11 @@ def main(run_dir: Path, raw_path: Path | None = None, compute=False):
     raw_path = raw_path or ds.raw_path
     seg_zarr_path = run_dir / "data.zarr"
 
-    seg = zarr.open(seg_zarr_path, mode='r')
-    affinities = da.from_zarr(seg['affinities'])[:, ...]
-    fragments = da.from_zarr(seg['fragments'])[:, ...]
-    segmentations = da.from_zarr(seg['segmentations'])[:, ...]
-    axes = get_axes_metadata(seg['affinities'])
+    seg = zarr.open(seg_zarr_path, mode="r")
+    affinities = da.from_zarr(seg["affinities"])[:, ...]
+    fragments = da.from_zarr(seg["fragments"])[:, ...]
+    segmentations = da.from_zarr(seg["segmentations"])[:, ...]
+    axes = get_axes_metadata(seg["affinities"])
     scale = [axis["scale"] for axis in axes]
 
     if raw_path is not None and Path(raw_path).exists():
@@ -46,24 +46,34 @@ def main(run_dir: Path, raw_path: Path | None = None, compute=False):
 
     viewer = napari.Viewer()
     if raw is not None:
-        viewer.add_image(raw, name='raw', scale=scale)
-    viewer.add_image(affinities, name='affinities', channel_axis=1, contrast_limits=[0, 1], scale=scale)
-    viewer.add_labels(fragments, name='fragments', scale=scale)
-    viewer.add_labels(segmentations, name='segmentations', opacity=0.5, scale=scale)
+        viewer.add_image(raw, name="raw", scale=scale)
+    viewer.add_image(
+        affinities,
+        name="affinities",
+        channel_axis=1,
+        contrast_limits=[0, 1],
+        scale=scale,
+    )
+    viewer.add_labels(fragments, name="fragments", scale=scale)
+    viewer.add_labels(segmentations, name="segmentations", opacity=0.5, scale=scale)
 
     napari.run()
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="View segmentation hypotheses in napari: raw, affinities, "
-                    "fragments and agglomerated segmentations."
+        "fragments and agglomerated segmentations."
     )
     parser.add_argument(
-        "run", type=Path,
+        "run",
+        type=Path,
         help="a segmentation run, <output_dir>/segmentation/<uid> (or its config.toml)",
     )
     parser.add_argument(
-        "--raw", type=Path, default=None,
+        "--raw",
+        type=Path,
+        default=None,
         help="raw movie to show, if the path in raw.toml is not valid on this machine",
     )
     parser.add_argument(

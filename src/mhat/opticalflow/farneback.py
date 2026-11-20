@@ -154,7 +154,7 @@ def compute_farneback_flow_2d(config, zarr_img, output_zarr):
     empty for a 2D one, so the plane loop below runs once per z slice in 3D and
     exactly once in 2D. Nothing else about the computation differs.
     """
-    T, *lead, Y, X = zarr_img.shape
+    _T, *lead, Y, X = zarr_img.shape
 
     ds_factor = config.get("downsample_factor", 1)
 
@@ -297,7 +297,7 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
     assert zarr_img.ndim == 4, (
         f"3D optical flow needs a (t, z, y, x) movie, got shape {zarr_img.shape}"
     )
-    T, Z, Y, X = zarr_img.shape
+    _T, Z, Y, X = zarr_img.shape
 
     ds_factor = config.get("downsample_factor", [1, 1, 1])
 
@@ -399,7 +399,8 @@ def compute_farneback_flow_3d(config, zarr_img, output_zarr):
         # readers turn it into a score with utils.confidence_score.
         output_zarr["confidence"][i - 1] = confidence_np.astype(np.float32)
 
-    # Add empty flow and confidence for the last frame (since we compute flow between pairs of frames)
+    # Add empty flow and confidence for the last frame (flow is computed
+    # between pairs of frames)
     output_zarr["flow_raw"][-1] = np.zeros((Z, Y, X, 3), dtype=np.float32)
     output_zarr["confidence"][-1] = np.zeros((Z, Y, X), dtype=np.float32)
 

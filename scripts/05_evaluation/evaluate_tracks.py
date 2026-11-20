@@ -101,8 +101,8 @@ def run_evaluation(config, gt_tracks, gt_seg, ctc_seg_dir, pred_data_dir):
 
     track_metrics = {}
     for metric in results:
-        metric_name = metric['metric']['name']
-        metric_results = metric['results']
+        metric_name = metric["metric"]["name"]
+        metric_results = metric["results"]
         track_metrics[metric_name] = metric_results
 
     # CTC SEG uses the sparse `SEG` ground-truth folder (pixel-accurate,
@@ -165,7 +165,7 @@ if __name__ == "__main__":
     output_dir = ds.new_eval_dir(track_uid, gt_label, metrics, track_stage)
     print(f"Saving results to {output_dir}")
 
-    with open(output_dir / "track_metrics.json", 'w') as f:
+    with open(output_dir / "track_metrics.json", "w") as f:
         json.dump(track_metrics, f)
 
     # Save the eval config used for this run alongside the results for provenance

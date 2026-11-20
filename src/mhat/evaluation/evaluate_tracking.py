@@ -7,12 +7,8 @@ import geff
 import numpy as np
 import tifffile
 import zarr
-
-from traccuracy import TrackingGraph, run_metrics
-import traccuracy.matchers as matchers
-import traccuracy.metrics as metrics
-
 from funtracks.import_export import import_from_geff
+from traccuracy import TrackingGraph, matchers, metrics, run_metrics
 
 from mhat.utils import spatial_axis_names
 
@@ -59,25 +55,25 @@ def make_matcher(config):
         if old in config:
             raise ValueError(
                 f"The eval config key `{old}` was replaced by `{new}` "
-                f"(for matcher = \"point\"); `iou_threshold` is the key for "
-                f"matcher = \"iou\"."
+                f'(for matcher = "point"); `iou_threshold` is the key for '
+                f'matcher = "iou".'
             )
     own_key = MATCHER_THRESHOLD_KEYS.get(matcher)
     for key in MATCHER_THRESHOLD_KEYS.values():
         if key in config and key != own_key:
-            uses = [m for m, k in MATCHER_THRESHOLD_KEYS.items() if k == key][0]
+            uses = next(m for m, k in MATCHER_THRESHOLD_KEYS.items() if k == key)
             raise ValueError(
-                f"`{key}` only applies to matcher = \"{uses}\", but matcher is "
-                f"\"{matcher}\"."
+                f'`{key}` only applies to matcher = "{uses}", but matcher is '
+                f'"{matcher}".'
                 + (
                     f" Use `{own_key}`."
                     if own_key
-                    else f" The \"{matcher}\" matcher takes no threshold."
+                    else f' The "{matcher}" matcher takes no threshold.'
                 )
             )
     if matcher == "point" and "point_threshold" not in config:
         raise ValueError(
-            "matcher = \"point\" needs `point_threshold`, the largest "
+            'matcher = "point" needs `point_threshold`, the largest '
             "distance between a predicted and a ground-truth point that still "
             "counts as a match."
         )
@@ -201,7 +197,8 @@ def _slice_seg_jaccard(ref, pred):
     For each reference label R (background 0 excluded), the predicted label S
     with the largest overlap is a match iff |R ∩ S| > 0.5 |R| (the CTC detection
     criterion, which at most one predicted label can satisfy). A matched pair
-    contributes J = |R ∩ S| / |R ∪ S|; unmatched reference objects contribute 0.
+    contributes the Jaccard index J = |R ∩ S| / (|R| + |S| - |R ∩ S|);
+    unmatched reference objects contribute 0.
 
     Returns (jaccard_sum, n_reference_objects).
     """
@@ -525,7 +522,7 @@ def evaluate_tracking(
         segmentation=pred_seg,
     )
 
-    results, matched = run_metrics(
+    results, _ = run_metrics(
         gt_graph,
         pred_graph,
         matcher=matcher_obj,

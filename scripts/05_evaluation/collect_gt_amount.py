@@ -30,7 +30,8 @@ The CSV goes into the scored sweep's folder (``gt_amount_results.csv``) unless
 ``--output`` says otherwise.
 
 Usage:
-    python scripts/05_evaluation/collect_gt_amount.py <gt_amount_config.toml> [--side train]
+    python scripts/05_evaluation/collect_gt_amount.py \
+        <gt_amount_config.toml> [--side train]
 """
 
 from __future__ import annotations
@@ -43,7 +44,6 @@ from pathlib import Path
 
 import toml
 import zarr
-
 from collect_sweep import find_eval
 
 from mhat.dataset import is_complete
@@ -78,7 +78,11 @@ METRIC_FIELDS = [
     ("det", ["CTCMetrics", "DET"]),
     ("lnk", ["CTCMetrics", "LNK"]),
     ("seg", ["CTCMetrics", "SEG"]),
-    ("aogm", ["CTCMetrics", "AOGM"]),
+    # CTC-WEIGHTED AOGM, kept for reference only. The `aogm` column below is the
+    # UNWEIGHTED one and is what we optimize and plot (Jennifer, 2026-11-19); CTC
+    # weights are only for a comparison against a published CTC result we cannot
+    # recompute. Keep both: they rank runs differently.
+    ("aogm_ctc", ["CTCMetrics", "AOGM"]),
     ("ctc_fp_nodes", ["CTCMetrics", "fp_nodes"]),
     ("ctc_fn_nodes", ["CTCMetrics", "fn_nodes"]),
     ("ctc_ns_nodes", ["CTCMetrics", "ns_nodes"]),
@@ -158,6 +162,41 @@ _ITER_RE = re.compile(r"iteration\s+(\d+)")
 _EPS_RE = re.compile(r"ε\s+is:\s*([-\d.eE+]+)")
 
 
+#: The six AOGM error counts, in every block that reports them. They are
+#: weight-independent, so the unweighted AOGM is just their sum and no eval ever
+#: has to be re-run to switch weighting.
+AOGM_COUNT_KEYS = (
+    "ns_nodes",
+    "fn_nodes",
+    "fp_nodes",
+    "fp_edges",
+    "fn_edges",
+    "ws_edges",
+)
+
+#: Blocks that carry those counts, best first. ``F1AOGMMetrics`` works under any
+#: matcher; ``AOGMMetrics`` is the plain unweighted metric; ``CTCMetrics`` is the
+#: fallback for a CTC-matched eval that requested neither.
+AOGM_COUNT_BLOCKS = ("F1AOGMMetrics", "AOGMMetrics", "CTCMetrics")
+
+
+def unweighted_aogm(metrics):
+    """Plain error count: every AOGM term with weight 1.
+
+    Returns ``None`` when no block reports the counts, which is how a row that
+    was scored with neither an AOGM metric nor the CTC matcher stays blank
+    rather than claiming a zero-error solution.
+    """
+    for block in AOGM_COUNT_BLOCKS:
+        values = metrics.get(block)
+        if not isinstance(values, dict):
+            continue
+        present = [values[k] for k in AOGM_COUNT_KEYS if values.get(k) is not None]
+        if present:
+            return sum(present)
+    return None
+
+
 def walk_json_path(obj, path):
     cur = obj
     for key in path:
@@ -207,7 +246,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", help="the GT-amount sweep config (train side)")
     parser.add_argument(
-        "--side", choices=("test", "train"), default="test",
+        "--side",
+        choices=("test", "train"),
+        default="test",
         help="test: the held-out solves' scores (the curve); train: each fit scored "
         "on the GT it was fit on, used for model selection",
     )
@@ -258,7 +299,9 @@ def main() -> None:
                 if summary.get(key) is not None:
                     row[key] = summary[key]
             if row.get("n_tracks") is None:
-                row["n_tracks"] = summary.get("n_tracks", summary.get("n_kept_gt_labels"))
+                row["n_tracks"] = summary.get(
+                    "n_tracks", summary.get("n_kept_gt_labels")
+                )
 
         if row.get("n_tracks") is None:
             # Nothing downstream copes with a blank x value — merge and plotting both
@@ -295,18 +338,21 @@ def main() -> None:
         outcome = scored_outcome(scored_run)
         found = (
             find_eval(scored_run, scored_id, metrics_set)
-            if scored_run.is_dir() else None
+            if scored_run.is_dir()
+            else None
         )
         metrics_path = found / "track_metrics.json" if found else None
         if metrics_path is not None:
             metrics = json.loads(metrics_path.read_text())
             for name, path in METRIC_FIELDS:
                 row[name] = walk_json_path(metrics, path)
+            row["aogm"] = unweighted_aogm(metrics)
             if row["status"] == "empty_solution":
                 row["status"] = "ok"
         else:
             for name, _ in METRIC_FIELDS:
                 row[name] = 0.0 if name in SCORE_FIELDS else None
+            row["aogm"] = None
         if row["status"] in ("ok", "not_converged", "empty_solution"):
             # Tell "the weights gave an empty solution on the scored set" (a real,
             # reportable outcome, drawn as "no solution") from a solve that never
@@ -332,6 +378,7 @@ def main() -> None:
         ["run", "arm", "n_tracks", "seed", "status", "train_status"]
         + BUDGET_FIELDS
         + [name for name, _ in METRIC_FIELDS]
+        + ["aogm"]  # computed, not a json path: see unweighted_aogm()
         + FIT_FIELDS
         + ["ssvm_iterations", "final_eps", "n_logfiles"]
         + WEIGHT_FIELDS

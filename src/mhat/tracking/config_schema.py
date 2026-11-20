@@ -60,6 +60,14 @@ BRANCH_KEYS: tuple[str, ...] = (
     "graph_cache",  # reuse a cached candidate graph (run_tracking.py)
     "normalize_features",  # "zscore": z-score the cost features before solving
     "weights_from",  # provenance only: the SSVM fit the weights came from
+    # SSVM fits: leave a feature out of the fit (add_costs' force_all path).
+    # Ignored at runtime, but a fit's learned_weights.toml copies them from
+    # the fit config, so the solves that read it must accept them.
+    "ablate_drift",
+    "ablate_area",
+    "ablate_intensity",
+    "ablate_curvature",
+    "ablate_cohesion_adhesion",
 )
 
 # Keys that were removed, with what to do instead.

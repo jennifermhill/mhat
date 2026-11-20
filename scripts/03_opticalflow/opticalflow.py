@@ -1,24 +1,26 @@
 import argparse
-import toml
 from pathlib import Path
 
 import dask.array as da
+import toml
 import zarr
-from tqdm import tqdm
 
 from mhat.dataset import Dataset, mark_complete, start_run
+from mhat.opticalflow.farneback import (
+    compute_farneback_flow_2d,
+    compute_farneback_flow_3d,
+)
 from mhat.opticalflow.utils import create_flow_store, frame_average, rename_flow_uid
-from mhat.opticalflow.farneback import compute_farneback_flow_2d, compute_farneback_flow_3d
 from mhat.utils import get_axes_metadata
 
 
 def calculate_flow(config, zarr_path: Path, output_dir: Path, do_3d: bool = False):
-    '''
+    """
     config: dictionary of configuration parameters
     zarr_path: path to zarr directory containing .zarray
     output_dir: directory to save output optical flow zarr
-    '''
-    zarr_root = zarr.open(zarr_path, mode='r')
+    """
+    zarr_root = zarr.open(zarr_path, mode="r")
     axes = get_axes_metadata(zarr_root)
 
     zarr_img = da.from_zarr(zarr_path)
@@ -47,16 +49,19 @@ def calculate_flow(config, zarr_path: Path, output_dir: Path, do_3d: bool = Fals
     # (vz, vy, vx) for 3D flow, (vy, vx) for 2D flow (per z slice on a 3D
     # movie), and that order recorded on the array.
     output_zarr = create_flow_store(
-        output_dir / 'flow.zarr', T, spatial_shape, plane_chunks, axes,
+        output_dir / "flow.zarr",
+        T,
+        spatial_shape,
+        plane_chunks,
+        axes,
         do_3d=do_3d,
     )
-    
+
     flow_function(config, zarr_img, output_zarr)
-    
-    frame_averaging = config['hyperparams'].get('frame_averaging', 0)
+
+    frame_averaging = config["hyperparams"].get("frame_averaging", 0)
     if frame_averaging > 0:
         frame_average(flow_zarr=output_zarr, frame_avg=frame_averaging)
-
 
 
 if __name__ == "__main__":
@@ -117,5 +122,3 @@ if __name__ == "__main__":
     elif rerun_uid:
         prev_flow_dir = ds.flow_dir(rerun_uid, "3d")
         rename_flow_uid(prev_flow_dir, ds.flow_dir(exp_uid, "3d"), exp_uid)
-
-    

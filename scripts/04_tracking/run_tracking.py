@@ -1,19 +1,19 @@
-import csv
 import argparse
+import csv
 import hashlib
+import importlib.metadata
 import json
 import os
 import pickle
-import importlib.metadata
 from pathlib import Path
 
+import geff
 import motile
+import networkx as nx
 import numpy as np
 import toml
-import tifffile as tiff
 import zarr
-import geff
-import networkx as nx
+from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 
 from mhat.dataset import (
     Dataset,
@@ -34,7 +34,6 @@ from mhat.utils import (
     get_experiment_metadata,
     seg_chunks,
 )
-from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 
 
 def code_and_solver_versions() -> dict:
@@ -47,7 +46,7 @@ def code_and_solver_versions() -> dict:
     info = {}
     try:
         info.update(get_experiment_metadata())
-    except Exception as exc:  # gitpython missing, or not a git checkout
+    except Exception as exc:  # noqa: BLE001  gitpython missing, or not a git checkout
         print(f"Code version not recorded: {exc}")
     uses_gurobi, _ = gurobi_license_status()
     info["ilp_solver"] = "gurobi" if uses_gurobi else "scip"
@@ -137,8 +136,12 @@ def graph_cache_key(config, include_drift_distance, fingerprint):
         key[name] = config.get(name)
     # These two carry legacy aliases; resolve them the same way the builder does
     # so an old-style config keys to the same cache as a new-style one.
-    key["min_merge_cost"] = config.get("min_merge_cost", config.get("min_merge_score", 0.0))
-    key["max_merge_cost"] = config.get("max_merge_cost", config.get("max_merge_score", 1.0))
+    key["min_merge_cost"] = config.get(
+        "min_merge_cost", config.get("min_merge_score", 0.0)
+    )
+    key["max_merge_cost"] = config.get(
+        "max_merge_cost", config.get("max_merge_score", 1.0)
+    )
     if include_drift_distance:
         key["drift_distance"] = config.get("drift_distance")
     return key
@@ -187,8 +190,12 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
     """
     raw_zarr_path = raw_dir
     seg_zarr_path = seg_dir / "data.zarr"
-    flow_2d_zarr_path = flow_dirs["2d"] / "flow.zarr" if flow_dirs["2d"] is not None else None
-    flow_3d_zarr_path = flow_dirs["3d"] / "flow.zarr" if flow_dirs["3d"] is not None else None
+    flow_2d_zarr_path = (
+        flow_dirs["2d"] / "flow.zarr" if flow_dirs["2d"] is not None else None
+    )
+    flow_3d_zarr_path = (
+        flow_dirs["3d"] / "flow.zarr" if flow_dirs["3d"] is not None else None
+    )
     merge_history_csv_path = seg_dir / "merge_history.csv"
 
     seg_group = "fragments"
@@ -203,7 +210,8 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
     fragments = seg_zarr_root[seg_group]
     n_total_frames = fragments.shape[0]
     n_frames = (
-        min(max_timepoints, n_total_frames) if max_timepoints is not None
+        min(max_timepoints, n_total_frames)
+        if max_timepoints is not None
         else n_total_frames
     )
     if n_frames < n_total_frames:
@@ -267,9 +275,13 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
     # shape actually processed, so the timepoint loops and the output zarr all
     # follow from it (and n_frames feeds add_disappear_ignore_attr) rather than
     # from the zarr on disk.
-    img_shape = (n_frames,) + tuple(fragments.shape[1:])
-    raw_shape = (n_frames,) + raw_zarr.shape[2:]
-    print(f"Raw image shape: {raw_shape}, segmentation shape: {img_shape}, flow_2d shape: {flow_2d_shape if flow_2d_zarr is not None else None}, flow_3d shape: {flow_3d_shape if flow_3d_zarr is not None else None}")
+    img_shape = (n_frames, *fragments.shape[1:])
+    raw_shape = (n_frames, *raw_zarr.shape[2:])
+    print(
+        f"Raw image shape: {raw_shape}, segmentation shape: {img_shape}, "
+        f"flow_2d shape: {flow_2d_shape if flow_2d_zarr is not None else None}, "
+        f"flow_3d shape: {flow_3d_shape if flow_3d_zarr is not None else None}"
+    )
     axes = get_axes_metadata(seg_zarr_root[seg_group])
     # The fragments copied the raw movie's axes when they were made, and the
     # tracking output takes its scale (and so every world-unit cost) from that
@@ -333,7 +345,8 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
         z_flow_min_confidence = None
     if confidence_3d is not None and z_flow_min_confidence is not None:
         print(
-            f"Confidence-based Z flow filtering enabled: min confidence={z_flow_min_confidence}, "
+            "Confidence-based Z flow filtering enabled: "
+            f"min confidence={z_flow_min_confidence}, "
             f"min passing pixels={z_flow_min_pass_pixels}"
         )
 
@@ -402,8 +415,12 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
             cand_graph, exclusion_sets = create_multihypo_graph.nodes_from_fragments(
                 frag_tp,
                 merge_history[merge_history[:, 4] == timepoint],
-                min_cost=config.get("min_merge_cost", config.get("min_merge_score", 0.0)),
-                max_cost=config.get("max_merge_cost", config.get("max_merge_score", 1.0)),
+                min_cost=config.get(
+                    "min_merge_cost", config.get("min_merge_score", 0.0)
+                ),
+                max_cost=config.get(
+                    "max_merge_cost", config.get("max_merge_score", 1.0)
+                ),
                 raw_img=raw_tp,
                 flow_2d=flow_2d_tp,
                 flow_3d=flow_3d_tp,
@@ -424,7 +441,8 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
     if confidence_3d is not None and z_flow_min_confidence is not None:
         n_total = all_cand_graph.number_of_nodes()
         n_unreliable = sum(
-            1 for _, d in all_cand_graph.nodes(data=True)
+            1
+            for _, d in all_cand_graph.nodes(data=True)
             if not d.get("z_flow_reliable", True)
         )
         print(
@@ -432,7 +450,9 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
             f"({100 * n_unreliable / n_total:.1f}%) — these use XY-only drift_dist"
         )
 
-    utils.add_cand_edges(all_cand_graph, max_edge_distance, max_children=config["max_children"])
+    utils.add_cand_edges(
+        all_cand_graph, max_edge_distance, max_children=config["max_children"]
+    )
     print("Edges before hyperedges: ", all_cand_graph.number_of_edges())
     all_cand_graph = utils.add_hyperedges(all_cand_graph, divisions=config["divisions"])
     print("Edges after hyperedges: ", all_cand_graph.number_of_edges())
@@ -469,8 +489,16 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
     }
 
 
-def run_tracking(config, raw_dir, seg_dir, flow_dirs, output_dir, stats_only: bool = False,
-                 cache_dir: Path | None = None, force_save_graph: bool = False):
+def run_tracking(
+    config,
+    raw_dir,
+    seg_dir,
+    flow_dirs,
+    output_dir,
+    stats_only: bool = False,
+    cache_dir: Path | None = None,
+    force_save_graph: bool = False,
+):
     """Build the candidate graph (or load it from ``cache_dir``), solve, write.
 
     ``cache_dir`` is the output directory's graph cache, or None to build the
@@ -496,7 +524,7 @@ def run_tracking(config, raw_dir, seg_dir, flow_dirs, output_dir, stats_only: bo
     if pkl_path is not None and pkl_path.is_file() and not force_save_graph:
         print(f"Graph cache HIT -- loading {pkl_path}")
         with open(pkl_path, "rb") as handle:
-            bundle = pickle.load(handle)
+            bundle = pickle.load(handle)  # noqa: S301  our own graph cache
     elif pkl_path is not None:
         reason = "forced rebuild (--save-graph)" if force_save_graph else "MISS"
         print(f"Graph cache {reason} -- building the candidate graph.")
@@ -539,9 +567,17 @@ def solve_candidate_graph(config, bundle, output_dir, stats_only=False):
     if no_merges:
         # Warned here rather than in the builder so a cache hit says it too --
         # it is a statement about the cost config, not about the graph.
-        coh_adh_keys = ["cohesion_weight", "cohesion_constant", "adhesion_weight", "adhesion_constant"]
+        coh_adh_keys = [
+            "cohesion_weight",
+            "cohesion_constant",
+            "adhesion_weight",
+            "adhesion_constant",
+        ]
         if any(config.get(k, 0.0) != 0.0 for k in coh_adh_keys):
-            print("Warning: cohesion/adhesion weights/constants are nonzero but will be ignored in no-merge mode")
+            print(
+                "Warning: cohesion/adhesion weights/constants are nonzero "
+                "but will be ignored in no-merge mode"
+            )
     write_merge_history_csv(normalized_merge_history_csv_path, merge_history, no_merges)
 
     # Cost-only: the graph (and its cache key) are untouched. config.toml above
@@ -586,7 +622,11 @@ def solve_candidate_graph(config, bundle, output_dir, stats_only=False):
 
     # Save candidate edge list for analysis (simple edges only, skip hyperedges)
     cand_edges_path = output_dir / "candidate_edges.npy"
-    simple_edges = [(e[0], e[1]) for e in track_graph.edges if isinstance(e[0], (int, np.integer)) and isinstance(e[1], (int, np.integer))]
+    simple_edges = [
+        (e[0], e[1])
+        for e in track_graph.edges
+        if isinstance(e[0], (int, np.integer)) and isinstance(e[1], (int, np.integer))
+    ]
     if simple_edges:
         cand_edge_list = np.array(simple_edges, dtype=np.int64)
     else:
@@ -595,7 +635,9 @@ def solve_candidate_graph(config, bundle, output_dir, stats_only=False):
     print(f"Saved {len(cand_edge_list)} candidate edges to {cand_edges_path}")
 
     print("Solving tracking with motile...")
-    return solve_with_motile(config, track_graph, all_exclusion_sets, no_merges=no_merges)
+    return solve_with_motile(
+        config, track_graph, all_exclusion_sets, no_merges=no_merges
+    )
 
 
 def write_solution(solution_graph, bundle, seg_dir, output_dir):
@@ -623,48 +665,64 @@ def write_solution(solution_graph, bundle, seg_dir, output_dir):
 
     assign_tracklet_ids(solution_graph)
 
-    output_zarr_root = zarr.open(output_seg_path, mode="a", shape=img_shape, chunks=seg_chunks(img_shape[1:]), dtype=np.uint32)
+    output_zarr_root = zarr.open(
+        output_seg_path,
+        mode="a",
+        shape=img_shape,
+        chunks=seg_chunks(img_shape[1:]),
+        dtype=np.uint32,
+    )
     output_zarr_root.attrs["axes"] = axes
     for timepoint in range(img_shape[0]):
         output_zarr_root[timepoint] = lookup[fragments[timepoint]]
 
     # Save tracks to geff file format
-    metadata = geff.GeffMetadata(directed=True, 
-                                 related_objects=[{
-                                     "type": "labels", 
-                                     "path": "../pred_seg.zarr",
-                                     "node_prop": "label"
-                                 }],
-                                 node_props_metadata={},
-                                 edge_props_metadata={},
-                                 )
+    metadata = geff.GeffMetadata(
+        directed=True,
+        related_objects=[
+            {"type": "labels", "path": "../pred_seg.zarr", "node_prop": "label"}
+        ],
+        node_props_metadata={},
+        edge_props_metadata={},
+    )
     # Axis names come from the data's own metadata rather than a 3D literal, so
     # a 2D run writes ["time", "y", "x"] and does not declare a z axis that no
     # node property backs. On every 3D dataset in this repo the metadata already
     # reads exactly time/z/y/x, so this is byte-identical there.
     axis_names = [axis["name"] for axis in axes]
     axis_types = [
-        axis.get("type", "time" if i == 0 else "space")
-        for i, axis in enumerate(axes)
+        axis.get("type", "time" if i == 0 else "space") for i, axis in enumerate(axes)
     ]
-    geff.write(solution_graph,
-               output_filepath_geff,
-               axis_names=axis_names,
-               axis_types=axis_types,
-               axis_scales=scale,
-               metadata=metadata,
-               overwrite=True)
+    geff.write(
+        solution_graph,
+        output_filepath_geff,
+        axis_names=axis_names,
+        axis_types=axis_types,
+        axis_scales=scale,
+        metadata=metadata,
+        overwrite=True,
+    )
     mark_complete(output_dir)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("config")
-    parser.add_argument("--stats-only", action="store_true",
-                        help="Build candidate graph and print attribute statistics, then exit.")
-    parser.add_argument("--no-graph-cache", action="store_true",
-                        help="Ignore graph_cache: build the graph fresh and do not save it.")
-    parser.add_argument("--save-graph", action="store_true",
-                        help="Rebuild the candidate graph and overwrite any existing cache entry.")
+    parser.add_argument(
+        "--stats-only",
+        action="store_true",
+        help="Build candidate graph and print attribute statistics, then exit.",
+    )
+    parser.add_argument(
+        "--no-graph-cache",
+        action="store_true",
+        help="Ignore graph_cache: build the graph fresh and do not save it.",
+    )
+    parser.add_argument(
+        "--save-graph",
+        action="store_true",
+        help="Rebuild the candidate graph and overwrite any existing cache entry.",
+    )
     args = parser.parse_args()
     config = toml.load(args.config)
 
@@ -681,7 +739,9 @@ if __name__ == "__main__":
     print(f"Loading raw data from {raw_dir}")
     ds.bind_raw()
 
-    seg_dir = require_dir(ds.seg_dir(config["seg_result"]), "Segmentation data directory")
+    seg_dir = require_dir(
+        ds.seg_dir(config["seg_result"]), "Segmentation data directory"
+    )
     print(f"Loading segmentation data from {seg_dir}")
 
     # Which flow is required depends on the data's rank (see Dataset.flow_dirs).
@@ -716,7 +776,12 @@ if __name__ == "__main__":
 
     use_cache = config.get("graph_cache", False) and not args.no_graph_cache
     run_tracking(
-        config, raw_dir, seg_dir, flow_dirs, output_dir, stats_only=args.stats_only,
+        config,
+        raw_dir,
+        seg_dir,
+        flow_dirs,
+        output_dir,
+        stats_only=args.stats_only,
         cache_dir=ds.output_dir / GRAPH_CACHE_SUBDIR if use_cache else None,
         force_save_graph=args.save_graph,
     )

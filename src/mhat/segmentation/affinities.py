@@ -63,7 +63,7 @@ def compute_affinities(seg: np.ndarray, nhood: list):
         f"neighborhood offsets have {nhood.shape[1]} components but the frame "
         f"is {seg.ndim}D: {nhood.tolist()}"
     )
-    affinity = np.zeros((n_edges,) + shape, dtype=np.int32)
+    affinity = np.zeros((n_edges, *shape), dtype=np.int32)
 
     for e in range(n_edges):
         near, far = _offset_slices(shape, nhood[e])
@@ -94,7 +94,7 @@ def compute_fluorescent_affinities(raw: np.ndarray, nhood: list):
         f"is {raw.ndim}D: {nhood.tolist()}"
     )
 
-    affinity = np.zeros((n_edges,) + shape, dtype=np.float32)
+    affinity = np.zeros((n_edges, *shape), dtype=np.float32)
 
     for e in range(n_edges):
         near, far = _offset_slices(shape, nhood[e])

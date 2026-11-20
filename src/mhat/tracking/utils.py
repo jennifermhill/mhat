@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from itertools import combinations
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 import motile
 import networkx as nx
 import numpy as np
 import scipy
-from scipy import linalg
 import skimage
+from scipy import linalg
 
 from mhat.tracking.edge_pairs import CurvatureCost
 from mhat.utils import position_names
@@ -106,8 +107,9 @@ def nodes_from_segmentation(
             z_flow_reliable=False and their drift cost is computed in XY only.
 
         z_flow_min_confidence (float | None, optional): Minimum confidence score,
-            in [0, 1], for including a pixel's Z flow in the node average. If None, all in-region
-            pixels are included (current default behavior). Defaults to None.
+            in [0, 1], for including a pixel's Z flow in the node average. If None,
+            all in-region pixels are included (current default behavior). Defaults
+            to None.
 
         z_flow_min_pass_pixels (int, optional): Minimum number of pixels within a
             node's region that must pass the confidence threshold for the Z flow
@@ -175,7 +177,7 @@ def nodes_from_segmentation(
                 # so say so rather than pretending Z motion is zero.
                 # run_tracking asserts a 3D flow directory for 3D data, so this
                 # does not arise there.
-                flow = (0.0,) + in_plane
+                flow = (0.0, *in_plane)
                 z_flow_reliable = False
             else:
                 # The axial component exists only in the 3D field, and is the
@@ -191,12 +193,13 @@ def nodes_from_segmentation(
                         flow_z = float(np.mean(vz_pixels[conf_mask]) * scale[1])
                     else:
                         # Too few high-confidence pixels — mark Z unreliable.
-                        # Store 0 as a placeholder; add_flow_dist_attr will skip Z for this node.
+                        # Store 0 as a placeholder; add_flow_dist_attr will skip Z
+                        # for this node.
                         flow_z = 0.0
                         z_flow_reliable = False
                 else:
                     flow_z = float(np.mean(vz_pixels) * scale[1])
-                flow = (flow_z,) + in_plane
+                flow = (flow_z, *in_plane)
         else:
             flow = 0
         attrs = {
@@ -255,7 +258,8 @@ def add_cand_edges(
         max_edge_distance (float): Maximum distance that objects can travel between
             frames. All nodes within this distance in adjacent frames will by connected
             with a candidate edge.
-        max_children (int): Maximum number of candidate edges per node to the next frame.
+        max_children (int): Maximum number of candidate edges per node to the next
+            frame.
     """
     node_frame_dict = _compute_node_frame_dict(cand_graph)
 
@@ -276,7 +280,9 @@ def add_cand_edges(
         next_kdtree = create_kdtree(cand_graph, next_node_ids)
 
         # match indices based on k nearest neighbors
-        _, matched_indices = next_kdtree.query(prev_kdtree.data, k=max_children, distance_upper_bound=max_edge_distance)
+        _, matched_indices = next_kdtree.query(
+            prev_kdtree.data, k=max_children, distance_upper_bound=max_edge_distance
+        )
 
         if max_children == 1:
             for prev_node_id, next_node_index in zip(prev_node_ids, matched_indices):
@@ -445,8 +451,10 @@ def add_drift_dist_attr(cand_graph: motile.TrackGraph, drift=0):
         drift_dist = linalg.norm(pos_u + np.broadcast_to(drift, pos_u.shape) - pos_v)
         cand_graph.edges[edge]["drift_dist"] = drift_dist
 
+
 def add_flow_dist_attr(cand_graph: motile.TrackGraph):
-    # TODO: combine with drift distance function above and default to drift distance if no flow
+    # TODO: combine with drift distance function above and default to drift
+    # distance if no flow
     for edge in cand_graph.edges:
         pos_u, pos_v = _edge_positions(cand_graph, edge)
         if cand_graph.is_hyperedge(edge):
@@ -489,7 +497,7 @@ def add_area_diff_attr(cand_graph: motile.TrackGraph):
             area_u = cand_graph.nodes[u]["area"]
             area_v = cand_graph.nodes[v]["area"]
 
-        area_diff = np.abs(area_u - area_v)/np.mean([area_u, area_v])
+        area_diff = np.abs(area_u - area_v) / np.mean([area_u, area_v])
         cand_graph.edges[edge]["area_diff"] = area_diff
 
 
@@ -554,7 +562,8 @@ def add_hyperedges(candidate_graph: nx.DiGraph, divisions: bool = True) -> nx.Di
     Args:
         candidate_graph (nx.DiGraph): A candidate graph already populated with
             normal nodes and edges.
-        divisions (bool, optional): Whether to add division hyperedges. Defaults to True.
+        divisions (bool, optional): Whether to add division hyperedges. Defaults to
+            True.
 
     Returns:
         nx.DiGraph: The candidate graph with additional hypernodes for each
@@ -576,8 +585,9 @@ def add_hyperedges(candidate_graph: nx.DiGraph, divisions: bool = True) -> nx.Di
 
     candidate_graph.add_nodes_from(hypernodes)
     candidate_graph.add_edges_from(hyperedges)
-    
+
     return candidate_graph
+
 
 # Each cost feature and the config keys of its weight and constant. Node
 # features first; the order is the order report_graph_statistics prints in.
@@ -613,7 +623,8 @@ def collect_cost_features(track_graph, include_curvature: bool = True):
                 num_leaves[attr].append(data.get("num_leaves", 1))
 
     edge_features = [
-        a for a in COST_FEATURE_PARAMS
+        a
+        for a in COST_FEATURE_PARAMS
         if a not in NODE_COST_FEATURES and a != "curvature"
     ]
     for data in track_graph.edges.values():
@@ -653,7 +664,8 @@ def zscore_cost_params(config, track_graph):
     feature to its mean, std and the original and effective weight/constant.
     """
     weighted = [
-        attr for attr, (w_key, _) in COST_FEATURE_PARAMS.items()
+        attr
+        for attr, (w_key, _) in COST_FEATURE_PARAMS.items()
         if config.get(w_key, 0) != 0
     ]
     values, _ = collect_cost_features(
@@ -702,7 +714,8 @@ def report_graph_statistics(config, track_graph):
     values, leaves = collect_cost_features(track_graph)
     node_attrs = {attr: (values[attr], leaves[attr]) for attr in NODE_COST_FEATURES}
     edge_attrs = {
-        attr: values[attr] for attr in COST_FEATURE_PARAMS
+        attr: values[attr]
+        for attr in COST_FEATURE_PARAMS
         if attr not in NODE_COST_FEATURES and attr != "curvature"
     }
     curvature_values = values["curvature"]
@@ -711,7 +724,10 @@ def report_graph_statistics(config, track_graph):
     print("\n" + "=" * 100)
     print("Graph Attribute Statistics (node costs scaled by num_leaves)")
     print("=" * 100)
-    header = f"{'Attribute':<16} {'Count':>6} {'Mean':>10} {'Std':>10} {'Weight':>10} {'Constant':>10} {'Cost Mean':>12} {'Cost Std':>12}"
+    header = (
+        f"{'Attribute':<16} {'Count':>6} {'Mean':>10} {'Std':>10} "
+        f"{'Weight':>10} {'Constant':>10} {'Cost Mean':>12} {'Cost Std':>12}"
+    )
     print(header)
     print("-" * 100)
 
@@ -725,7 +741,11 @@ def report_graph_statistics(config, track_graph):
         weight = config.get(w_key, 0.0)
         constant = config.get(c_key, 0.0)
         costs = (weight * arr + constant) * leaves_arr
-        print(f"{attr:<16} {len(arr):>6} {arr.mean():>10.3f} {arr.std():>10.3f} {weight:>10.1f} {constant:>10.1f} {costs.mean():>12.1f} {costs.std():>12.1f}")
+        print(
+            f"{attr:<16} {len(arr):>6} {arr.mean():>10.3f} {arr.std():>10.3f} "
+            f"{weight:>10.1f} {constant:>10.1f} "
+            f"{costs.mean():>12.1f} {costs.std():>12.1f}"
+        )
 
     # Edge attributes: no leaves scaling
     all_edge_attrs = {**edge_attrs, "curvature": curvature_values}
@@ -737,9 +757,14 @@ def report_graph_statistics(config, track_graph):
         weight = config.get(w_key, 0.0)
         constant = config.get(c_key, 0.0)
         costs = weight * arr + constant
-        print(f"{attr:<16} {len(arr):>6} {arr.mean():>10.3f} {arr.std():>10.3f} {weight:>10.1f} {constant:>10.1f} {costs.mean():>12.1f} {costs.std():>12.1f}")
+        print(
+            f"{attr:<16} {len(arr):>6} {arr.mean():>10.3f} {arr.std():>10.3f} "
+            f"{weight:>10.1f} {constant:>10.1f} "
+            f"{costs.mean():>12.1f} {costs.std():>12.1f}"
+        )
 
     print("=" * 100 + "\n")
+
 
 def to_nx_graph(graph, flatten_hyperedges: bool = True) -> nx.DiGraph:
     """Convert a this TrackGraph into a networkx DiGraph.
@@ -779,20 +804,27 @@ def to_nx_graph(graph, flatten_hyperedges: bool = True) -> nx.DiGraph:
     nx_graph.add_edges_from(edges_list)
     return nx_graph
 
+
 def to_ctc_format(solution_nx_graph: nx.DiGraph) -> list[tuple[int, int, int, int]]:
     """Convert a solution graph into the format expected by the Cell Tracking Challenge
     for evaluation.
 
     Args:
-        solution_nx_graph (nx.DiGraph): A networkx DiGraph representing the solution tracks.
+        solution_nx_graph (nx.DiGraph): A networkx DiGraph representing the
+            solution tracks.
     Returns:
-        list[tuple[int, int, int, int]]: A list of tuples representing the tracks in the format (track_id, first frame, last frame, parent_id).
+        list[tuple[int, int, int, int]]: A list of tuples representing the tracks
+            in the format (track_id, first frame, last frame, parent_id).
     """
     ctc_tracks = []
     # Make list of unique track_ids
     track_ids = set(nx.get_node_attributes(solution_nx_graph, "track_id").values())
     for track_id in track_ids:
-        track_nodes = [n for n, d in solution_nx_graph.nodes(data=True) if d.get("track_id") == track_id]
+        track_nodes = [
+            n
+            for n, d in solution_nx_graph.nodes(data=True)
+            if d.get("track_id") == track_id
+        ]
         frames = [solution_nx_graph.nodes[n]["time"] for n in track_nodes]
         first_frame = min(frames)
         last_frame = max(frames)

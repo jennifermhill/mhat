@@ -122,6 +122,8 @@ import imageio.v3 as iio
 import napari
 import numpy as np
 import toml
+from tqdm import tqdm
+
 from mhat.dataset import RAW_RECORD, Dataset, absolute_path
 from mhat.visualization.scale_bar import ScaleBar, nice_length, unit_symbol
 from mhat.visualization.timestamps import time_formatter
@@ -135,7 +137,6 @@ from mhat.visualization.video_frames import (
     prepare_frames_dir,
     write_video,
 )
-from tqdm import tqdm
 
 RAW_KEYS = {"contrast_limits", "colormap", "gamma", "rendering", "attenuation"}
 EXTRA_RAW_KEYS = RAW_KEYS | {"path", "channel"}
@@ -732,13 +733,14 @@ def prepare_capture(scene: Scene, cfg: RenderConfig) -> ScaleBar | None:
     if cfg.device_pixel_ratio is not None and cfg.device_pixel_ratio != local_dpr:
         # canvas_size is in physical pixels but camera.zoom is in logical ones,
         # so the field of view is canvas_size / (dpr * zoom) world units.
+        ratio = local_dpr / cfg.device_pixel_ratio
         print(
             f"Warning: this display's device pixel ratio is {local_dpr:g}, but "
             f"--setup ran at {cfg.device_pixel_ratio:g}. The same canvas_size "
             f"and camera zoom frame a field of view "
             f"{cfg.device_pixel_ratio / local_dpr:.2f}x as wide as in the "
             f"setup viewer; rerun --setup here, or set canvas_size to "
-            f"{[round(v * local_dpr / cfg.device_pixel_ratio) for v in cfg.canvas_size]}"
+            f"{[round(v * ratio) for v in cfg.canvas_size]}"
             f" to keep the framing."
         )
     if "zoom" not in cfg.camera:

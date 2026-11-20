@@ -172,6 +172,7 @@ def generate_fluorescent_affinities(data_zarr: Path, output_root, config):
     affinities = 1.0 - affinities
 
     # Planes with no voxel one neighborhood step back were never computed.
+    # Planes with no voxel one neighborhood step back were never computed.
     # They came out of the inversion as perfect affinity; make them perfect
     # dissimilarity instead.
     affinities[:, unwritten_mask(spatial_shape, neighborhood)] = 0.0

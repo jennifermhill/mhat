@@ -11,8 +11,8 @@ Voxel size is read from the TIFF resolution tags when available (CTC exports put
 z spacing in private tag 65001) and can be overridden on the command line.
 
 Example:
-    python scripts/ctc_to_zarr.py ctc/Fluo-N3DL-DRO/01 data/Fluo-N3DL-DRO/01_nuclei.zarr \
-        --time-scale 30 --time-unit second
+    python scripts/ctc_to_zarr.py ctc/Fluo-N3DL-DRO/01 \
+        data/Fluo-N3DL-DRO/01_nuclei.zarr --time-scale 30 --time-unit second
 """
 
 import argparse
@@ -69,12 +69,12 @@ def build_axes(voxel_size, time_scale, time_unit):
     One space axis per ``voxel_size`` entry, named from the tail of (z, y, x),
     so a 2-tuple describes a 2D movie and a 3-tuple a 3D one.
     """
-    names = ("z", "y", "x")[-len(voxel_size):]
+    names = ("z", "y", "x")[-len(voxel_size) :]
     return [
-        dict(name="time", type="time", unit=time_unit, scale=float(time_scale)),
-        dict(name="channel", type="channel", scale=1.0),
+        {"name": "time", "type": "time", "unit": time_unit, "scale": float(time_scale)},
+        {"name": "channel", "type": "channel", "scale": 1.0},
     ] + [
-        dict(name=name, type="space", unit="micrometer", scale=float(size))
+        {"name": name, "type": "space", "unit": "micrometer", "scale": float(size)}
         for name, size in zip(names, voxel_size, strict=True)
     ]
 
@@ -95,7 +95,7 @@ def main():
         nargs="+",
         metavar="SIZE",
         help="Voxel size in micrometers, overriding the TIFF resolution tags. "
-             "Z Y X for a 3D sequence, Y X for a 2D one",
+        "Z Y X for a 3D sequence, Y X for a 2D one",
     )
     parser.add_argument(
         "--dtype", default=None, help="Output dtype (default: the TIFF dtype)"
@@ -115,9 +115,7 @@ def main():
         shape = tuple(series.shape)
         src_dtype = series.dtype
     if len(shape) not in (2, 3):
-        raise SystemExit(
-            f"Expected (z, y, x) or (y, x) TIFFs, got shape {shape}"
-        )
+        raise SystemExit(f"Expected (z, y, x) or (y, x) TIFFs, got shape {shape}")
 
     T = len(tiff_paths)
     ndim = len(shape)
@@ -143,8 +141,10 @@ def main():
     chunks = (1, 1) + (1,) * (ndim - 2) + shape[-2:]
 
     print(f"Shape (t, c, {', '.join(axis_labels)}): {(T, 1, *shape)}, dtype: {dtype}")
-    print(f"Voxel size ({', '.join(axis_labels)}) um: "
-          f"{tuple(float(v) for v in voxel_size)}")
+    print(
+        f"Voxel size ({', '.join(axis_labels)}) um: "
+        f"{tuple(float(v) for v in voxel_size)}"
+    )
 
     args.output_zarr.parent.mkdir(parents=True, exist_ok=True)
     out = zarr.open(

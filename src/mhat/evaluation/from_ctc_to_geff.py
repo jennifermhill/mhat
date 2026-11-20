@@ -1,22 +1,18 @@
-import geff
 import os
 import re
 import shutil
+import warnings
 from pathlib import Path
 from typing import Literal
 
-import tifffile
-from skimage.measure import regionprops
-
-import warnings
-
-import numpy as np
-import zarr
-from zarr.storage import StoreLike
-
 import geff
+import numpy as np
+import tifffile
+import zarr
 from geff.core_io import write_arrays
 from geff_spec import Axis, GeffMetadata, RelatedObject
+from skimage.measure import regionprops
+from zarr.storage import StoreLike
 
 from mhat.utils import seg_chunks
 
@@ -59,9 +55,7 @@ def _frames_from_file_names(ctc_path: Path) -> tuple[list[Path], list[int]]:
     numbers = [n for n, _ in numbered]
     duplicated = sorted({n for n in numbers if numbers.count(n) > 1})
     if duplicated:
-        raise ValueError(
-            f"{ctc_path} has more than one tif for frame(s) {duplicated}"
-        )
+        raise ValueError(f"{ctc_path} has more than one tif for frame(s) {duplicated}")
     offset = 1 if numbers[0] == 1 else 0
     indices = [n - offset for n in numbers]
     if indices[0] != 0:
@@ -107,12 +101,14 @@ def from_ctc_to_geff(
         geff_path: The path to the GEFF file.
         segmentation_store: The path or store to save the segmentation to.
                             If not provided, it won't be exported.
-        axes: The axes for the GEFF file. If not provided, it will be inferred from the data 
-              (assuming "time" is the first axis and "y", "x" are the spatial axes).
-        tczyx: Expand data to make it (T, C, Z, Y, X) otherwise it's (T,) + Frame shape.
+        axes: The axes for the GEFF file. If not provided, it will be inferred from
+              the data (assuming "time" is the first axis and "y", "x" are the
+              spatial axes).
+        tczyx: Expand data to make it (T, C, Z, Y, X), otherwise it's
+               (T,) + Frame shape.
         overwrite: Whether to overwrite the GEFF file if it already exists.
-        zarr_format (Literal[2, 3]): The zarr specification to use when writing the zarr.
-            Defaults to 2.
+        zarr_format (Literal[2, 3]): The zarr specification to use when writing the
+            zarr. Defaults to 2.
     """
     ctc_path = Path(ctc_path)
     geff_path = Path(geff_path).with_suffix(".zarr")
@@ -126,7 +122,8 @@ def from_ctc_to_geff(
             break
     else:
         raise FileNotFoundError(
-            f"Tracks file {ctc_path}/man_track.txt or {ctc_path}/res_track.txt does not exist"
+            f"Tracks file {ctc_path}/man_track.txt or {ctc_path}/res_track.txt "
+            "does not exist"
         )
 
     if geff_path.exists() and not overwrite:
@@ -171,7 +168,9 @@ def from_ctc_to_geff(
         if segmentation_store is not None and segm_array is None:
             # created in first iteration
             if tczyx:
-                n_1_padding = (1,) * (5 - frame.ndim - 1)  # forcing data to be (T, C, Z, Y, X)
+                n_1_padding = (1,) * (
+                    5 - frame.ndim - 1
+                )  # forcing data to be (T, C, Z, Y, X)
                 expand_dims = (np.newaxis,) * len(n_1_padding)
 
             # Warning is triggered when the zarr_format argument is ignored by zarr 2
@@ -199,7 +198,7 @@ def from_ctc_to_geff(
         )
 
         for obj in regionprops(frame):
-            tracklet_id = obj.label # Real seg_ids and tracklet_ids from man_track.txt
+            tracklet_id = obj.label  # Real seg_ids and tracklet_ids from man_track.txt
             node_props["id"].append(node_id)
             node_props["label"].append(node_id)
             node_props["track_id"].append(tracklet_id)
@@ -328,9 +327,7 @@ def from_ctc_to_geff(
 
     for coord in ("x", "y", "z"):
         if coord in node_props and coord in scale:
-            node_props[coord] = [
-                v * scale[coord] for v in node_props[coord]
-            ]
+            node_props[coord] = [v * scale[coord] for v in node_props[coord]]
 
     node_ids = np.asarray(node_props.pop("id"), dtype="uint")
 
@@ -338,7 +335,7 @@ def from_ctc_to_geff(
     if segmentation_store is not None:
         # Record related object metadata for segmentation
         seg_path = None
-        if isinstance(segmentation_store, Path) or isinstance(segmentation_store, str):
+        if isinstance(segmentation_store, (Path, str)):
             seg_path = segmentation_store
         else:
             try:
@@ -348,7 +345,8 @@ def from_ctc_to_geff(
                     seg_path = segmentation_store.root  # type: ignore
             except AttributeError:
                 warnings.warn(
-                    "Cannot determine path to segmentation_store for related objects metadata",
+                    "Cannot determine path to segmentation_store for related "
+                    "objects metadata",
                     stacklevel=2,
                 )
 

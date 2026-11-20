@@ -54,7 +54,7 @@ def csv_to_geff(
     """
     # Read the CSV file
     df = pd.read_csv(csv_path)
-    
+
     print(f"Loaded CSV file with {len(df)} rows")
     print(f"Columns: {list(df.columns)}")
 
@@ -62,7 +62,7 @@ def csv_to_geff(
     if "correct" in df.columns:
         print("Dropping 'correct' column")
         df = df.drop(columns=["correct"])
- 
+
     # Create Tracks object from DataFrame
     tracks = tracks_from_df(
         df=df,
@@ -71,7 +71,7 @@ def csv_to_geff(
         node_name_map=node_name_map,
     )
 
-    print(f"Created Tracks object:")
+    print("Created Tracks object:")
     print(f"  Nodes: {tracks.graph.number_of_nodes()}")
     print(f"  Edges: {tracks.graph.number_of_edges()}")
     print(f"  Dimensions: {tracks.ndim}D")
@@ -104,7 +104,8 @@ def main():
         type=float,
         nargs="+",
         default=None,
-        help="Scale factors for each axis. For 3D: [time, z, y, x]. For 2D: [time, y, x]",
+        help="Scale factors for each axis. "
+        "For 3D: [time, z, y, x]. For 2D: [time, y, x]",
     )
 
     args = parser.parse_args()

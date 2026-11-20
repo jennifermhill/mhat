@@ -1,20 +1,23 @@
 import numpy as np
-from skimage.filters import gaussian
-from skimage.filters import threshold_otsu
-from skimage.filters import threshold_mean
-from skimage.filters import threshold_li
-from skimage.filters import threshold_triangle
+from skimage.filters import (
+    gaussian,
+    threshold_li,
+    threshold_mean,
+    threshold_otsu,
+    threshold_triangle,
+)
 from skimage.measure import label
 from skimage.morphology import local_maxima
 from skimage.segmentation import watershed
-
 
 # Threshold methods that derive a scalar cutoff from the (blurred) image.
 # "fixed" uses a user-supplied value; the rest are computed from the data.
 THRESHOLD_METHODS = ("fixed", "otsu", "mean", "li", "triangle", "mad")
 
 
-def compute_threshold(image, method: str, threshold: float = None, mad_k: float = 9.0):
+def compute_threshold(
+    image, method: str, threshold: float | None = None, mad_k: float = 9.0
+):
     """Compute a scalar foreground threshold for ``image`` via the named method.
 
     Args:
@@ -35,7 +38,9 @@ def compute_threshold(image, method: str, threshold: float = None, mad_k: float 
     """
     if method == "fixed":
         if threshold is None:
-            raise ValueError("A `threshold` value must be provided when method='fixed'.")
+            raise ValueError(
+                "A `threshold` value must be provided when method='fixed'."
+            )
         return threshold
     if method == "otsu":
         return threshold_otsu(image)
@@ -59,7 +64,7 @@ def threshold_labeling(
     method: str = "fixed",
     spot_sigma: float = 2,
     outline_sigma: float = 1,
-    threshold: float = None,
+    threshold: float | None = None,
     mad_k: float = 9.0,
 ):
     """Voronoi-Otsu-style labeling with a configurable thresholding method.
@@ -92,7 +97,9 @@ def threshold_labeling(
 
     # blur and threshold to get the foreground mask
     blurred_outline = gaussian(image, outline_sigma, preserve_range=True)
-    thresh = compute_threshold(blurred_outline, method, threshold=threshold, mad_k=mad_k)
+    thresh = compute_threshold(
+        blurred_outline, method, threshold=threshold, mad_k=mad_k
+    )
     binary = blurred_outline > thresh
 
     # keep only local maxima that fall within the thresholded area

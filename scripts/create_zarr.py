@@ -5,7 +5,7 @@ import numpy as np
 import zarr
 from tqdm import tqdm
 
-from mhat.utils import get_axes_from_ome_xml, check_uint16_safe
+from mhat.utils import check_uint16_safe, get_axes_from_ome_xml
 
 
 def main(zarr_path, output_dir, datasets):
@@ -17,8 +17,8 @@ def main(zarr_path, output_dir, datasets):
         datasets: mapping of output dataset name to source channel index,
             e.g. ``{"01_nuclei": 0, "01_cells": 1}``.
     """
-    root = zarr.open(zarr_path, mode='r')
-    img = root['0']['0']
+    root = zarr.open(zarr_path, mode="r")
+    img = root["0"]["0"]
 
     axes = get_axes_from_ome_xml(zarr_path)
 
@@ -27,21 +27,23 @@ def main(zarr_path, output_dir, datasets):
     spatial_shape = img.shape[2:]
     # One chunk per displayed plane: singleton along everything but the last two.
     chunks = (1, 1) + (1,) * (len(spatial_shape) - 2) + spatial_shape[-2:]
-    for dataset in datasets.keys():
+    for dataset in datasets:
         dataset_zarr_path = os.path.join(output_dir, f"{dataset}.zarr")
         os.makedirs(dataset_zarr_path, exist_ok=True)
         print(f"Creating Zarr dataset for {dataset} at {dataset_zarr_path}")
-        dataset_zarr = zarr.open(dataset_zarr_path, 
-                                 mode="a", 
-                                 shape=(T, 1, *spatial_shape), 
-                                 chunks=chunks,
-                                 dtype=np.uint16,
-                                 )
+        dataset_zarr = zarr.open(
+            dataset_zarr_path,
+            mode="a",
+            shape=(T, 1, *spatial_shape),
+            chunks=chunks,
+            dtype=np.uint16,
+        )
         dataset_zarr.attrs["axes"] = axes
         for tp in tqdm(range(T)):
             frame = img[tp, datasets[dataset]]
             check_uint16_safe(frame, tp)
             dataset_zarr[tp, 0] = frame
+
 
 def _parse_datasets(values):
     """Turn ["01_nuclei=0", "01_cells=1"] into {"01_nuclei": 0, "01_cells": 1}."""
@@ -67,7 +69,7 @@ if __name__ == "__main__":
         nargs="+",
         metavar="NAME=CHANNEL",
         help="output dataset name and its source channel index, "
-             "e.g. 01_nuclei=0 01_cells=1",
+        "e.g. 01_nuclei=0 01_cells=1",
     )
     args = parser.parse_args()
     main(args.zarr_path, args.output_dir, _parse_datasets(args.datasets))

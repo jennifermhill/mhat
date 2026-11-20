@@ -1,6 +1,6 @@
 import numpy as np
-
 from cellpose import models
+
 
 def segment_with_cellpose(image: np.ndarray, gpu: bool = False, **kwargs) -> np.ndarray:
     """
@@ -8,9 +8,10 @@ def segment_with_cellpose(image: np.ndarray, gpu: bool = False, **kwargs) -> np.
 
     A 3D frame is segmented volumetrically (do_3D) unless ``do_3D=False`` is
     passed, in which case each slice is segmented as its own 2D image. A 2D
-    frame is segmented as an ordinary single image: `z_axis`, `do_3D` and `channel_axis` 
-    are all not passed, because on a (y, x) array they would name axes that are not there
-    -- cellpose would read y as z and x as the channel axis.
+    frame is segmented as an ordinary single image: `z_axis`, `do_3D` and
+    `channel_axis` are all not passed, because on a (y, x) array they would name
+    axes that are not there -- cellpose would read y as z and x as the channel
+    axis.
 
     Parameters:
     - image: numpy array to segment, (z, y, x) or (y, x).
@@ -34,15 +35,15 @@ def segment_with_cellpose(image: np.ndarray, gpu: bool = False, **kwargs) -> np.
     }
     if image.ndim == 3:
         if kwargs.get("do_3D", True):
-            eval_params.update({
-                "z_axis": 0,
-                "channel_axis": 1,
-                "do_3D": True,
-            })
+            eval_params.update(
+                {
+                    "z_axis": 0,
+                    "channel_axis": 1,
+                    "do_3D": True,
+                }
+            )
     else:
-        assert image.ndim == 2, (
-            f"expected a 2D or 3D frame, got shape {image.shape}"
-        )
+        assert image.ndim == 2, f"expected a 2D or 3D frame, got shape {image.shape}"
     eval_params.update(kwargs)
 
     masks, _, _ = model.eval(image, **eval_params)

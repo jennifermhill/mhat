@@ -23,8 +23,10 @@ from mhat.evaluation.evaluate_tracking import (
 from mhat.evaluation.linajea_metrics import (
     MATCHING_THRESHOLD_UM,
     crop_time,
-    evaluate as evaluate_linajea,
     load_geff_tracks,
+)
+from mhat.evaluation.linajea_metrics import (
+    evaluate as evaluate_linajea,
 )
 from mhat.utils import spatial_axis_names
 
@@ -97,13 +99,11 @@ def run_linajea_metrics(config, pred_data_dir):
         # spurious FN. Left unset when the GT geff is already written on the
         # same frame range as the tracked crop (the DRO gt_side_* geffs are).
         if t_min is not None or t_max is not None:
-            lo = t_min if t_min is not None else -(2 ** 31)
-            hi = t_max if t_max is not None else 2 ** 31
+            lo = t_min if t_min is not None else -(2**31)
+            hi = t_max if t_max is not None else 2**31
             gt = crop_time(gt, lo, hi)
             rec = crop_time(rec_full, lo, hi)
-        report = evaluate_linajea(
-            gt, rec, matching_threshold=threshold, sparse=sparse
-        )
+        report = evaluate_linajea(gt, rec, matching_threshold=threshold, sparse=sparse)
         results[side] = report.as_dict()
         norm = report.normalized()
         print(
@@ -176,9 +176,7 @@ def run_evaluation(config, gt_tracks, gt_seg, ctc_seg_dir, pred_data_dir):
     if run_linajea and not traccuracy_metrics:
         print("Only linajea metrics requested; skipping traccuracy evaluation.")
     else:
-        tc_config = (
-            {**config, "metrics": traccuracy_metrics} if run_linajea else config
-        )
+        tc_config = {**config, "metrics": traccuracy_metrics} if run_linajea else config
         results, matched = evaluate_tracking(
             tc_config,
             gt_tracks,
@@ -188,8 +186,8 @@ def run_evaluation(config, gt_tracks, gt_seg, ctc_seg_dir, pred_data_dir):
         )
 
         for metric in results:
-            metric_name = metric['metric']['name']
-            metric_results = metric['results']
+            metric_name = metric["metric"]["name"]
+            metric_results = metric["results"]
             track_metrics[metric_name] = metric_results
 
     # CTC SEG uses the sparse `SEG` ground-truth folder (pixel-accurate,
@@ -268,7 +266,7 @@ def evaluate(config):
     output_dir = ds.new_eval_dir(track_uid, gt_label, metrics, track_stage)
     print(f"Saving results to {output_dir}")
 
-    with open(output_dir / "track_metrics.json", 'w') as f:
+    with open(output_dir / "track_metrics.json", "w") as f:
         json.dump(track_metrics, f)
 
     # Save the eval config used for this run alongside the results for provenance
@@ -277,7 +275,13 @@ def evaluate(config):
 
     # FN edge / FN node / GT drift diagnostics, reusing the matching computed above
     run_diagnostics(
-        config, ds, track_stage, track_uid, gt_store.tracks, gt_seg, output_dir,
+        config,
+        ds,
+        track_stage,
+        track_uid,
+        gt_store.tracks,
+        gt_seg,
+        output_dir,
         matched=matched,
     )
     return output_dir

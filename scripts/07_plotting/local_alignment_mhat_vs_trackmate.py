@@ -28,9 +28,11 @@ so restricting the range changes only which frames are drawn and averaged -- the
 per-frame values are identical to those in the full-length figure.
 
 Usage:
-    python scripts/07_plotting/local_alignment_mhat_vs_trackmate.py [--k 4] [--output foo.png]
+    python scripts/07_plotting/local_alignment_mhat_vs_trackmate.py \
+        [--k 4] [--output foo.png]
     python scripts/07_plotting/local_alignment_mhat_vs_trackmate.py --frame-range 0 99
 """
+
 import argparse
 from collections import defaultdict
 from pathlib import Path
@@ -53,7 +55,9 @@ RAW_NUCLEI_ZARR = Path(
     "Y:/jennifer/mhat/data/InterfaceTransferMirrorB1-DB/02_nuclei.zarr"
 )
 # <output_dir>/figures/, two levels up from a run in tracking/.
-DEFAULT_OUTPUT = MHAT_RESULT.parents[1] / "figures" / "local_alignment_mhat_vs_trackmate.png"
+DEFAULT_OUTPUT = (
+    MHAT_RESULT.parents[1] / "figures" / "local_alignment_mhat_vs_trackmate.png"
+)
 
 DEFAULT_K = 4  # number of nearest cells (by world distance) to average over
 
@@ -80,6 +84,7 @@ def local_alignment_by_time(tracks, k):
 
     Returns a DataFrame indexed by time with columns [mean, std, count].
     """
+
     def pos(node_id):
         return np.asarray(tracks.graph.nodes[node_id]["pos"], dtype=float)
 
@@ -105,8 +110,9 @@ def local_alignment_by_time(tracks, k):
         vels = np.array([vel[n] for n in node_ids])
         norms = np.linalg.norm(vels, axis=1)
         # Unit velocity vectors (zero for stationary cells, excluded below).
-        unit = np.divide(vels, norms[:, None], out=np.zeros_like(vels),
-                         where=norms[:, None] > 0)
+        unit = np.divide(
+            vels, norms[:, None], out=np.zeros_like(vels), where=norms[:, None] > 0
+        )
 
         tree = cKDTree(positions)
         _, nn_idx = tree.query(positions, k=k_eff)  # column 0 is the cell itself
@@ -124,23 +130,48 @@ def local_alignment_by_time(tracks, k):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--k", type=int, default=DEFAULT_K,
-                        help="number of nearest neighbors to average over")
-    parser.add_argument("--mhat-result", type=Path, default=MHAT_RESULT,
-                        help="MHAT tracking result directory")
-    parser.add_argument("--trackmate-result", type=Path, default=TRACKMATE_RESULT,
-                        help="TrackMate tracking result directory")
-    parser.add_argument("--raw-nuclei-zarr", type=Path, default=RAW_NUCLEI_ZARR,
-                        help="raw nuclei zarr, read for the axis scales")
-    parser.add_argument("--frame-range", type=int, nargs=2, metavar=("FIRST", "LAST"),
-                        default=None,
-                        help="restrict the plot to frames FIRST..LAST inclusive")
-    parser.add_argument("--output", type=Path, default=None, help="Override output PNG path")
+    parser.add_argument(
+        "--k",
+        type=int,
+        default=DEFAULT_K,
+        help="number of nearest neighbors to average over",
+    )
+    parser.add_argument(
+        "--mhat-result",
+        type=Path,
+        default=MHAT_RESULT,
+        help="MHAT tracking result directory",
+    )
+    parser.add_argument(
+        "--trackmate-result",
+        type=Path,
+        default=TRACKMATE_RESULT,
+        help="TrackMate tracking result directory",
+    )
+    parser.add_argument(
+        "--raw-nuclei-zarr",
+        type=Path,
+        default=RAW_NUCLEI_ZARR,
+        help="raw nuclei zarr, read for the axis scales",
+    )
+    parser.add_argument(
+        "--frame-range",
+        type=int,
+        nargs=2,
+        metavar=("FIRST", "LAST"),
+        default=None,
+        help="restrict the plot to frames FIRST..LAST inclusive",
+    )
+    parser.add_argument(
+        "--output", type=Path, default=None, help="Override output PNG path"
+    )
     args = parser.parse_args()
 
     scale = load_scale(args.raw_nuclei_zarr)
-    print(f"Scale: T: {scale[0]} seconds, Z: {scale[1]} um, "
-          f"Y: {scale[2]} um, X: {scale[3]} um")
+    print(
+        f"Scale: T: {scale[0]} seconds, Z: {scale[1]} um, "
+        f"Y: {scale[2]} um, X: {scale[3]} um"
+    )
 
     # (label, tracking result dir, color) -- MHAT first so it leads the legend.
     datasets = [
@@ -150,15 +181,15 @@ def main():
 
     fig, ax = plt.subplots(figsize=(7.5, 5))
     for label, result_dir, color in datasets:
-        tracks = import_from_geff(result_dir / "pred_tracks.zarr", NAME_MAP, scale=scale)
+        tracks = import_from_geff(
+            result_dir / "pred_tracks.zarr", NAME_MAP, scale=scale
+        )
         avg = local_alignment_by_time(tracks, args.k)
         if args.frame_range is not None:
             first, last = args.frame_range
             avg = avg.loc[(avg.index >= first) & (avg.index <= last)]
             if avg.empty:
-                raise ValueError(
-                    f"{label}: no frames in range {first}..{last}"
-                )
+                raise ValueError(f"{label}: no frames in range {first}..{last}")
         t_seconds = avg.index.values * scale[0]  # scale[0] = seconds per frame
         ax.plot(t_seconds, avg["mean"], color=color, lw=2, label=label)
         print(f"{label}: overall mean local alignment = {avg['mean'].mean():.3f}")

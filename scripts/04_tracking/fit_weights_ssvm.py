@@ -30,7 +30,7 @@ import toml
 from mhat.dataset import mark_complete, start_run
 from mhat.tracking import utils
 from mhat.tracking.gt_annotation import annotate_gt_on_candidate_graph
-from mhat.tracking.pipeline import (  # noqa: F401 -- load_gt is re-exported for the sweep scripts
+from mhat.tracking.pipeline import (
     build_track_graph,
     load_gt,
     resolve_inputs,
@@ -50,7 +50,8 @@ def configure_logging(output_dir):
     """
     log_dir = output_dir
     log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / f"fit_weights_ssvm_{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.log"
+    stamp = datetime.datetime.now().astimezone().strftime("%Y-%m-%d_%H-%M-%S")
+    log_path = log_dir / f"fit_weights_ssvm_{stamp}.log"
     file_handler = logging.FileHandler(log_path, encoding="utf-8")
     file_handler.setLevel(logging.INFO)
     file_handler.setFormatter(logging.Formatter("%(asctime)s - %(name)s: %(message)s"))
@@ -97,7 +98,7 @@ _LEARNED_WEIGHT_TO_TOML = {
 
 
 def build_learned_config(input_config, solver):
-    """Copy of the input config with weight/constant fields replaced by learned values."""
+    """Copy of the input config with weights/constants replaced by learned values."""
     learned_config = dict(input_config)
     for (cost_name, var_name), weight in solver.weights._weights_by_name.items():
         toml_key = _LEARNED_WEIGHT_TO_TOML.get((cost_name, var_name))
@@ -107,7 +108,7 @@ def build_learned_config(input_config, solver):
 
 
 def write_learned_config(input_config, solver, learned_path):
-    """Write a tracking config with weight/constant fields replaced by learned values."""
+    """Write a tracking config with weights/constants replaced by learned values."""
     learned_config = build_learned_config(input_config, solver)
     with open(learned_path, "w") as f:
         toml.dump(learned_config, f)
@@ -121,8 +122,8 @@ def fit_and_solve(config, raw_dir, seg_dir, flow_dirs, gt_tracks, gt_seg, output
     # fit_and_solve_on_graph has written the outputs.
     start_run(output_dir, config)
 
-    track_graph, fragments, merge_history, exclusion_sets, scale, axes = build_track_graph(
-        config, raw_dir, seg_dir, flow_dirs
+    track_graph, fragments, merge_history, exclusion_sets, scale, axes = (
+        build_track_graph(config, raw_dir, seg_dir, flow_dirs)
     )
 
     # Mirror run_tracking.py: a segmentation with no merge history (e.g. cellpose
@@ -130,8 +131,10 @@ def fit_and_solve(config, raw_dir, seg_dir, flow_dirs, gt_tracks, gt_seg, output
     # attributes don't exist and must be skipped (see add_costs).
     no_merges = len(merge_history) == 0
     if no_merges:
-        print("No merge history found. Fitting in no-merge (fragments-only) mode; "
-              "cohesion/adhesion costs will be skipped.")
+        print(
+            "No merge history found. Fitting in no-merge (fragments-only) mode; "
+            "cohesion/adhesion costs will be skipped."
+        )
 
     print("Loading GT...")
     gt_graph, gt_seg = load_gt(gt_tracks, gt_seg, scale)
@@ -245,7 +248,9 @@ def fit_and_solve_on_graph(
         add_costs(solve_solver, learned_config, force_all=True, no_merges=no_merges)
         solve_solver.add_constraint(
             motile.constraints.ExclusiveNodes(
-                fit_exclusion_sets if solve_exclusion_sets is None else solve_exclusion_sets
+                fit_exclusion_sets
+                if solve_exclusion_sets is None
+                else solve_exclusion_sets
             )
         )
         solve_solver.solve()
@@ -273,7 +278,9 @@ def fit_and_solve_on_graph(
     print("Saving results...")
     # Same writer as run_tracking.py: node-id-labeled pred_seg.zarr and a geff
     # whose axis names come from the data's own metadata (2D or 3D).
-    write_tracking_outputs(solution_graph, fragments, merge_history, scale, axes, output_dir)
+    write_tracking_outputs(
+        solution_graph, fragments, merge_history, scale, axes, output_dir
+    )
     # The caller wrote config.toml with start_run; a fit killed or raising before
     # this point stays completed = false, which downstream stages refuse.
     mark_complete(Path(output_dir))
@@ -285,7 +292,9 @@ def fit_and_solve_on_graph(
         "n_solution_nodes": n_solution_nodes,
         "n_solution_edges": solution_graph.number_of_edges(),
         "learned_weights": {
-            k: learned_config[k] for k in _LEARNED_WEIGHT_TO_TOML.values() if k in learned_config
+            k: learned_config[k]
+            for k in _LEARNED_WEIGHT_TO_TOML.values()
+            if k in learned_config
         },
     }
 

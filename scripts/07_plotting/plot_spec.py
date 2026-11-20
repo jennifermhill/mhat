@@ -24,8 +24,13 @@ from pathlib import Path
 
 PLACEHOLDER = "<fill in>"
 OLD_SPEC_KEYS = (
-    "experiment", "dataset_dir", "eval_base_dir", "metrics_filename",
-    "recall_metrics_filename", "tracking_uid", "seg_uid",
+    "experiment",
+    "dataset_dir",
+    "eval_base_dir",
+    "metrics_filename",
+    "recall_metrics_filename",
+    "tracking_uid",
+    "seg_uid",
 )
 
 
@@ -64,7 +69,13 @@ def metrics_path(table: dict, cond: dict, key: str = "eval") -> Path | None:
     run, eval_name = cond["run"], cond[key]
     if PLACEHOLDER in (run, eval_name):
         return None
-    path = Path(table["output_dir"]) / run / "evaluation" / eval_name / "track_metrics.json"
+    path = (
+        Path(table["output_dir"])
+        / run
+        / "evaluation"
+        / eval_name
+        / "track_metrics.json"
+    )
     if not path.is_file():
         raise FileNotFoundError(
             f"{path} is missing: the spec names an eval that does not exist "
@@ -86,7 +97,9 @@ def is_placeholder(cond: dict, key: str = "eval") -> bool:
     return PLACEHOLDER in (cond.get("run"), cond.get(key))
 
 
-def figure_path(table: dict, default_name: str, override=None, key: str = "output_png") -> Path:
+def figure_path(
+    table: dict, default_name: str, override=None, key: str = "output_png"
+) -> Path:
     """Where a figure goes: ``--output``, else the table's ``key``, else
     ``<output_dir>/figures/<default_name>``."""
     if override:

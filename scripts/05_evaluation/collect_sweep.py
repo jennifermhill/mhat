@@ -29,7 +29,7 @@ Usage::
 sparse-ground-truth datasets where precision and purity are not optimizable;
 ``--metric-set dro`` reports TE/TF with CTC fn/SEG/LNK diagnostics, for
 Fluo-N3DL-DRO, whose GT is sparse *and* matched many-to-one (so no BasicMetrics).
-"""
+"""  # noqa: E501  an unbreakable path in an example
 
 from __future__ import annotations
 
@@ -45,10 +45,21 @@ import toml
 # The ILP cost knobs a sweep is allowed to tune (CLAUDE.md). Used only to report
 # which of them a condition never varied.
 TUNABLE_KEYS = {
-    "drift_weight", "drift_constant", "area_weight", "area_constant",
-    "intensity_weight", "intensity_constant", "curvature_weight", "curvature_constant",
-    "cohesion_weight", "cohesion_constant", "adhesion_weight", "adhesion_constant",
-    "appear_constant", "disappear_constant", "base_edge_constant",
+    "drift_weight",
+    "drift_constant",
+    "area_weight",
+    "area_constant",
+    "intensity_weight",
+    "intensity_constant",
+    "curvature_weight",
+    "curvature_constant",
+    "cohesion_weight",
+    "cohesion_constant",
+    "adhesion_weight",
+    "adhesion_constant",
+    "appear_constant",
+    "disappear_constant",
+    "base_edge_constant",
     "division_weight",
 }
 
@@ -85,12 +96,12 @@ METRIC_SETS = {
     # fn_* columns are diagnostics only -- note the edge report assumes
     # higher-is-better, which holds for the first column and not for those.
     "dro": [
-        ("TE",   "TrackOverlapMetrics", "target_effectiveness"),
-        ("TF",   "TrackOverlapMetrics", "track_fractions"),
+        ("TE", "TrackOverlapMetrics", "target_effectiveness"),
+        ("TF", "TrackOverlapMetrics", "track_fractions"),
         ("fn_n", "CTCMetrics", "fn_nodes"),
         ("fn_e", "CTCMetrics", "fn_edges"),
-        ("SEG",  "CTCMetrics", "SEG"),
-        ("LNK",  "CTCMetrics", "LNK"),
+        ("SEG", "CTCMetrics", "SEG"),
+        ("LNK", "CTCMetrics", "LNK"),
     ],
 }
 
@@ -115,15 +126,18 @@ def find_eval(run_dir, eval_name, metrics):
     if not parent.is_dir():
         return None
     found = sorted(
-        entry for entry in parent.iterdir()
-        if entry.is_dir() and pattern.fullmatch(entry.name)
+        entry
+        for entry in parent.iterdir()
+        if entry.is_dir()
+        and pattern.fullmatch(entry.name)
         and (entry / "track_metrics.json").is_file()
     )
     if len(found) > 1:
         raise SystemExit(
-            f"{run_dir} holds {len(found)} evals named {eval_name}_{'+'.join(sorted(metrics))}"
-            f"_<time>: {[e.name for e in found]}. Decide which one counts (move the other "
-            "out of evaluation/) and collect again."
+            f"{run_dir} holds {len(found)} evals named "
+            f"{eval_name}_{'+'.join(sorted(metrics))}_<time>: "
+            f"{[e.name for e in found]}. Decide which one counts (move the "
+            "other out of evaluation/) and collect again."
         )
     return found[0] if found else None
 
@@ -139,7 +153,8 @@ def run_metrics_path(manifest, run, columns):
             if load_metrics(path, columns) is not None:
                 return path
         usable = [
-            output_dir / e / "track_metrics.json" for e in run.get("new_evals", [])
+            output_dir / e / "track_metrics.json"
+            for e in run.get("new_evals", [])
             if load_metrics(output_dir / e / "track_metrics.json", columns) is not None
         ]
         if len(usable) > 1:
@@ -179,9 +194,7 @@ def load_metrics(path, columns):
     # missing -- report it as pending rather than as a row of blanks.
     if not any(group in payload for _, group, _ in columns):
         return None
-    return {
-        name: payload.get(group, {}).get(key) for name, group, key in columns
-    }
+    return {name: payload.get(group, {}).get(key) for name, group, key in columns}
 
 
 def edge_report(rows, columns):
@@ -210,7 +223,11 @@ def edge_report(rows, columns):
                     swept.setdefault(key, set()).add(value)
         verdicts = []
         for key, values in sorted(swept.items()):
-            numeric = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
+            numeric = [
+                v
+                for v in values
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
+            ]
             if len(numeric) < 2 or len(values) != len(numeric):
                 continue
             won = best["effective"].get(key)
@@ -229,13 +246,16 @@ def edge_report(rows, columns):
         for verdict in verdicts:
             lines.append(f"      {verdict}")
         if not verdicts:
-            lines.append("      (single point or non-numeric overrides -- nothing to bracket)")
+            lines.append(
+                "      (single point or non-numeric overrides -- nothing to bracket)"
+            )
         # A parameter that was never varied inside this condition produces no
         # verdict at all, so "everything bracketed" can hide an axis that simply
         # went untested -- which matters when the same axis moved the winner in
         # another condition.
         untested = sorted(
-            key for key, values in swept.items()
+            key
+            for key, values in swept.items()
             if len(values) == 1 and key in TUNABLE_KEYS
         )
         if untested:
@@ -244,12 +264,15 @@ def edge_report(rows, columns):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument(
-        "manifest", nargs="+",
+        "manifest",
+        nargs="+",
         help="one or more manifest.toml paths. Pass every round of a sweep at once: "
-             "a parameter is only bracketed with respect to all the values tried, so "
-             "judging convergence one round at a time re-flags ranges already closed.",
+        "a parameter is only bracketed with respect to all the values tried, so "
+        "judging convergence one round at a time re-flags ranges already closed.",
     )
     parser.add_argument("--metric-set", choices=sorted(METRIC_SETS), default="ctc")
     args = parser.parse_args()
@@ -269,27 +292,42 @@ def main():
                     "exp_uid": run["exp_uid"],
                     "overrides": run.get("overrides", {}),
                     "effective": run.get("effective", {}),
-                    "_metrics": load_metrics(metrics_path, columns) if metrics_path else None,
+                    "_metrics": load_metrics(metrics_path, columns)
+                    if metrics_path
+                    else None,
                 }
             )
 
     primary = columns[0][0]
     done = [row for row in rows if row["_metrics"] is not None]
     pending = [row for row in rows if row["_metrics"] is None]
-    done.sort(key=lambda r: (r["_metrics"].get(primary) is None, -(r["_metrics"].get(primary) or 0)))
+    done.sort(
+        key=lambda r: (
+            r["_metrics"].get(primary) is None,
+            -(r["_metrics"].get(primary) or 0),
+        )
+    )
 
     csv_path = manifest_paths[-1].parent / "results.csv"
     with open(csv_path, "w", newline="") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["condition", "label", "exp_uid", "overrides"] + [c[0] for c in columns])
+        writer.writerow(
+            ["condition", "label", "exp_uid", "overrides"] + [c[0] for c in columns]
+        )
         for row in done:
             writer.writerow(
-                [row["condition"], row["label"], row["exp_uid"],
-                 "; ".join(f"{k}={v}" for k, v in row["overrides"].items())]
+                [
+                    row["condition"],
+                    row["label"],
+                    row["exp_uid"],
+                    "; ".join(f"{k}={v}" for k, v in row["overrides"].items()),
+                ]
                 + [row["_metrics"].get(c[0]) for c in columns]
             )
 
-    header = f"{'condition':<16} {'label':<18} " + " ".join(f"{c[0]:>8}" for c in columns)
+    header = f"{'condition':<16} {'label':<18} " + " ".join(
+        f"{c[0]:>8}" for c in columns
+    )
     print(header)
     print("-" * len(header))
     for row in done:
@@ -303,8 +341,10 @@ def main():
         print(f"{row['condition']:<16} {row['label']:<18} " + " ".join(cells))
 
     if pending:
-        print(f"\n{len(pending)} run(s) with no metrics yet: "
-              + ", ".join(row["label"] for row in pending))
+        print(
+            f"\n{len(pending)} run(s) with no metrics yet: "
+            + ", ".join(row["label"] for row in pending)
+        )
 
     print("\nConvergence check (winner at range edge => keep sweeping):")
     for line in edge_report(rows, columns):

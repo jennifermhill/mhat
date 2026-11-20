@@ -24,6 +24,7 @@ Usage:
     python scripts/07_plotting/merge_ablation_f1aogm.py <spec.toml> \
         [--dataset mda231_02cells] [--output foo.png]
 """
+
 import argparse
 
 import matplotlib.pyplot as plt
@@ -34,17 +35,29 @@ import toml
 CONDITION_ORDER = ["baseline", "no_cohesion", "no_merges"]
 
 PALETTE = {
-    "baseline": "#000000",     # black
+    "baseline": "#000000",  # black
     "no_cohesion": "#009E73",  # bluish green
-    "no_merges": "#999999",    # gray
+    "no_merges": "#999999",  # gray
 }
 
 # (key, label, json_path, higher_is_better, unit_interval, fmt)
 METRICS = [
-    ("te", "Target effectiveness", ["TrackOverlapMetrics", "target_effectiveness"],
-     True, True, "{:.3f}"),
-    ("fn", "False-negative detections", ["F1AOGMMetrics", "Detection FN"],
-     False, False, "{:.0f}"),
+    (
+        "te",
+        "Target effectiveness",
+        ["TrackOverlapMetrics", "target_effectiveness"],
+        True,
+        True,
+        "{:.3f}",
+    ),
+    (
+        "fn",
+        "False-negative detections",
+        ["F1AOGMMetrics", "Detection FN"],
+        False,
+        False,
+        "{:.0f}",
+    ),
 ]
 
 
@@ -53,22 +66,27 @@ def load_values(table, cond):
     track_metrics = plot_spec.load_metrics(table, cond)
     if track_metrics is None:
         return None
-    return {key: float(plot_spec.walk_json_path(track_metrics, path))
-            for key, _, path, *_ in METRICS}
+    return {
+        key: float(plot_spec.walk_json_path(track_metrics, path))
+        for key, _, path, *_ in METRICS
+    }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", help="Path to the merge_ablation_f1aogm spec")
-    parser.add_argument("--dataset", default="mda231_02cells",
-                        help="Top-level dataset key in the TOML")
+    parser.add_argument(
+        "--dataset", default="mda231_02cells", help="Top-level dataset key in the TOML"
+    )
     parser.add_argument("--output", default=None, help="Override output PNG path")
     args = parser.parse_args()
 
     config = toml.load(args.config)
     if args.dataset not in config:
-        raise KeyError(f"dataset {args.dataset!r} not in {args.config}; "
-                       f"available: {list(config.keys())}")
+        raise KeyError(
+            f"dataset {args.dataset!r} not in {args.config}; "
+            f"available: {list(config.keys())}"
+        )
     table = config[args.dataset]
     conditions = table["conditions"]
 
@@ -97,8 +115,15 @@ def main():
 
         top = 1.0 if unit_interval else 1.18 * max(heights)
         for bar, v in zip(bars, heights, strict=True):
-            ax.text(bar.get_x() + bar.get_width() / 2, v + 0.012 * top, fmt.format(v),
-                    ha="center", va="bottom", fontsize=12, color="#333333")
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                v + 0.012 * top,
+                fmt.format(v),
+                ha="center",
+                va="bottom",
+                fontsize=12,
+                color="#333333",
+            )
 
         ax.set_xticks(x)
         ax.set_xticklabels([lbl for lbl, _, _ in rows], fontsize=13)

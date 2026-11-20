@@ -112,7 +112,9 @@ def classify_gt_edges(matched, pred_data_dir):
         cand_edges = np.load(cand_edges_path)
         cand_edge_set = set(map(tuple, cand_edges))
         fn_in_cand = [e for e in fn_edges_both_matched if (e[2], e[3]) in cand_edge_set]
-        fn_not_in_cand = [e for e in fn_edges_both_matched if (e[2], e[3]) not in cand_edge_set]
+        fn_not_in_cand = [
+            e for e in fn_edges_both_matched if (e[2], e[3]) not in cand_edge_set
+        ]
         have_candidates = True
     else:
         fn_in_cand = fn_edges_both_matched
@@ -131,16 +133,27 @@ def classify_gt_edges(matched, pred_data_dir):
 
 def collect_tp_attrs(tp_edges, raw_pred_graph, names):
     """Edge attributes of TP edges, read off the solution graph."""
-    attrs = {"drift_dist": [], "area_diff": [], "intensity_diff": [],
-             "node_dist": [], "flow_mag": []}
+    attrs = {
+        "drift_dist": [],
+        "area_diff": [],
+        "intensity_diff": [],
+        "node_dist": [],
+        "flow_mag": [],
+    }
     for _, _, pred_u, pred_v in tp_edges:
-        edata = raw_pred_graph[pred_u][pred_v] if raw_pred_graph.has_edge(pred_u, pred_v) else {}
+        edata = (
+            raw_pred_graph[pred_u][pred_v]
+            if raw_pred_graph.has_edge(pred_u, pred_v)
+            else {}
+        )
         for attr in ("drift_dist", "area_diff", "intensity_diff"):
             attrs[attr].append(edata.get(attr, np.nan))
 
         nu = raw_pred_graph.nodes[pred_u]
         nv = raw_pred_graph.nodes[pred_v]
-        attrs["node_dist"].append(linalg.norm(_node_pos(nv, names) - _node_pos(nu, names)))
+        attrs["node_dist"].append(
+            linalg.norm(_node_pos(nv, names) - _node_pos(nu, names))
+        )
         attrs["flow_mag"].append(linalg.norm(nu["flow"]) if "flow" in nu else np.nan)
 
     return {k: np.array(v, dtype=float) for k, v in attrs.items()}
@@ -152,8 +165,13 @@ def collect_fn_attrs(fn_edges, raw_pred_graph, names):
     The edge does not exist in the solution graph, so drift/area/intensity are
     reconstructed the same way the candidate graph would have computed them.
     """
-    attrs = {"node_dist": [], "area_diff": [], "intensity_diff": [],
-             "flow_mag": [], "drift_dist": []}
+    attrs = {
+        "node_dist": [],
+        "area_diff": [],
+        "intensity_diff": [],
+        "flow_mag": [],
+        "drift_dist": [],
+    }
     for _, _, pred_u, pred_v in fn_edges:
         nu = raw_pred_graph.nodes[pred_u]
         nv = raw_pred_graph.nodes[pred_v]
@@ -221,18 +239,33 @@ def _append_edge_attrs(attrs, graph, u, v, names):
     attrs["flow_mag"].append(linalg.norm(nu["flow"]) if "flow" in nu else np.nan)
 
 
-def collect_substitute_attrs(fn_edges, raw_pred_graph, run_config, names, report,
-                             have_candidates=True):
+def collect_substitute_attrs(
+    fn_edges, raw_pred_graph, run_config, names, report, have_candidates=True
+):
     """What the solution picked *instead* of each ILP-rejected FN edge.
 
     For every FN edge (pred_u, pred_v) this collects the outgoing edge actually
     taken from pred_u and the incoming edge actually taken into pred_v, along
     with the ILP costs of both, so the two can be compared directly.
     """
-    outgoing = {"drift_dist": [], "area_diff": [], "intensity_diff": [],
-                "node_dist": [], "flow_mag": [], "edge_cost": [], "target_node_cost": []}
-    incoming = {"drift_dist": [], "area_diff": [], "intensity_diff": [],
-                "node_dist": [], "flow_mag": [], "edge_cost": [], "source_node_cost": []}
+    outgoing = {
+        "drift_dist": [],
+        "area_diff": [],
+        "intensity_diff": [],
+        "node_dist": [],
+        "flow_mag": [],
+        "edge_cost": [],
+        "target_node_cost": [],
+    }
+    incoming = {
+        "drift_dist": [],
+        "area_diff": [],
+        "intensity_diff": [],
+        "node_dist": [],
+        "flow_mag": [],
+        "edge_cost": [],
+        "source_node_cost": [],
+    }
     fn_costs = {"edge_cost": [], "target_node_cost": [], "source_node_cost": []}
     n_no_outgoing = 0
     n_no_incoming = 0
@@ -246,17 +279,27 @@ def collect_substitute_attrs(fn_edges, raw_pred_graph, run_config, names, report
         pos_v = _node_pos(nv, names)
         flow_u = np.array(nu.get("flow", np.zeros(len(names))), dtype=float)
         fn_drift = linalg.norm(pos_u + flow_u - pos_v)
-        fn_edge_cost = run_config.get("drift_weight", 0) * fn_drift + run_config.get("drift_constant", 0)
+        fn_edge_cost = run_config.get("drift_weight", 0) * fn_drift + run_config.get(
+            "drift_constant", 0
+        )
         fn_costs["edge_cost"].append(fn_edge_cost)
-        fn_costs["target_node_cost"].append(compute_node_ilp_cost(run_config, raw_pred_graph, pred_v))
-        fn_costs["source_node_cost"].append(compute_node_ilp_cost(run_config, raw_pred_graph, pred_u))
+        fn_costs["target_node_cost"].append(
+            compute_node_ilp_cost(run_config, raw_pred_graph, pred_v)
+        )
+        fn_costs["source_node_cost"].append(
+            compute_node_ilp_cost(run_config, raw_pred_graph, pred_u)
+        )
 
         out_edges = list(raw_pred_graph.successors(pred_u))
         if out_edges:
             succ = out_edges[0]
             _append_edge_attrs(outgoing, raw_pred_graph, pred_u, succ, names)
-            outgoing["edge_cost"].append(compute_edge_ilp_cost(run_config, raw_pred_graph, pred_u, succ))
-            outgoing["target_node_cost"].append(compute_node_ilp_cost(run_config, raw_pred_graph, succ))
+            outgoing["edge_cost"].append(
+                compute_edge_ilp_cost(run_config, raw_pred_graph, pred_u, succ)
+            )
+            outgoing["target_node_cost"].append(
+                compute_node_ilp_cost(run_config, raw_pred_graph, succ)
+            )
         else:
             n_no_outgoing += 1
 
@@ -264,16 +307,24 @@ def collect_substitute_attrs(fn_edges, raw_pred_graph, run_config, names, report
         if in_edges:
             pred = in_edges[0]
             _append_edge_attrs(incoming, raw_pred_graph, pred, pred_v, names)
-            incoming["edge_cost"].append(compute_edge_ilp_cost(run_config, raw_pred_graph, pred, pred_v))
-            incoming["source_node_cost"].append(compute_node_ilp_cost(run_config, raw_pred_graph, pred))
+            incoming["edge_cost"].append(
+                compute_edge_ilp_cost(run_config, raw_pred_graph, pred, pred_v)
+            )
+            incoming["source_node_cost"].append(
+                compute_node_ilp_cost(run_config, raw_pred_graph, pred)
+            )
         else:
             n_no_incoming += 1
 
     label = "ILP-rejected FN edges" if have_candidates else "FN edges"
     report.line("")
     report.line(f"Substitute edge analysis ({len(fn_edges)} {label}):")
-    report.line(f"  pred_u has no outgoing edge (track ends): {n_no_outgoing}/{len(fn_edges)}")
-    report.line(f"  pred_v has no incoming edge (track starts): {n_no_incoming}/{len(fn_edges)}")
+    report.line(
+        f"  pred_u has no outgoing edge (track ends): {n_no_outgoing}/{len(fn_edges)}"
+    )
+    report.line(
+        f"  pred_v has no incoming edge (track starts): {n_no_incoming}/{len(fn_edges)}"
+    )
 
     return {
         "outgoing": {k: np.array(v, dtype=float) for k, v in outgoing.items()},
@@ -287,10 +338,15 @@ def collect_substitute_attrs(fn_edges, raw_pred_graph, run_config, names, report
 def _print_attr_comparison(report, tp_attrs, fn_attrs, tp_gt_dists, fn_gt_dists):
     report.line("")
     report.line("=" * 90)
-    report.line(f"Edge Attribute Comparison: TP ({len(tp_gt_dists)}) vs FN ({len(fn_gt_dists)}) edges")
+    report.line(
+        f"Edge Attribute Comparison: TP ({len(tp_gt_dists)}) vs "
+        f"FN ({len(fn_gt_dists)}) edges"
+    )
     report.line("=" * 90)
-    report.line(f"{'Attribute':<20} {'TP Mean':>10} {'TP Std':>10} {'TP Med':>10} "
-                f"{'FN Mean':>10} {'FN Std':>10} {'FN Med':>10}")
+    report.line(
+        f"{'Attribute':<20} {'TP Mean':>10} {'TP Std':>10} {'TP Med':>10} "
+        f"{'FN Mean':>10} {'FN Std':>10} {'FN Med':>10}"
+    )
     report.line("-" * 90)
 
     def row(label, tp_vals, fn_vals):
@@ -298,8 +354,10 @@ def _print_attr_comparison(report, tp_attrs, fn_attrs, tp_gt_dists, fn_gt_dists)
         fn_s = _stats(fn_vals)
         if tp_s is None or fn_s is None:
             return
-        report.line(f"{label:<20} {tp_s[0]:>10.3f} {tp_s[1]:>10.3f} {tp_s[2]:>10.3f} "
-                    f"{fn_s[0]:>10.3f} {fn_s[1]:>10.3f} {fn_s[2]:>10.3f}")
+        report.line(
+            f"{label:<20} {tp_s[0]:>10.3f} {tp_s[1]:>10.3f} {tp_s[2]:>10.3f} "
+            f"{fn_s[0]:>10.3f} {fn_s[1]:>10.3f} {fn_s[2]:>10.3f}"
+        )
 
     row("GT node dist", tp_gt_dists, fn_gt_dists)
     row("Pred node dist", tp_attrs.get("node_dist", []), fn_attrs.get("node_dist", []))
@@ -310,8 +368,9 @@ def _print_attr_comparison(report, tp_attrs, fn_attrs, tp_gt_dists, fn_gt_dists)
     report.line("=" * 90)
 
 
-def _print_substitute_comparison(report, substitute_attrs, fn_ilp_attrs, n_fn_both_matched,
-                                 have_candidates=True):
+def _print_substitute_comparison(
+    report, substitute_attrs, fn_ilp_attrs, n_fn_both_matched, have_candidates=True
+):
     out = substitute_attrs["outgoing"]
     inc = substitute_attrs["incoming"]
     n_out = len(out["node_dist"])
@@ -323,10 +382,16 @@ def _print_substitute_comparison(report, substitute_attrs, fn_ilp_attrs, n_fn_bo
     label = "ILP-rejected FN edges" if have_candidates else "FN edges"
     report.line("")
     report.line("=" * 100)
-    report.line(f"Substitute Edges: what the solution picked INSTEAD of the {n_considered} {label}")
+    report.line(
+        "Substitute Edges: what the solution picked INSTEAD of the "
+        f"{n_considered} {label}"
+    )
     report.line("=" * 100)
-    report.line(f"{'Attribute':<20} {'FN Mean':>10} {'Out Mean':>10} {'Out Std':>10} {'Out Med':>10} "
-                f"{'In Mean':>10} {'In Std':>10} {'In Med':>10}")
+    report.line(
+        f"{'Attribute':<20} {'FN Mean':>10} "
+        f"{'Out Mean':>10} {'Out Std':>10} {'Out Med':>10} "
+        f"{'In Mean':>10} {'In Std':>10} {'In Med':>10}"
+    )
     report.line("-" * 100)
 
     def fmt(value):
@@ -338,15 +403,23 @@ def _print_substitute_comparison(report, substitute_attrs, fn_ilp_attrs, n_fn_bo
         in_s = _stats(inc.get(attr, []))
         report.line(
             f"{attr:<20} {fmt(fn_s[0] if fn_s else None):>10} "
-            f"{fmt(out_s[0] if out_s else None):>10} {fmt(out_s[1] if out_s else None):>10} "
+            f"{fmt(out_s[0] if out_s else None):>10} "
+            f"{fmt(out_s[1] if out_s else None):>10} "
             f"{fmt(out_s[2] if out_s else None):>10} "
-            f"{fmt(in_s[0] if in_s else None):>10} {fmt(in_s[1] if in_s else None):>10} "
+            f"{fmt(in_s[0] if in_s else None):>10} "
+            f"{fmt(in_s[1] if in_s else None):>10} "
             f"{fmt(in_s[2] if in_s else None):>10}"
         )
 
     report.line("=" * 100)
-    report.line(f"  pred_u has no outgoing edge (track ends): {substitute_attrs['n_no_outgoing']}/{n_fn_both_matched}")
-    report.line(f"  pred_v has no incoming edge (track starts): {substitute_attrs['n_no_incoming']}/{n_fn_both_matched}")
+    report.line(
+        "  pred_u has no outgoing edge (track ends): "
+        f"{substitute_attrs['n_no_outgoing']}/{n_fn_both_matched}"
+    )
+    report.line(
+        "  pred_v has no incoming edge (track starts): "
+        f"{substitute_attrs['n_no_incoming']}/{n_fn_both_matched}"
+    )
 
 
 def _print_cost_comparison(report, substitute_attrs):
@@ -368,8 +441,10 @@ def _print_cost_comparison(report, substitute_attrs):
     report.line("=" * 100)
     report.line("ILP Cost Comparison: FN edge (correct) vs Substitute edges")
     report.line("=" * 100)
-    report.line(f"{'Cost component':<25} {'FN Mean':>12} {'FN Med':>12} {'Sub Out Mean':>12} "
-                f"{'Sub Out Med':>12} {'Sub In Mean':>12} {'Sub In Med':>12}")
+    report.line(
+        f"{'Cost component':<25} {'FN Mean':>12} {'FN Med':>12} {'Sub Out Mean':>12} "
+        f"{'Sub Out Med':>12} {'Sub In Mean':>12} {'Sub In Med':>12}"
+    )
     report.line("-" * 100)
 
     def _fmt(arr):
@@ -381,35 +456,59 @@ def _print_cost_comparison(report, substitute_attrs):
     fm, fmd = _fmt(fn_ec)
     om, omd = _fmt(out_ec)
     im, imd = _fmt(inc_ec)
-    report.line(f"{'Edge cost':<25} {fm:>12} {fmd:>12} {om:>12} {omd:>12} {im:>12} {imd:>12}")
+    report.line(
+        f"{'Edge cost':<25} {fm:>12} {fmd:>12} {om:>12} {omd:>12} {im:>12} {imd:>12}"
+    )
 
     fm, fmd = _fmt(fn_tnc)
     om, omd = _fmt(out_tnc)
-    report.line(f"{'Target node cost':<25} {fm:>12} {fmd:>12} {om:>12} {omd:>12} {'-':>12} {'-':>12}")
+    report.line(
+        f"{'Target node cost':<25} {fm:>12} {fmd:>12} "
+        f"{om:>12} {omd:>12} {'-':>12} {'-':>12}"
+    )
 
     fm, fmd = _fmt(fn_snc)
     im, imd = _fmt(inc_snc)
-    report.line(f"{'Source node cost':<25} {fm:>12} {fmd:>12} {'-':>12} {'-':>12} {im:>12} {imd:>12}")
+    report.line(
+        f"{'Source node cost':<25} {fm:>12} {fmd:>12} "
+        f"{'-':>12} {'-':>12} {im:>12} {imd:>12}"
+    )
 
     if len(fn_ec) and len(out_ec) and len(fn_tnc) and len(out_tnc):
         fn_total_out = fn_ec + fn_tnc
         out_total = out_ec + out_tnc
-        report.line(f"{'Edge+target (out)':<25} {fn_total_out.mean():>12.1f} {np.median(fn_total_out):>12.1f} "
-                    f"{out_total.mean():>12.1f} {np.median(out_total):>12.1f} {'-':>12} {'-':>12}")
+        report.line(
+            f"{'Edge+target (out)':<25} {fn_total_out.mean():>12.1f} "
+            f"{np.median(fn_total_out):>12.1f} "
+            f"{out_total.mean():>12.1f} {np.median(out_total):>12.1f} "
+            f"{'-':>12} {'-':>12}"
+        )
 
     if len(fn_ec) and len(inc_ec) and len(fn_snc) and len(inc_snc):
         fn_total_in = fn_ec + fn_snc
         inc_total = inc_ec + inc_snc
-        report.line(f"{'Edge+source (in)':<25} {fn_total_in.mean():>12.1f} {np.median(fn_total_in):>12.1f} "
-                    f"{'-':>12} {'-':>12} {inc_total.mean():>12.1f} {np.median(inc_total):>12.1f}")
+        report.line(
+            f"{'Edge+source (in)':<25} {fn_total_in.mean():>12.1f} "
+            f"{np.median(fn_total_in):>12.1f} "
+            f"{'-':>12} {'-':>12} "
+            f"{inc_total.mean():>12.1f} {np.median(inc_total):>12.1f}"
+        )
 
     report.line("=" * 100)
 
 
-def plot_edge_histograms(tp_attrs, fn_ilp_attrs, substitute_attrs, run_config,
-                         output_dir, raw_pred_graph, tp_pred_edges):
+def plot_edge_histograms(
+    tp_attrs,
+    fn_ilp_attrs,
+    substitute_attrs,
+    run_config,
+    output_dir,
+    raw_pred_graph,
+    tp_pred_edges,
+):
     """Save per-attribute histograms of correct vs incorrect vs substitute edges."""
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -431,8 +530,9 @@ def plot_edge_histograms(tp_attrs, fn_ilp_attrs, substitute_attrs, run_config,
         weight = run_config.get(w_key, 0.0)
         constant = run_config.get(c_key, 0.0)
 
-        correct = np.concatenate([tp_attrs.get(attr, np.array([])),
-                                  fn_ilp_attrs.get(attr, np.array([]))])
+        correct = np.concatenate(
+            [tp_attrs.get(attr, np.array([])), fn_ilp_attrs.get(attr, np.array([]))]
+        )
         correct = correct[np.isfinite(correct)]
         if correct.size == 0:
             continue
@@ -448,19 +548,45 @@ def plot_edge_histograms(tp_attrs, fn_ilp_attrs, substitute_attrs, run_config,
         bw = (bins[1] - bins[0]) * 0.3
 
         fig, ax = plt.subplots(figsize=(8, 5))
-        ax.bar(bins[:-1], np.histogram(correct, bins=bins)[0], width=bw, align="edge",
-               alpha=0.8, label=f"Correct (n={len(correct)})", color="steelblue")
+        ax.bar(
+            bins[:-1],
+            np.histogram(correct, bins=bins)[0],
+            width=bw,
+            align="edge",
+            alpha=0.8,
+            label=f"Correct (n={len(correct)})",
+            color="steelblue",
+        )
         if incorr.size:
-            ax.bar(bins[:-1] + bw, np.histogram(incorr, bins=bins)[0], width=bw, align="edge",
-                   alpha=0.8, label=f"All incorrect (n={len(incorr)})", color="gray")
+            ax.bar(
+                bins[:-1] + bw,
+                np.histogram(incorr, bins=bins)[0],
+                width=bw,
+                align="edge",
+                alpha=0.8,
+                label=f"All incorrect (n={len(incorr)})",
+                color="gray",
+            )
         if sub.size:
-            ax.bar(bins[:-1] + 2 * bw, np.histogram(sub, bins=bins)[0], width=bw, align="edge",
-                   alpha=0.8, label=f"Substitute (n={len(sub)})", color="salmon")
+            ax.bar(
+                bins[:-1] + 2 * bw,
+                np.histogram(sub, bins=bins)[0],
+                width=bw,
+                align="edge",
+                alpha=0.8,
+                label=f"Substitute (n={len(sub)})",
+                color="salmon",
+            )
 
         if weight != 0:
             breakeven_attr = -constant / weight
-            ax.axvline(breakeven_attr, color="black", linestyle="--", linewidth=1.5,
-                       label=f"Break-even ({breakeven_attr:.1f})")
+            ax.axvline(
+                breakeven_attr,
+                color="black",
+                linestyle="--",
+                linewidth=1.5,
+                label=f"Break-even ({breakeven_attr:.1f})",
+            )
 
         ax.set_xlabel(attr)
         ax.set_ylabel("# of edges")
@@ -480,21 +606,46 @@ def plot_edge_histograms(tp_attrs, fn_ilp_attrs, substitute_attrs, run_config,
         sub_cost = weight * sub + constant
         incorr_cost = weight * incorr + constant
 
-        all_costs = np.concatenate([a for a in (correct_cost, incorr_cost, sub_cost) if a.size > 0])
+        all_costs = np.concatenate(
+            [a for a in (correct_cost, incorr_cost, sub_cost) if a.size > 0]
+        )
         bins_c = np.histogram_bin_edges(all_costs, bins=30)
         bw_c = (bins_c[1] - bins_c[0]) * 0.3
 
         fig, ax = plt.subplots(figsize=(8, 5))
-        ax.bar(bins_c[:-1], np.histogram(correct_cost, bins=bins_c)[0], width=bw_c, align="edge",
-               alpha=0.8, label=f"Correct (n={len(correct_cost)})", color="steelblue")
+        ax.bar(
+            bins_c[:-1],
+            np.histogram(correct_cost, bins=bins_c)[0],
+            width=bw_c,
+            align="edge",
+            alpha=0.8,
+            label=f"Correct (n={len(correct_cost)})",
+            color="steelblue",
+        )
         if incorr_cost.size:
-            ax.bar(bins_c[:-1] + bw_c, np.histogram(incorr_cost, bins=bins_c)[0], width=bw_c,
-                   align="edge", alpha=0.8, label=f"All incorrect (n={len(incorr_cost)})", color="gray")
+            ax.bar(
+                bins_c[:-1] + bw_c,
+                np.histogram(incorr_cost, bins=bins_c)[0],
+                width=bw_c,
+                align="edge",
+                alpha=0.8,
+                label=f"All incorrect (n={len(incorr_cost)})",
+                color="gray",
+            )
         if sub_cost.size:
-            ax.bar(bins_c[:-1] + 2 * bw_c, np.histogram(sub_cost, bins=bins_c)[0], width=bw_c,
-                   align="edge", alpha=0.8, label=f"Substitute (n={len(sub_cost)})", color="salmon")
+            ax.bar(
+                bins_c[:-1] + 2 * bw_c,
+                np.histogram(sub_cost, bins=bins_c)[0],
+                width=bw_c,
+                align="edge",
+                alpha=0.8,
+                label=f"Substitute (n={len(sub_cost)})",
+                color="salmon",
+            )
 
-        ax.axvline(0, color="black", linestyle="--", linewidth=1.5, label="Break-even (cost=0)")
+        ax.axvline(
+            0, color="black", linestyle="--", linewidth=1.5, label="Break-even (cost=0)"
+        )
         ax.set_xlabel(f"{attr} cost (w={weight}, c={constant})")
         ax.set_ylabel("# of edges")
         ax.set_title(f"{attr} cost distribution: correct vs incorrect vs substitute")
@@ -508,8 +659,9 @@ def plot_edge_histograms(tp_attrs, fn_ilp_attrs, substitute_attrs, run_config,
     return written
 
 
-def analyze_fn_edges(matched, pred_data_dir, run_config, output_dir=None, plots=True,
-                     echo=True):
+def analyze_fn_edges(
+    matched, pred_data_dir, run_config, output_dir=None, plots=True, echo=True
+):
     """Compare missed (FN) GT edges against matched (TP) and substitute edges.
 
     Args:
@@ -545,10 +697,14 @@ def analyze_fn_edges(matched, pred_data_dir, run_config, output_dir=None, plots=
     report.line(f"  FN edges (both nodes matched, edge missing): {len(fn_both)}")
     if classes["have_candidates"]:
         report.line(f"    - Were candidates but ILP rejected: {len(fn_in_cand)}")
-        report.line(f"    - Never candidates (graph construction): {len(fn_not_in_cand)}")
+        report.line(
+            f"    - Never candidates (graph construction): {len(fn_not_in_cand)}"
+        )
     else:
-        report.line("    - candidate_edges.npy not found; cannot split ILP-rejected "
-                    "vs never-a-candidate")
+        report.line(
+            "    - candidate_edges.npy not found; cannot split ILP-rejected "
+            "vs never-a-candidate"
+        )
     report.line(f"  FN edges (node unmatched): {len(fn_unmatched)}")
     report.line(f"  Total GT edges: {total_gt_edges}")
 
@@ -557,29 +713,51 @@ def analyze_fn_edges(matched, pred_data_dir, run_config, output_dir=None, plots=
     fn_ilp_attrs = collect_fn_attrs(fn_in_cand, raw_pred_graph, names)
 
     gt_graph = matched.gt_graph.graph
-    tp_gt_dists = np.array([
-        linalg.norm(np.array(gt_graph.nodes[v]["pos"]) - np.array(gt_graph.nodes[u]["pos"]))
-        for u, v, _, _ in tp_edges
-    ])
-    fn_gt_dists = np.array([
-        linalg.norm(np.array(gt_graph.nodes[v]["pos"]) - np.array(gt_graph.nodes[u]["pos"]))
-        for u, v, _, _ in fn_both
-    ])
+    tp_gt_dists = np.array(
+        [
+            linalg.norm(
+                np.array(gt_graph.nodes[v]["pos"]) - np.array(gt_graph.nodes[u]["pos"])
+            )
+            for u, v, _, _ in tp_edges
+        ]
+    )
+    fn_gt_dists = np.array(
+        [
+            linalg.norm(
+                np.array(gt_graph.nodes[v]["pos"]) - np.array(gt_graph.nodes[u]["pos"])
+            )
+            for u, v, _, _ in fn_both
+        ]
+    )
 
-    substitute_attrs = collect_substitute_attrs(fn_in_cand, raw_pred_graph, run_config,
-                                                names, report,
-                                                have_candidates=classes["have_candidates"])
+    substitute_attrs = collect_substitute_attrs(
+        fn_in_cand,
+        raw_pred_graph,
+        run_config,
+        names,
+        report,
+        have_candidates=classes["have_candidates"],
+    )
 
     _print_attr_comparison(report, tp_attrs, fn_attrs, tp_gt_dists, fn_gt_dists)
-    _print_substitute_comparison(report, substitute_attrs, fn_ilp_attrs, len(fn_both),
-                                 have_candidates=classes["have_candidates"])
+    _print_substitute_comparison(
+        report,
+        substitute_attrs,
+        fn_ilp_attrs,
+        len(fn_both),
+        have_candidates=classes["have_candidates"],
+    )
     _print_cost_comparison(report, substitute_attrs)
 
     summary = {
         "n_tp_edges": len(tp_edges),
         "n_fn_edges_both_matched": len(fn_both),
-        "n_fn_edges_ilp_rejected": len(fn_in_cand) if classes["have_candidates"] else None,
-        "n_fn_edges_never_candidate": len(fn_not_in_cand) if classes["have_candidates"] else None,
+        "n_fn_edges_ilp_rejected": len(fn_in_cand)
+        if classes["have_candidates"]
+        else None,
+        "n_fn_edges_never_candidate": len(fn_not_in_cand)
+        if classes["have_candidates"]
+        else None,
         "n_fn_edges_node_unmatched": len(fn_unmatched),
         "n_gt_edges": total_gt_edges,
         "n_fn_track_ends": substitute_attrs["n_no_outgoing"],
@@ -597,8 +775,13 @@ def analyze_fn_edges(matched, pred_data_dir, run_config, output_dir=None, plots=
         if plots:
             tp_pred_edges = {(pu, pv) for _, _, pu, pv in tp_edges}
             summary["plots"] = plot_edge_histograms(
-                tp_attrs, fn_ilp_attrs, substitute_attrs, run_config,
-                output_dir, raw_pred_graph, tp_pred_edges,
+                tp_attrs,
+                fn_ilp_attrs,
+                substitute_attrs,
+                run_config,
+                output_dir,
+                raw_pred_graph,
+                tp_pred_edges,
             )
             report.line("")
             report.line(f"Histograms saved to {output_dir}")
@@ -624,9 +807,12 @@ def _label_centroids(frame, scale_spatial):
     labels = labels[labels != 0]
     if labels.size == 0:
         return labels, np.empty((0, frame.ndim))
-    centroids = center_of_mass(np.ones_like(frame, dtype=np.uint8), labels=frame,
-                               index=labels)
-    return labels, np.asarray(centroids, dtype=float) * np.asarray(scale_spatial, dtype=float)
+    centroids = center_of_mass(
+        np.ones_like(frame, dtype=np.uint8), labels=frame, index=labels
+    )
+    return labels, np.asarray(centroids, dtype=float) * np.asarray(
+        scale_spatial, dtype=float
+    )
 
 
 def _nearest(labels, centroids, pos):
@@ -638,8 +824,16 @@ def _nearest(labels, centroids, pos):
     return int(labels[idx]), float(dists[idx])
 
 
-def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
-                     proximity_threshold=None, max_listed=None, echo=True):
+def analyze_fn_nodes(
+    matched,
+    config,
+    pred_data_dir,
+    seg_dir,
+    output_dir=None,
+    proximity_threshold=None,
+    max_listed=None,
+    echo=True,
+):
     """Classify unmatched GT nodes as segmentation / solver / matcher misses.
 
     For each GT node with no predicted match, this looks for the nearest
@@ -669,8 +863,9 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
     pred_data_dir = Path(pred_data_dir)
     if proximity_threshold is None:
         proximity_threshold = float(
-            config.get("fn_proximity_threshold",
-                       config.get("point_threshold", 20.0) or 20.0)
+            config.get(
+                "fn_proximity_threshold", config.get("point_threshold", 20.0) or 20.0
+            )
         )
 
     report = Report("FN node analysis", echo=echo)
@@ -689,10 +884,16 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
         report.line("No unmatched GT nodes - nothing to classify.")
         if output_dir is not None:
             report.write(Path(output_dir) / "fn_nodes_report.txt")
-        return {"n_gt_nodes": gt_graph.number_of_nodes(), "n_fn_nodes": 0,
-                "n_segmentation_miss": 0, "n_solver_miss": 0, "n_matcher_miss": 0,
-                "n_unclassified": 0, "proximity_threshold": proximity_threshold,
-                "fn_nodes": []}
+        return {
+            "n_gt_nodes": gt_graph.number_of_nodes(),
+            "n_fn_nodes": 0,
+            "n_segmentation_miss": 0,
+            "n_solver_miss": 0,
+            "n_matcher_miss": 0,
+            "n_unclassified": 0,
+            "proximity_threshold": proximity_threshold,
+            "fn_nodes": [],
+        }
 
     # Only the timepoints holding FN nodes need their centroids computed.
     fn_by_time = {}
@@ -709,8 +910,10 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
         except (KeyError, FileNotFoundError, ValueError) as e:
             report.line(f"Could not open candidate fragments at {seg_zarr_path}: {e}")
     else:
-        report.line("No seg_result in the tracking config; skipping fragment lookup "
-                    "(solver vs segmentation misses cannot be separated).")
+        report.line(
+            "No seg_result in the tracking config; skipping fragment lookup "
+            "(solver vs segmentation misses cannot be separated)."
+        )
 
     # Solution segmentation.
     solution_seg = None
@@ -718,8 +921,10 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
     if pred_seg_path.exists():
         solution_seg = zarr.open(str(pred_seg_path), mode="r")
     else:
-        report.line(f"No {pred_seg_path}; falling back to solution node positions "
-                    "for the matcher-miss test.")
+        report.line(
+            f"No {pred_seg_path}; falling back to solution node positions "
+            "for the matcher-miss test."
+        )
 
     scale_spatial = None
     if solution_seg is not None or fragments is not None:
@@ -729,17 +934,23 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
         # The GT positions are already in world units; recover the spatial scale
         # from the geff axes of the prediction.
         _, metadata = geff.read(pred_data_dir / "pred_tracks.zarr")
-        axes_scale = [a.scale if a.scale is not None else 1.0 for a in (metadata.axes or [])]
+        axes_scale = [
+            a.scale if a.scale is not None else 1.0 for a in (metadata.axes or [])
+        ]
         scale_spatial = axes_scale[-ndim:] if len(axes_scale) >= ndim else [1.0] * ndim
         if pos_len != ndim:
-            report.line(f"GT positions are {pos_len}D but segmentation is {ndim}D; "
-                        "skipping segmentation-based classification.")
+            report.line(
+                f"GT positions are {pos_len}D but segmentation is {ndim}D; "
+                "skipping segmentation-based classification."
+            )
             fragments = solution_seg = None
 
     # Predicted (solution graph) node positions per timepoint.
     pred_pos_by_time = {}
     for pnode, pdata in pred_graph.nodes(data=True):
-        pred_pos_by_time.setdefault(int(pdata["time"]), []).append((pnode, np.array(pdata["pos"])))
+        pred_pos_by_time.setdefault(int(pdata["time"]), []).append(
+            (pnode, np.array(pdata["pos"]))
+        )
 
     seg_miss, solver_miss, matcher_miss, unclassified = [], [], [], []
 
@@ -753,7 +964,9 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
 
         pred_entries = pred_pos_by_time.get(t, [])
         pred_ids = [p[0] for p in pred_entries]
-        pred_positions = np.array([p[1] for p in pred_entries]) if pred_entries else np.empty((0, 1))
+        pred_positions = (
+            np.array([p[1] for p in pred_entries]) if pred_entries else np.empty((0, 1))
+        )
 
         for node in fn_by_time[t]:
             pos = np.array(gt_graph.nodes[node]["pos"], dtype=float)
@@ -765,11 +978,15 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
             else:
                 nearest_pred_node, nearest_pred_dist = None, float("inf")
 
-            nearest_frag_lab, nearest_frag_dist = _nearest(frag_labels, frag_centroids, pos)
+            nearest_frag_lab, nearest_frag_dist = _nearest(
+                frag_labels, frag_centroids, pos
+            )
             nearest_sol_lab, nearest_sol_dist = _nearest(sol_labels, sol_centroids, pos)
 
             # Without a solution segmentation, use the solution graph positions.
-            sol_dist = nearest_sol_dist if solution_seg is not None else nearest_pred_dist
+            sol_dist = (
+                nearest_sol_dist if solution_seg is not None else nearest_pred_dist
+            )
 
             info = {
                 "node": node,
@@ -802,33 +1019,47 @@ def analyze_fn_nodes(matched, config, pred_data_dir, seg_dir, output_dir=None,
     report.line("")
     report.line("=== FN Node Classification ===")
     report.line(f"  Segmentation miss (no candidate at GT location): {len(seg_miss)}")
-    report.line(f"  Solver miss (candidate exists, not selected):    {len(solver_miss)}")
-    report.line(f"  Matcher miss (selected, not matched):            {len(matcher_miss)}")
+    report.line(
+        f"  Solver miss (candidate exists, not selected):    {len(solver_miss)}"
+    )
+    report.line(
+        f"  Matcher miss (selected, not matched):            {len(matcher_miss)}"
+    )
     if unclassified:
-        report.line(f"  Unclassified (no candidate fragments available):  {len(unclassified)}")
+        report.line(
+            f"  Unclassified (no candidate fragments available):  {len(unclassified)}"
+        )
 
     def _section(title, items):
         if not items:
             return
         report.line("")
         report.line(f"--- {title} ---")
-        report.line(f"  {'Node':<10} {'t':<5} {'Track':<8} {'Frag Dist':>10} {'Sol Dist':>10} "
-                    f"{'Pred Dist':>10}  {'Frag':<10} {'Sol':<10} {'Pred'}")
+        report.line(
+            f"  {'Node':<10} {'t':<5} {'Track':<8} {'Frag Dist':>10} {'Sol Dist':>10} "
+            f"{'Pred Dist':>10}  {'Frag':<10} {'Sol':<10} {'Pred'}"
+        )
         report.line("  " + "-" * 100)
         listed = items if max_listed is None else items[:max_listed]
         for info in listed:
             report.line(
-                f"  {str(info['node']):<10} {info['time']:<5} {str(info['track_id']):<8} "
+                f"  {info['node']!s:<10} {info['time']:<5} {info['track_id']!s:<8} "
                 f"{info['nearest_frag_dist']:>10.1f} {info['nearest_sol_dist']:>10.1f} "
                 f"{info['nearest_pred_dist']:>10.1f}  "
-                f"{str(info['nearest_frag_label']):<10} {str(info['nearest_sol_label']):<10} "
-                f"{str(info['nearest_pred_node'])}"
+                f"{info['nearest_frag_label']!s:<10} {info['nearest_sol_label']!s:<10} "
+                f"{info['nearest_pred_node']!s}"
             )
         if max_listed is not None and len(items) > max_listed:
             report.line(f"  ... {len(items) - max_listed} more")
 
-    _section(f"Segmentation misses (nearest fragment >= {proximity_threshold})", seg_miss)
-    _section(f"Solver misses (fragment < {proximity_threshold}, solution >= {proximity_threshold})", solver_miss)
+    _section(
+        f"Segmentation misses (nearest fragment >= {proximity_threshold})", seg_miss
+    )
+    _section(
+        f"Solver misses (fragment < {proximity_threshold}, "
+        f"solution >= {proximity_threshold})",
+        solver_miss,
+    )
     _section(f"Matcher misses (solution object < {proximity_threshold})", matcher_miss)
     _section("Unclassified (candidate fragments unavailable)", unclassified)
 

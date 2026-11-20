@@ -111,8 +111,10 @@ def build_graph(df: pd.DataFrame, scale: list[float]) -> nx.DiGraph:
             graph.add_edge(int(src), int(dst))
             n_edges += 1
 
-    print(f"Built graph: {graph.number_of_nodes()} nodes, {n_edges} edges, "
-          f"{df['TRACK_ID'].nunique()} tracks")
+    print(
+        f"Built graph: {graph.number_of_nodes()} nodes, {n_edges} edges, "
+        f"{df['TRACK_ID'].nunique()} tracks"
+    )
     return graph
 
 
@@ -147,7 +149,7 @@ def load_trackmate_xml(xml_path: str | Path, include_untracked: bool = False):
         IDs; ``image`` holds ``width``, ``height``, ``nslices``, ``nframes`` and
         the pixel size ``(pixelwidth, pixelheight, voxeldepth)``.
     """
-    root = ET.parse(xml_path).getroot()
+    root = ET.parse(xml_path).getroot()  # noqa: S314  local TrackMate export
     model = root.find("Model")
     image_el = root.find("Settings/ImageData")
     image = {
@@ -156,8 +158,10 @@ def load_trackmate_xml(xml_path: str | Path, include_untracked: bool = False):
     image["pixel_size"] = tuple(
         float(image_el.get(key)) for key in ("pixelwidth", "pixelheight", "voxeldepth")
     )
-    print(f"TrackMate {root.get('version')}, units {model.get('spatialunits')}, "
-          f"image {image}")
+    print(
+        f"TrackMate {root.get('version')}, units {model.get('spatialunits')}, "
+        f"image {image}"
+    )
 
     kept_tracks = {int(el.get("TRACK_ID")) for el in model.find("FilteredTracks")}
     spot_track, edges = {}, []
@@ -187,8 +191,10 @@ def load_trackmate_xml(xml_path: str | Path, include_untracked: bool = False):
             "roi": roi,
         }
     n_untracked = sum(s["track"] is None for s in spots.values())
-    print(f"Loaded {len(spots)} spots ({n_untracked} in no track), {len(edges)} "
-          f"edges, {len(kept_tracks)} filtered tracks from {xml_path}")
+    print(
+        f"Loaded {len(spots)} spots ({n_untracked} in no track), {len(edges)} "
+        f"edges, {len(kept_tracks)} filtered tracks from {xml_path}"
+    )
     return spots, edges, image
 
 
@@ -207,8 +213,10 @@ def build_graph_from_xml(
     """
     pixel = dict(zip("xyz", image["pixel_size"]))
     world = dict(zip(axis_names[1:], scale[1:]))
-    next_track = max((s["track"] for s in spots.values() if s["track"] is not None),
-                     default=-1) + 1
+    next_track = (
+        max((s["track"] for s in spots.values() if s["track"] is not None), default=-1)
+        + 1
+    )
     graph = nx.DiGraph()
     for spot_id, spot in sorted(spots.items()):
         track = spot["track"]
@@ -229,8 +237,10 @@ def build_graph_from_xml(
     graph.add_edges_from((src + 1, dst + 1) for src, dst in edges)
     n_div = sum(1 for n in graph if graph.out_degree(n) > 1)
     n_merge = sum(1 for n in graph if graph.in_degree(n) > 1)
-    print(f"Built graph: {graph.number_of_nodes()} nodes, {graph.number_of_edges()} "
-          f"edges, {n_div} divisions, {n_merge} merges")
+    print(
+        f"Built graph: {graph.number_of_nodes()} nodes, {graph.number_of_edges()} "
+        f"edges, {n_div} divisions, {n_merge} merges"
+    )
     return graph
 
 
@@ -264,11 +274,15 @@ def rasterize_rois(spots, image) -> np.ndarray:
         frame[rr, cc] = spot_id + 1
         if spot["roi"] is not None:
             # Shoelace area of the polygon, in pixels, against what was filled.
-            poly_area = 0.5 * abs(np.dot(cols, np.roll(rows, 1)) - np.dot(rows, np.roll(cols, 1)))
+            poly_area = 0.5 * abs(
+                np.dot(cols, np.roll(rows, 1)) - np.dot(rows, np.roll(cols, 1))
+            )
             area_ratios.append(len(rr) / poly_area if poly_area else np.nan)
-    print(f"Rasterized {len(spots)} spots: {n_disc} as discs (no outline), "
-          f"{n_overlap} pixels overwritten by an overlapping outline, filled / "
-          f"polygon area median {np.nanmedian(area_ratios):.3f}")
+    print(
+        f"Rasterized {len(spots)} spots: {n_disc} as discs (no outline), "
+        f"{n_overlap} pixels overwritten by an overlapping outline, filled / "
+        f"polygon area median {np.nanmedian(area_ratios):.3f}"
+    )
     return seg
 
 
@@ -302,13 +316,18 @@ def trackmate_xml_to_geff(
     print(f"Wrote GEFF tracks to {output_path}")
 
     if len(axis_names) != 3:
-        print("3D data: no segmentation written (TrackMate 3D outlines are meshes); "
-              "evaluate with the point matcher.")
+        print(
+            "3D data: no segmentation written (TrackMate 3D outlines are meshes); "
+            "evaluate with the point matcher."
+        )
         return
     seg = rasterize_rois(spots, image)
     seg_path = output_path.parent / "pred_seg.zarr"
     store = zarr.open(
-        str(seg_path), mode="w", shape=seg.shape, dtype=seg.dtype,
+        str(seg_path),
+        mode="w",
+        shape=seg.shape,
+        dtype=seg.dtype,
         chunks=(1, 512, 512),
     )
     store[:] = seg
@@ -352,20 +371,21 @@ def main():
         description="Convert a TrackMate XML or spots CSV to the pipeline GEFF format."
     )
     parser.add_argument("input", help="TrackMate XML (.xml) or spots CSV (.csv)")
-    parser.add_argument(
-        "output_geff", help="Output pred_tracks.zarr path (GEFF store)"
-    )
+    parser.add_argument("output_geff", help="Output pred_tracks.zarr path (GEFF store)")
     parser.add_argument(
         "scale_source",
         help="Path to an existing GEFF store to read the axes and scale from "
         "(GT correct_tracks.zarr, or the pipeline pred_tracks.zarr when no GT).",
     )
     parser.add_argument(
-        "--include-untracked", action="store_true",
+        "--include-untracked",
+        action="store_true",
         help="XML only: also write spots that belong to no track, one track each.",
     )
     parser.add_argument(
-        "--fixed-z", type=float, default=None,
+        "--fixed-z",
+        type=float,
+        default=None,
         help="XML only: give every node this z, in world units -- for TrackMate "
         "run on a z projection of 3D data (e.g. the volume's center).",
     )
@@ -373,7 +393,10 @@ def main():
 
     if Path(args.input).suffix.lower() == ".xml":
         trackmate_xml_to_geff(
-            args.input, args.output_geff, args.scale_source, args.include_untracked,
+            args.input,
+            args.output_geff,
+            args.scale_source,
+            args.include_untracked,
             args.fixed_z,
         )
     else:

@@ -19,7 +19,8 @@ Spec schema (TOML) -- see scratch_configs/evaluation/mhat_vs_competitor_nk_cells
     label            = "AOGM (no FP terms)"
     json_paths       = [["AOGMMetrics", "fn_nodes"], ["AOGMMetrics", "ns_nodes"],
                         ["AOGMMetrics", "fn_edges"], ["AOGMMetrics", "ws_edges"]]
-    weights          = [10.0, 5.0, 1.5, 1.0]  # CTC weights (all floats: toml rejects mixed arrays)
+    # CTC weights (all floats: toml rejects mixed arrays)
+    weights          = [10.0, 5.0, 1.5, 1.0]
     higher_is_better = false
     unit_interval    = false        # own y range instead of 0-1
     fmt              = "{:.0f}"
@@ -29,13 +30,13 @@ Spec schema (TOML) -- see scratch_configs/evaluation/mhat_vs_competitor_nk_cells
 Usage:
     python mhat_vs_competitor_nk_cells.py <spec.toml> [--output foo.png]
 """
+
 import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 
 def metric_value(track_metrics, metric):
@@ -44,9 +45,13 @@ def metric_value(track_metrics, metric):
     paths = metric.get("json_paths", [metric.get("json_path")])
     weights = metric.get("weights", [1.0] * len(paths))
     if len(weights) != len(paths):
-        raise ValueError(f"{metric['label']}: {len(weights)} weights for {len(paths)} json_paths")
-    return sum(w * float(plot_spec.walk_json_path(track_metrics, p))
-               for w, p in zip(weights, paths))
+        raise ValueError(
+            f"{metric['label']}: {len(weights)} weights for {len(paths)} json_paths"
+        )
+    return sum(
+        w * float(plot_spec.walk_json_path(track_metrics, p))
+        for w, p in zip(weights, paths)
+    )
 
 
 def main():
@@ -66,14 +71,14 @@ def main():
         track_metrics = plot_spec.load_metrics(cfg, methods[mk])
         if track_metrics is None:
             raise ValueError(f"{methods[mk]['label']} is still a placeholder")
-        values[mk] = {key: metric_value(track_metrics, metrics[key]) for key in metric_keys}
+        values[mk] = {
+            key: metric_value(track_metrics, metrics[key]) for key in metric_keys
+        }
         print(methods[mk]["label"])
         for key in metric_keys:
             print(f"  {key:<14} {values[mk][key]:.4f}")
 
-    fig, axes = plt.subplots(
-        1, len(metric_keys), figsize=(3.8 * len(metric_keys), 4.0)
-    )
+    fig, axes = plt.subplots(1, len(metric_keys), figsize=(3.8 * len(metric_keys), 4.0))
     for ax, key in zip(np.atleast_1d(axes), metric_keys):
         metric = metrics[key]
         heights = [values[mk][key] for mk in method_keys]
@@ -85,8 +90,15 @@ def main():
         top = 1.0 if metric.get("unit_interval", True) else 1.18 * max(heights)
         fmt = metric.get("fmt", "{:.3f}")
         for bar, v in zip(bars, heights):
-            ax.text(bar.get_x() + bar.get_width() / 2, v + 0.012 * top, fmt.format(v),
-                    ha="center", va="bottom", fontsize=12, color="#333333")
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                v + 0.012 * top,
+                fmt.format(v),
+                ha="center",
+                va="bottom",
+                fontsize=12,
+                color="#333333",
+            )
 
         ax.set_xticks(x)
         ax.set_xticklabels(names, fontsize=13)

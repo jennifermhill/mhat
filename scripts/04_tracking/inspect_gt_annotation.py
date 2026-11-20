@@ -45,8 +45,10 @@ def build_matched_cand_seg(track_graph, fragments, merge_history, nodes=None):
     """
     node_to_fragments = build_node_to_fragments(track_graph, merge_history)
     matched_seg = np.zeros_like(fragments)
-    selected = track_graph.nodes.items() if nodes is None else (
-        (n, track_graph.nodes[n]) for n in nodes
+    selected = (
+        track_graph.nodes.items()
+        if nodes is None
+        else ((n, track_graph.nodes[n]) for n in nodes)
     )
     for node, data in selected:
         if nodes is None and data.get("gt_selected") != 1:
@@ -78,8 +80,8 @@ if __name__ == "__main__":
     # gt_seg. Nothing is written.
     _ds, raw_dir, seg_dir, flow_dirs, gt_tracks, gt_seg = resolve_inputs(config)
 
-    track_graph, fragments, merge_history, _exclusion_sets, scale, _axes = build_track_graph(
-        config, raw_dir, seg_dir, flow_dirs
+    track_graph, fragments, merge_history, _exclusion_sets, scale, _axes = (
+        build_track_graph(config, raw_dir, seg_dir, flow_dirs)
     )
 
     print("Loading GT...")
@@ -96,7 +98,9 @@ if __name__ == "__main__":
             f"{len(keep_labels)}/{subset_info['n_tracks_total']} GT tracks"
         )
 
-    overlaps = compute_gt_overlaps(track_graph, fragments, gt_graph, gt_seg, merge_history)
+    overlaps = compute_gt_overlaps(
+        track_graph, fragments, gt_graph, gt_seg, merge_history
+    )
     stats, masked_nodes = assign_gt_labels(
         track_graph,
         overlaps,
@@ -116,7 +120,9 @@ if __name__ == "__main__":
     print("Building matched-candidate seg image...")
     matched_seg = build_matched_cand_seg(track_graph, fragments, merge_history)
     masked_seg = (
-        build_matched_cand_seg(track_graph, fragments, merge_history, nodes=masked_nodes)
+        build_matched_cand_seg(
+            track_graph, fragments, merge_history, nodes=masked_nodes
+        )
         if masked_nodes
         else None
     )

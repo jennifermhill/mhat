@@ -49,8 +49,9 @@ def load_run_config(pred_data_dir):
     return {}
 
 
-def run_diagnostics(config, ds, stage, track_uid, gt_tracks, gt_seg, output_dir,
-                    matched=None):
+def run_diagnostics(
+    config, ds, stage, track_uid, gt_tracks, gt_seg, output_dir, matched=None
+):
     """Run every enabled diagnostic, writing reports under ``output_dir/diagnostics``.
 
     Args:
@@ -93,14 +94,22 @@ def run_diagnostics(config, ds, stage, track_uid, gt_tracks, gt_seg, output_dir,
         print(f"\nRunning {name} diagnostic...")
         try:
             summary[name] = fn()
-        except Exception as e:  # a broken diagnostic must not lose the metrics
+        except Exception as e:  # noqa: BLE001  a broken diagnostic must not lose the metrics
             traceback.print_exc()
             print(f"Diagnostic '{name}' failed: {e}")
             summary[name] = {"error": f"{type(e).__name__}: {e}"}
 
-    _run("fn_edges", lambda: analyze_fn_edges(
-        matched, pred_data_dir, run_config, output_dir=diag_dir, plots=plots,
-    ))
+    _run(
+        "fn_edges",
+        lambda: analyze_fn_edges(
+            matched,
+            pred_data_dir,
+            run_config,
+            output_dir=diag_dir,
+            plots=plots,
+        ),
+    )
+
     # The inputs are looked up inside each analysis, so a missing segmentation
     # or flow run is recorded as that analysis failing, not as a lost eval.
     def seg_dir():
@@ -110,14 +119,28 @@ def run_diagnostics(config, ds, stage, track_uid, gt_tracks, gt_seg, output_dir,
     def flow_dirs():
         return ds.flow_dirs(run_config.get("flow_result"), run_config["seg_result"])
 
-    _run("fn_nodes", lambda: analyze_fn_nodes(
-        matched, config, pred_data_dir, seg_dir(), output_dir=diag_dir,
-        proximity_threshold=diag_config.get("proximity_threshold"),
-        max_listed=diag_config.get("max_listed"),
-    ))
-    _run("gt_drift", lambda: compare_gt_drift(
-        gt_tracks, gt_seg, flow_dirs(), output_dir=diag_dir, plots=plots,
-    ))
+    _run(
+        "fn_nodes",
+        lambda: analyze_fn_nodes(
+            matched,
+            config,
+            pred_data_dir,
+            seg_dir(),
+            output_dir=diag_dir,
+            proximity_threshold=diag_config.get("proximity_threshold"),
+            max_listed=diag_config.get("max_listed"),
+        ),
+    )
+    _run(
+        "gt_drift",
+        lambda: compare_gt_drift(
+            gt_tracks,
+            gt_seg,
+            flow_dirs(),
+            output_dir=diag_dir,
+            plots=plots,
+        ),
+    )
 
     summary_path = diag_dir / "diagnostics_summary.json"
     with open(summary_path, "w") as f:

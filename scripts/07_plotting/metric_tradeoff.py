@@ -11,17 +11,18 @@ works for CTC datasets (DET / LNK / TRA) and overlap datasets (TE / Purity / TF)
 Defaults: x=DET|TE, y=LNK|Purity, color=TRA|TF; override with --x/--y/--color.
 
 Usage:
-    python scripts/07_plotting/metric_tradeoff.py --ablation configs/evaluation/solver_ablation.toml \
+    python scripts/07_plotting/metric_tradeoff.py \
+        --ablation configs/evaluation/solver_ablation.toml \
         --addition configs/evaluation/solver_addition.toml --dataset mda231 \
         [--x DET --y LNK --color TRA] [--mode both|ablation|addition] [--output f.png]
 """
+
 import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 
 def walk(obj, path):
@@ -42,8 +43,10 @@ def load(dataset_cfg, cond, metric_specs):
     m = plot_spec.load_metrics(dataset_cfg, cond)
     if m is None:
         return None
-    return {k: reduce_value(walk(m, s["json_path"]), s["reduction"])
-            for k, s in metric_specs.items()}
+    return {
+        k: reduce_value(walk(m, s["json_path"]), s["reduction"])
+        for k, s in metric_specs.items()
+    }
 
 
 def annotate(ax, x, y, text, dx=0.0, dy=0.006):
@@ -108,23 +111,45 @@ def main():
             add_pts.append((cond["label"], x, y, c, miss))
 
     # Color scale over conditions that actually returned a result.
-    present = ([full[2]] if not full_miss else []) + ([none[2]] if not none_miss else []) \
-        + [p[3] for p in abl_pts if not p[4]] + [p[3] for p in add_pts if not p[4]]
+    present = (
+        ([full[2]] if not full_miss else [])
+        + ([none[2]] if not none_miss else [])
+        + [p[3] for p in abl_pts if not p[4]]
+        + [p[3] for p in add_pts if not p[4]]
+    )
     vmin, vmax = min(present), max(present)
     cmap = plt.cm.viridis
 
     fig, ax = plt.subplots(figsize=(8.5, 7))
 
     # Arrows first (under points). Skip when either endpoint has no result.
-    for lbl, x, y, c, miss in abl_pts:
+    for _lbl, x, y, _c, miss in abl_pts:
         if not miss and not full_miss:
-            ax.annotate("", (x, y), (full[0], full[1]),
-                        arrowprops=dict(arrowstyle="->", color="#888", lw=1.2, alpha=0.8))
-    for lbl, x, y, c, miss in add_pts:
+            ax.annotate(
+                "",
+                (x, y),
+                (full[0], full[1]),
+                arrowprops={
+                    "arrowstyle": "->",
+                    "color": "#888",
+                    "lw": 1.2,
+                    "alpha": 0.8,
+                },
+            )
+    for _lbl, x, y, _c, miss in add_pts:
         if not miss and not none_miss:
-            ax.annotate("", (x, y), (none[0], none[1]),
-                        arrowprops=dict(arrowstyle="->", color="#c8a0c8", lw=1.2,
-                                        ls="--", alpha=0.8))
+            ax.annotate(
+                "",
+                (x, y),
+                (none[0], none[1]),
+                arrowprops={
+                    "arrowstyle": "->",
+                    "color": "#c8a0c8",
+                    "lw": 1.2,
+                    "ls": "--",
+                    "alpha": 0.8,
+                },
+            )
 
     # Missing runs would sit at (0,0) and collapse the axes, so omit + note them.
     omitted = []
@@ -134,8 +159,19 @@ def main():
             if miss:
                 omitted.append(lbl)
                 continue
-            ax.scatter(x, y, c=[c], cmap=cmap, vmin=vmin, vmax=vmax, s=150,
-                       marker=marker, edgecolors="black", linewidths=0.7, zorder=3)
+            ax.scatter(
+                x,
+                y,
+                c=[c],
+                cmap=cmap,
+                vmin=vmin,
+                vmax=vmax,
+                s=150,
+                marker=marker,
+                edgecolors="black",
+                linewidths=0.7,
+                zorder=3,
+            )
             annotate(ax, x, y, lbl)
 
     scat(abl_pts, "o")
@@ -144,14 +180,33 @@ def main():
     if full_miss:
         omitted.append("Full/Baseline")
     else:
-        ax.scatter(full[0], full[1], c=[full[2]], cmap=cmap, vmin=vmin, vmax=vmax,
-                   s=520, marker="*", edgecolors="black", linewidths=1.2, zorder=4)
+        ax.scatter(
+            full[0],
+            full[1],
+            c=[full[2]],
+            cmap=cmap,
+            vmin=vmin,
+            vmax=vmax,
+            s=520,
+            marker="*",
+            edgecolors="black",
+            linewidths=1.2,
+            zorder=4,
+        )
         annotate(ax, full[0], full[1], "Full / Baseline", dy=0.009)
     if none_miss:
         omitted.append("None")
     else:
-        ax.scatter(none[0], none[1], facecolors="white", edgecolors="black",
-                   s=430, marker="*", linewidths=1.2, zorder=4)
+        ax.scatter(
+            none[0],
+            none[1],
+            facecolors="white",
+            edgecolors="black",
+            s=430,
+            marker="*",
+            linewidths=1.2,
+            zorder=4,
+        )
         annotate(ax, none[0], none[1], "None", dy=0.009)
 
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(vmin, vmax))
@@ -160,24 +215,56 @@ def main():
     ax.set_xlabel(xd, fontsize=12)
     ax.set_ylabel(yd, fontsize=12)
     base = abl.get("suptitle", "").replace("Ablation", "").strip() or args.dataset
-    ax.set_title(f"{base}  {xd} – {yd} Trade-off", fontsize=14, fontweight="bold")
+    title = f"{base}  {xd} – {yd} Trade-off"  # noqa: RUF001  en dash on purpose
+    ax.set_title(title, fontsize=14, fontweight="bold")
     if omitted:
-        ax.text(0.02, 0.02, "no result (omitted): " + ", ".join(omitted),
-                transform=ax.transAxes, fontsize=8.5, color="#b00000", va="bottom")
+        ax.text(
+            0.02,
+            0.02,
+            "no result (omitted): " + ", ".join(omitted),
+            transform=ax.transAxes,
+            fontsize=8.5,
+            color="#b00000",
+            va="bottom",
+        )
     handles = [
-        plt.Line2D([], [], marker="o", ls="", color="#555", markersize=10,
-                   label="ablation (Full − cost)"),
-        plt.Line2D([], [], marker="^", ls="", color="#555", markersize=10,
-                   label="addition (None + cost)"),
-        plt.Line2D([], [], marker="*", ls="", color="#555", markersize=15,
-                   label="Full / None reference"),
+        plt.Line2D(
+            [],
+            [],
+            marker="o",
+            ls="",
+            color="#555",
+            markersize=10,
+            label="ablation (Full − cost)",  # noqa: RUF001  minus sign on purpose
+        ),
+        plt.Line2D(
+            [],
+            [],
+            marker="^",
+            ls="",
+            color="#555",
+            markersize=10,
+            label="addition (None + cost)",
+        ),
+        plt.Line2D(
+            [],
+            [],
+            marker="*",
+            ls="",
+            color="#555",
+            markersize=15,
+            label="Full / None reference",
+        ),
     ]
     ax.legend(handles=handles, loc="lower right", fontsize=9, frameon=True)
     ax.grid(alpha=0.25)
     plt.tight_layout()
 
     out = plot_spec.figure_path(
-        abl, f"metric_tradeoff_{args.dataset}.png", args.output, key="tradeoff_output_png"
+        abl,
+        f"metric_tradeoff_{args.dataset}.png",
+        args.output,
+        key="tradeoff_output_png",
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(out, dpi=150, bbox_inches="tight")

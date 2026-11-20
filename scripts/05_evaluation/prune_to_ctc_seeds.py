@@ -29,7 +29,6 @@ import toml
 from mhat.dataset import Dataset, require_dir
 from mhat.evaluation.ctc_seed_prune import format_report, prune_to_ctc_seeds
 
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -44,8 +43,8 @@ if __name__ == "__main__":
         "--track-result",
         default=None,
         help="prune this run instead of the config's `track_result`. Lets one "
-             "eval config (whose track_result already names the *pruned* result) "
-             "drive the prune of its source run.",
+        "eval config (whose track_result already names the *pruned* result) "
+        "drive the prune of its source run.",
     )
     parser.add_argument(
         "--dry-run",

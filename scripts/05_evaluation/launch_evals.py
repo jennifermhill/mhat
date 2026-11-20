@@ -55,7 +55,7 @@ Usage, from the repo root on the cluster::
         scratch_configs/sweeps/nk_cells_reeval_corrgt.toml [--dry-run] [--only UID ...]
 
 Read back the results with ``scripts/05_evaluation/collect_sweep.py``.
-"""
+"""  # noqa: E501  an unbreakable path in an example
 
 from __future__ import annotations
 
@@ -108,7 +108,9 @@ def validate_spec(spec):
     check_no_windows_paths(eval_stub, "[eval]")
     filled = [key for key in FILLED_EVAL_KEYS if key in eval_stub]
     if filled:
-        raise SystemExit(f"[eval] must not set {filled}: the launcher fills them per run")
+        raise SystemExit(
+            f"[eval] must not set {filled}: the launcher fills them per run"
+        )
     if "gt_tracks" not in eval_stub:
         raise SystemExit("[eval] is missing gt_tracks")
     # Same trap as in launch_sweep: omitting `matcher` silently falls back to
@@ -121,14 +123,19 @@ def validate_spec(spec):
                 raise SystemExit(f"[eval] must not set {key!r} with the ctc matcher")
     elif eval_stub["matcher"] == "point" and "point_threshold" not in eval_stub:
         raise SystemExit(
-            '[eval] matcher = "point" requires point_threshold (formerly match_threshold)'
+            '[eval] matcher = "point" requires point_threshold '
+            "(formerly match_threshold)"
         )
     if spec.get("prune_to_ctc_seeds") and "ctc_tra_dir" not in eval_stub:
-        raise SystemExit("prune_to_ctc_seeds needs ctc_tra_dir (the CTC TRA folder) in [eval]")
+        raise SystemExit(
+            "prune_to_ctc_seeds needs ctc_tra_dir (the CTC TRA folder) in [eval]"
+        )
 
     chosen = [key for key in ("uids", "all_runs", "sweep") if spec.get(key)]
     if len(chosen) != 1:
-        raise SystemExit("spec must set exactly one of `uids`, `all_runs = true`, `sweep`")
+        raise SystemExit(
+            "spec must set exactly one of `uids`, `all_runs = true`, `sweep`"
+        )
 
 
 def finished(run_dir):
@@ -150,7 +157,8 @@ def select_uids(spec, stage_dir):
         return list(spec["uids"])
     if spec.get("all_runs"):
         candidates = [
-            (p.name, p) for p in stage_dir.iterdir()
+            (p.name, p)
+            for p in stage_dir.iterdir()
             if p.is_dir() and (p / "config.toml").is_file() and finished(p)
         ]
     else:
@@ -160,13 +168,16 @@ def select_uids(spec, stage_dir):
                 f"sweep {spec['sweep']!r} has no runs/ in {runs_dir.parent}"
             )
         candidates = [
-            (f"sweeps/{spec['sweep']}/runs/{p.name}", p) for p in runs_dir.iterdir()
+            (f"sweeps/{spec['sweep']}/runs/{p.name}", p)
+            for p in runs_dir.iterdir()
             if p.is_dir() and finished(p)
         ]
     skipped = sorted(uid for uid, path in candidates if unfinished(path))
     if skipped:
-        print(f"Leaving out {len(skipped)} unfinished run(s) (completed = false): "
-              f"{', '.join(skipped)}")
+        print(
+            f"Leaving out {len(skipped)} unfinished run(s) (completed = false): "
+            f"{', '.join(skipped)}"
+        )
     return sorted(uid for uid, path in candidates if not unfinished(path))
 
 
@@ -221,19 +232,22 @@ def build_configs(spec, reeval_dir, stage_dir, uids):
         track_config_path = stage_dir / uid / "config.toml"
         effective = (
             {k: v for k, v in toml.load(track_config_path).items() if k != "exp_uid"}
-            if track_config_path.is_file() else {}
+            if track_config_path.is_file()
+            else {}
         )
-        records.append({
-            "label": uid,
-            "condition": spec.get("condition", ""),
-            # The run the eval scores -- under pruning, the pruned sibling.
-            "exp_uid": scored,
-            "source_uid": uid,
-            "overrides": {},
-            "condition_deltas": {},
-            "effective": effective,
-            "eval_config": _job_path(eval_path),
-        })
+        records.append(
+            {
+                "label": uid,
+                "condition": spec.get("condition", ""),
+                # The run the eval scores -- under pruning, the pruned sibling.
+                "exp_uid": scored,
+                "source_uid": uid,
+                "overrides": {},
+                "condition_deltas": {},
+                "effective": effective,
+                "eval_config": _job_path(eval_path),
+            }
+        )
     return records
 
 
@@ -243,10 +257,13 @@ def main():
     )
     parser.add_argument("spec", help="path to the re-eval spec TOML")
     parser.add_argument(
-        "--dry-run", action="store_true",
+        "--dry-run",
+        action="store_true",
         help="write eval configs and print bsub commands, do not submit",
     )
-    parser.add_argument("--only", nargs="+", default=None, help="subset of uids to submit")
+    parser.add_argument(
+        "--only", nargs="+", default=None, help="subset of uids to submit"
+    )
     args = parser.parse_args()
 
     raw_spec, spec = read_spec(args.spec)
@@ -281,7 +298,9 @@ def main():
     manifest_path = reeval_dir / "manifest.toml"
     previous = toml.load(manifest_path) if manifest_path.is_file() else None
     if previous is not None and previous.get("kind") != "reeval":
-        raise SystemExit(f"{reeval_dir} belongs to a tracking sweep; pick another reeval_id")
+        raise SystemExit(
+            f"{reeval_dir} belongs to a tracking sweep; pick another reeval_id"
+        )
     log_dir = reeval_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
 
@@ -314,30 +333,46 @@ def main():
             # ended(), not done(): the prune is cheap to re-read but the eval
             # should still fire if the job exits nonzero after writing output,
             # matching how launch_sweep chains tracking -> eval.
-            dep_job = record["prune_job_id"] = bsub(
-                f"{spec['reeval_id']}_prn_{stem}",
-                prune_slots, prune_walltime, queue,
-                str(log_dir / f"prune_{stem}"),
-                PRUNE_INNER.format(
-                    env=env, cfg=record["eval_config"],
-                    uid=record["source_uid"], suffix=suffix,
-                ),
-                dry_run=args.dry_run,
-            ) or ""
+            dep_job = record["prune_job_id"] = (
+                bsub(
+                    f"{spec['reeval_id']}_prn_{stem}",
+                    prune_slots,
+                    prune_walltime,
+                    queue,
+                    str(log_dir / f"prune_{stem}"),
+                    PRUNE_INNER.format(
+                        env=env,
+                        cfg=record["eval_config"],
+                        uid=record["source_uid"],
+                        suffix=suffix,
+                    ),
+                    dry_run=args.dry_run,
+                )
+                or ""
+            )
             # Empty only on a dry run, where bsub returns no id; do not emit a
             # malformed `-w ended()`.
             dep_job = dep_job or None
-        record["eval_job_id"] = bsub(
-            f"{spec['reeval_id']}_evl_{stem}",
-            eval_slots, eval_walltime, queue,
-            str(log_dir / f"eval_{stem}"),
-            EVAL_INNER.format(threads=eval_slots, env=env, cfg=record["eval_config"]),
-            dep_job=dep_job,
-            dry_run=args.dry_run,
-        ) or ""
+        record["eval_job_id"] = (
+            bsub(
+                f"{spec['reeval_id']}_evl_{stem}",
+                eval_slots,
+                eval_walltime,
+                queue,
+                str(log_dir / f"eval_{stem}"),
+                EVAL_INNER.format(
+                    threads=eval_slots, env=env, cfg=record["eval_config"]
+                ),
+                dep_job=dep_job,
+                dry_run=args.dry_run,
+            )
+            or ""
+        )
 
     if args.dry_run:
-        print(f"\n(dry run) {len(selected)} runs; no jobs submitted, no manifest written.")
+        print(
+            f"\n(dry run) {len(selected)} runs; no jobs submitted, no manifest written."
+        )
         return
 
     # Preserve job ids and spec copies from earlier partial submissions
@@ -358,8 +393,11 @@ def main():
         # How collect_sweep.py finds each run's eval: <eval_name>_<metrics>_<time>.
         "eval_name": spec["reeval_id"],
         "metrics": eval_stub.get("metrics", ["basic", "track_overlap"]),
-        "gt": {key: eval_stub[key] for key in ("gt_tracks", "gt_seg", "ctc_seg_dir")
-               if key in eval_stub},
+        "gt": {
+            key: eval_stub[key]
+            for key in ("gt_tracks", "gt_seg", "ctc_seg_dir")
+            if key in eval_stub
+        },
         "spec": str(Path(args.spec).resolve()),
         "queue": queue,
         "eval_slots": eval_slots,

@@ -15,8 +15,9 @@ import motile
 import networkx as nx
 import numpy as np
 import zarr
-
 from funtracks.import_export import import_from_geff
+from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
+
 from mhat.dataset import Dataset, require_complete, require_dir
 from mhat.evaluation.evaluate_tracking import (
     read_name_map_and_scale,
@@ -25,7 +26,6 @@ from mhat.evaluation.evaluate_tracking import (
 from mhat.opticalflow.utils import confidence_score, open_flow_raw
 from mhat.tracking import create_multihypo_graph, utils
 from mhat.utils import get_axes_metadata, seg_chunks
-from motile_toolbox.visualization.napari_utils import assign_tracklet_ids
 
 
 def resolve_inputs(config):
@@ -56,7 +56,9 @@ def resolve_inputs(config):
         )
     ds = Dataset.from_config(config)
     raw_dir = ds.require_raw_path()
-    seg_dir = require_dir(ds.seg_dir(config["seg_result"]), "Segmentation data directory")
+    seg_dir = require_dir(
+        ds.seg_dir(config["seg_result"]), "Segmentation data directory"
+    )
     flow_dirs = ds.flow_dirs(config.get("flow_result"), config["seg_result"])
     require_complete(seg_dir, "Segmentation run")
     for kind, flow_dir in flow_dirs.items():
@@ -78,8 +80,12 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
     """
     raw_zarr_path = raw_dir
     seg_zarr_path = seg_dir / "data.zarr"
-    flow_2d_zarr_path = flow_dirs["2d"] / "flow.zarr" if flow_dirs["2d"] is not None else None
-    flow_3d_zarr_path = flow_dirs["3d"] / "flow.zarr" if flow_dirs["3d"] is not None else None
+    flow_2d_zarr_path = (
+        flow_dirs["2d"] / "flow.zarr" if flow_dirs["2d"] is not None else None
+    )
+    flow_3d_zarr_path = (
+        flow_dirs["3d"] / "flow.zarr" if flow_dirs["3d"] is not None else None
+    )
     merge_history_csv_path = seg_dir / "merge_history.csv"
 
     raw_zarr = zarr.open(raw_zarr_path)
@@ -160,14 +166,17 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
         # this path needs it, so no-merge mode skips the read entirely.
         max_node_id = max(int(fragments[t].max()) for t in range(img_shape[0]))
         merge_history = create_multihypo_graph.normalize_costs(merge_history)
-        merge_history = create_multihypo_graph.renumber_merge_history(merge_history, max_node_id)
+        merge_history = create_multihypo_graph.renumber_merge_history(
+            merge_history, max_node_id
+        )
 
     if "z_flow_conf_threshold" in config:
         raise ValueError(
             "z_flow_conf_threshold is gone: it gated on |confidence| above a "
             "raw value, which kept the least confident voxels. Use "
             "z_flow_min_confidence, a score in [0, 1] (0.9 keeps about the most "
-            "confident 10% of each timepoint's voxels); the old values do not carry over."
+            "confident 10% of each timepoint's voxels); the old values do not "
+            "carry over."
         )
     z_flow_min_confidence = config.get("z_flow_min_confidence", None)
     z_flow_min_pass_pixels = config.get("z_flow_min_pass_pixels", 10)
@@ -219,8 +228,12 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
             cand_graph, exclusion_sets = create_multihypo_graph.nodes_from_fragments(
                 frag_tp,
                 merge_history[merge_history[:, 4] == t],
-                min_cost=config.get("min_merge_cost", config.get("min_merge_score", 0.0)),
-                max_cost=config.get("max_merge_cost", config.get("max_merge_score", 1.0)),
+                min_cost=config.get(
+                    "min_merge_cost", config.get("min_merge_score", 0.0)
+                ),
+                max_cost=config.get(
+                    "max_merge_cost", config.get("max_merge_score", 1.0)
+                ),
                 raw_img=raw_tp,
                 flow_2d=flow_2d_tp,
                 flow_3d=flow_3d_tp,
@@ -243,9 +256,7 @@ def build_track_graph(config, raw_dir: Path, seg_dir: Path, flow_dirs: dict):
     utils.add_cand_edges(
         all_cand_graph, config["max_edge_distance"], max_children=config["max_children"]
     )
-    all_cand_graph = utils.add_hyperedges(
-        all_cand_graph, divisions=config["divisions"]
-    )
+    all_cand_graph = utils.add_hyperedges(all_cand_graph, divisions=config["divisions"])
     utils.add_appear_ignore_attr(all_cand_graph)
     utils.add_disappear_ignore_attr(all_cand_graph, img_shape[0])
     track_graph = motile.TrackGraph(all_cand_graph, frame_attribute="time")
@@ -296,7 +307,10 @@ def load_gt(gt_tracks: Path, gt_seg: Path, scale):
     # The label volume is loaded by remap_seg_to_track_ids rather than funtracks,
     # which would scale the time index by its axis scale (see evaluate_tracking).
     gt_tracks = import_from_geff(
-        gt_tracks_path, node_name_map=name_map, segmentation_path=None, scale=list(scale)
+        gt_tracks_path,
+        node_name_map=name_map,
+        segmentation_path=None,
+        scale=list(scale),
     )
     gt_seg = remap_seg_to_track_ids(gt_tracks.graph, gt_seg_path)
     return gt_tracks.graph, gt_seg
@@ -313,12 +327,15 @@ def geff_axis_kwargs(axes) -> dict:
     return {
         "axis_names": [axis["name"] for axis in axes],
         "axis_types": [
-            axis.get("type", "time" if i == 0 else "space") for i, axis in enumerate(axes)
+            axis.get("type", "time" if i == 0 else "space")
+            for i, axis in enumerate(axes)
         ],
     }
 
 
-def write_tracking_outputs(solution_graph, fragments, merge_history, scale, axes, output_dir):
+def write_tracking_outputs(
+    solution_graph, fragments, merge_history, scale, axes, output_dir
+):
     """Write ``pred_seg.zarr`` and ``pred_tracks.zarr`` the way run_tracking.py does.
 
     The segmentation is labeled by solution node id (the convention
@@ -332,15 +349,21 @@ def write_tracking_outputs(solution_graph, fragments, merge_history, scale, axes
         frag_ids.update(int(v) for v in np.unique(fragments[t]))
     frag_ids.discard(0)
     lookup = utils.get_solution_lookup(
-        merge_history, solution_graph, frag_ids,
-        max(frag_ids) if frag_ids else 0, fragments.dtype,
+        merge_history,
+        solution_graph,
+        frag_ids,
+        max(frag_ids) if frag_ids else 0,
+        fragments.dtype,
     )
     assign_tracklet_ids(solution_graph)
 
     output_seg_path = output_dir / "pred_seg.zarr"
     output_zarr_root = zarr.open(
-        output_seg_path, mode="w", shape=fragments.shape,
-        chunks=seg_chunks(fragments.shape[1:]), dtype=np.uint32,
+        output_seg_path,
+        mode="w",
+        shape=fragments.shape,
+        chunks=seg_chunks(fragments.shape[1:]),
+        dtype=np.uint32,
     )
     output_zarr_root.attrs["axes"] = axes
     for t in range(fragments.shape[0]):
@@ -348,7 +371,9 @@ def write_tracking_outputs(solution_graph, fragments, merge_history, scale, axes
 
     metadata = geff.GeffMetadata(
         directed=True,
-        related_objects=[{"type": "labels", "path": "../pred_seg.zarr", "label_prop": "label"}],
+        related_objects=[
+            {"type": "labels", "path": "../pred_seg.zarr", "label_prop": "label"}
+        ],
         node_props_metadata={},
         edge_props_metadata={},
     )

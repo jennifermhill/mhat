@@ -10,7 +10,12 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "05_evaluation" / "collect_sweep.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "05_evaluation"
+    / "collect_sweep.py"
+)
 spec = importlib.util.spec_from_file_location("collect_sweep", SCRIPT)
 collect_sweep = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(collect_sweep)
@@ -27,12 +32,15 @@ def make_evals(run_dir, names_with_metrics):
 
 
 def test_exact_complete_eval_is_found(tmp_path):
-    make_evals(tmp_path, [
-        (f"s1_ctc+track_overlap_{TS}", True),
-        (f"s1_ctc+track_overlap_2026-10-09_13-00-00", False),  # crashed
-        (f"s1_baseline_ctc+track_overlap_{TS}", True),  # another sweep's id
-        (f"s1_ctc_{TS}", True),  # another metric set
-    ])
+    make_evals(
+        tmp_path,
+        [
+            (f"s1_ctc+track_overlap_{TS}", True),
+            ("s1_ctc+track_overlap_2026-10-09_13-00-00", False),  # crashed
+            (f"s1_baseline_ctc+track_overlap_{TS}", True),  # another sweep's id
+            (f"s1_ctc_{TS}", True),  # another metric set
+        ],
+    )
     found = collect_sweep.find_eval(tmp_path, "s1", ["track_overlap", "ctc"])
     assert found.name == f"s1_ctc+track_overlap_{TS}"
 

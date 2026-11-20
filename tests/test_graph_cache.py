@@ -9,7 +9,9 @@ import importlib.util
 import os
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "04_tracking" / "run_tracking.py"
+SCRIPT = (
+    Path(__file__).resolve().parents[1] / "scripts" / "04_tracking" / "run_tracking.py"
+)
 spec = importlib.util.spec_from_file_location("run_tracking", SCRIPT)
 run_tracking = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run_tracking)
@@ -26,7 +28,9 @@ CONFIG = {
 
 def cache_path(seg_dir, flow_dir, cache_dir):
     fingerprint = run_tracking.input_fingerprint(seg_dir, {"2d": None, "3d": flow_dir})
-    _, pkl_path, _ = run_tracking.graph_cache_paths(CONFIG, cache_dir, False, fingerprint)
+    _, pkl_path, _ = run_tracking.graph_cache_paths(
+        CONFIG, cache_dir, False, fingerprint
+    )
     return pkl_path
 
 

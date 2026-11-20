@@ -11,7 +11,8 @@ loaded live from that ``track_metrics.json``. A method whose run or eval is stil
 be laid out before the Ultrack and TrackMate runs are final. Any other named eval
 that is missing raises.
 
-Spec schema (TOML) -- see scratch_configs/evaluation/Fluo-C3DL-MDA231/mhat_vs_competitor_mda231_02.toml:
+Spec schema (TOML) -- see
+scratch_configs/evaluation/Fluo-C3DL-MDA231/mhat_vs_competitor_mda231_02.toml:
 
     output_dir   = ".../experiments/Fluo-C3DL-MDA231/02_cells"
     metric_order = ["te", "fn", "aogm"]
@@ -27,13 +28,13 @@ Spec schema (TOML) -- see scratch_configs/evaluation/Fluo-C3DL-MDA231/mhat_vs_co
 Usage:
     python mhat_vs_competitor_mda231.py <spec.toml> [--output foo.png]
 """
+
 import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 
 def metric_value(track_metrics, metric):
@@ -59,17 +60,17 @@ def main():
     for mk in method_keys:
         track_metrics = plot_spec.load_metrics(cfg, methods[mk])
         if track_metrics is None:
-            values[mk] = {key: None for key in metric_keys}
+            values[mk] = dict.fromkeys(metric_keys)
             print(f"{methods[mk]['label']}: placeholder")
             continue
-        values[mk] = {key: metric_value(track_metrics, metrics[key]) for key in metric_keys}
+        values[mk] = {
+            key: metric_value(track_metrics, metrics[key]) for key in metric_keys
+        }
         print(methods[mk]["label"])
         for key in metric_keys:
             print(f"  {key:<14} {values[mk][key]:.4f}")
 
-    fig, axes = plt.subplots(
-        1, len(metric_keys), figsize=(3.8 * len(metric_keys), 4.0)
-    )
+    fig, axes = plt.subplots(1, len(metric_keys), figsize=(3.8 * len(metric_keys), 4.0))
     for ax, key in zip(np.atleast_1d(axes), metric_keys):
         metric = metrics[key]
         vals = [values[mk][key] for mk in method_keys]
@@ -78,19 +79,38 @@ def main():
         names = [methods[mk]["label"] for mk in method_keys]
 
         x = np.arange(len(method_keys))
-        bars = ax.bar(x, [v if v is not None else 0.0 for v in vals], 0.72, color=colors)
+        bars = ax.bar(
+            x, [v if v is not None else 0.0 for v in vals], 0.72, color=colors
+        )
         # Placeholders can't set the scale; with no real bar fall back to 1.
-        top = 1.0 if metric.get("unit_interval", True) else 1.18 * max(real, default=1.0)
+        top = (
+            1.0 if metric.get("unit_interval", True) else 1.18 * max(real, default=1.0)
+        )
         fmt = metric.get("fmt", "{:.3f}")
         for bar, v in zip(bars, vals):
             if v is None:
                 bar.set_hatch("xxx")
                 bar.set_alpha(0.35)
-                ax.text(bar.get_x() + bar.get_width() / 2, 0.02 * top, "no result",
-                        rotation=90, ha="center", va="bottom", fontsize=11, color="#444")
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    0.02 * top,
+                    "no result",
+                    rotation=90,
+                    ha="center",
+                    va="bottom",
+                    fontsize=11,
+                    color="#444",
+                )
             else:
-                ax.text(bar.get_x() + bar.get_width() / 2, v + 0.012 * top, fmt.format(v),
-                        ha="center", va="bottom", fontsize=12, color="#333333")
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    v + 0.012 * top,
+                    fmt.format(v),
+                    ha="center",
+                    va="bottom",
+                    fontsize=12,
+                    color="#333333",
+                )
 
         ax.set_xticks(x)
         ax.set_xticklabels(names, fontsize=13)

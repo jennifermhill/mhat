@@ -31,13 +31,20 @@ def test_zscored_costs_match_hand_computed_values():
     track_graph = motile.TrackGraph(g, frame_attribute="time")
 
     config = {
-        "drift_weight": 1.0, "drift_constant": 0.0,
-        "area_weight": 1.0, "area_constant": 0.0,
-        "intensity_weight": 0.0, "intensity_constant": 0.0,
-        "curvature_weight": 0.0, "curvature_constant": 0.0,
-        "cohesion_weight": -1.0, "cohesion_constant": 0.0,
-        "adhesion_weight": -1.0, "adhesion_constant": 0.0,
-        "appear_constant": 1.0, "disappear_constant": 1.0,
+        "drift_weight": 1.0,
+        "drift_constant": 0.0,
+        "area_weight": 1.0,
+        "area_constant": 0.0,
+        "intensity_weight": 0.0,
+        "intensity_constant": 0.0,
+        "curvature_weight": 0.0,
+        "curvature_constant": 0.0,
+        "cohesion_weight": -1.0,
+        "cohesion_constant": 0.0,
+        "adhesion_weight": -1.0,
+        "adhesion_constant": 0.0,
+        "appear_constant": 1.0,
+        "disappear_constant": 1.0,
     }
     effective, _ = zscore_cost_params(config, track_graph)
     # Non-features pass through untouched.

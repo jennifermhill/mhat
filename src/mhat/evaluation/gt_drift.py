@@ -46,12 +46,19 @@ def flow_variants(flow_dirs):
     flow_2d = _open_flow(flow_dirs.get("2d"))
     if flow_3d is None and flow_2d is None:
         return []
-    return [{"name": "farneback", "flow_3d": flow_3d, "flow_2d": flow_2d,
-             "used_by_run": True}]
+    return [
+        {
+            "name": "farneback",
+            "flow_3d": flow_3d,
+            "flow_2d": flow_2d,
+            "used_by_run": True,
+        }
+    ]
 
 
 def _flow_frames(variant, t):
     """The (3D, 2D) flow frames at time t; None past the end, as in run_tracking."""
+
     def _frame(arr):
         if arr is None or t >= arr.shape[0]:
             return None
@@ -121,8 +128,12 @@ def _region_flow(variant, t, seg_frame, labels, scale_spatial):
         if arr is None:
             out[:, axis] = 0.0
             continue
-        means = np.asarray(ndi_mean(arr[..., comp], labels=seg_frame, index=present),
-                           dtype=float) * scale_spatial[axis]
+        means = (
+            np.asarray(
+                ndi_mean(arr[..., comp], labels=seg_frame, index=present), dtype=float
+            )
+            * scale_spatial[axis]
+        )
         for i, lab in enumerate(labels):
             j = index_of.get(int(lab))
             if j is not None:
@@ -151,8 +162,9 @@ def gt_label_map(gt_graph, gt_metadata):
     return {node: int(data[label_prop]) for node, data in nodes}
 
 
-def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
-                     echo=True):
+def compare_gt_drift(
+    gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True, echo=True
+):
     """Compare raw vs flow-corrected displacement over all GT edges.
 
     Args:
@@ -172,9 +184,15 @@ def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
 
     gt_graph, gt_metadata = geff.read(Path(gt_tracks))
     axes = gt_metadata.axes or []
-    names = [a.name for a in axes if getattr(a, "type", None) != "time"] or ["z", "y", "x"]
-    scale = [a.scale if a.scale is not None else 1.0 for a in axes] or [1.0] * (len(names) + 1)
-    scale_spatial = np.array(scale[-len(names):], dtype=float)
+    names = [a.name for a in axes if getattr(a, "type", None) != "time"] or [
+        "z",
+        "y",
+        "x",
+    ]
+    scale = [a.scale if a.scale is not None else 1.0 for a in axes] or [1.0] * (
+        len(names) + 1
+    )
+    scale_spatial = np.array(scale[-len(names) :], dtype=float)
 
     edges = list(gt_graph.edges())
     if not edges:
@@ -192,14 +210,18 @@ def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
         pos_v = np.array([float(nv[n]) for n in names])
         by_time.setdefault(t, []).append((u, pos_u, pos_v))
 
-    no_flow = np.concatenate([
-        linalg.norm(np.array([e[2] - e[1] for e in entries]), axis=1)
-        for entries in by_time.values()
-    ])
+    no_flow = np.concatenate(
+        [
+            linalg.norm(np.array([e[2] - e[1] for e in entries]), axis=1)
+            for entries in by_time.values()
+        ]
+    )
 
     report.line("")
-    report.line(f"GT edges: {len(edges)}   spatial axes: {names}   "
-                f"scale: {[round(float(s), 4) for s in scale_spatial]}")
+    report.line(
+        f"GT edges: {len(edges)}   spatial axes: {names}   "
+        f"scale: {[round(float(s), 4) for s in scale_spatial]}"
+    )
 
     # Prefer averaging the flow over each GT segment, which is what
     # nodes_from_segmentation does; fall back to sampling at the centroid.
@@ -212,10 +234,15 @@ def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
     if gt_seg is not None and gt_seg.ndim - 1 == len(names):
         label_map = gt_label_map(gt_graph, gt_metadata)
     use_regions = gt_seg is not None and label_map is not None
-    report.line("Flow sampling: " + ("mean over the GT segment (matches tracking)"
-                                     if use_regions else
-                                     "single voxel at the GT centroid (no GT segmentation "
-                                     "available; outlier-sensitive)"))
+    report.line(
+        "Flow sampling: "
+        + (
+            "mean over the GT segment (matches tracking)"
+            if use_regions
+            else "single voxel at the GT centroid (no GT segmentation "
+            "available; outlier-sensitive)"
+        )
+    )
 
     variants = flow_variants(flow_dirs)
     if not variants:
@@ -231,16 +258,25 @@ def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
             nodes = [e[0] for e in entries]
             starts = np.array([e[1] for e in entries])
             ends = np.array([e[2] for e in entries])
-            arr = variant["flow_3d"] if variant["flow_3d"] is not None else variant["flow_2d"]
-            shape = arr.shape[1:1 + len(names)]
+            arr = (
+                variant["flow_3d"]
+                if variant["flow_3d"] is not None
+                else variant["flow_2d"]
+            )
+            shape = arr.shape[1 : 1 + len(names)]
             indices = np.rint(starts / scale_spatial).astype(int)
             for d in range(len(names)):
                 indices[:, d] = np.clip(indices[:, d], 0, shape[d] - 1)
 
             vecs = _point_flow(variant, t, indices, scale_spatial)
             if use_regions and t < gt_seg.shape[0]:
-                region = _region_flow(variant, t, np.asarray(gt_seg[t]),
-                                      [label_map[n] for n in nodes], scale_spatial)
+                region = _region_flow(
+                    variant,
+                    t,
+                    np.asarray(gt_seg[t]),
+                    [label_map[n] for n in nodes],
+                    scale_spatial,
+                )
                 missing = np.isnan(region).any(axis=1)
                 n_fallback += int(missing.sum())
                 vecs = np.where(missing[:, None], vecs, region)
@@ -248,8 +284,10 @@ def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
             dists.append(linalg.norm(starts + vecs - ends, axis=1))
             mags.append(linalg.norm(vecs, axis=1))
         if n_fallback:
-            report.line(f"  {variant['name']}: {n_fallback} GT nodes had no label in the "
-                        "GT segmentation; centroid-sampled instead.")
+            report.line(
+                f"  {variant['name']}: {n_fallback} GT nodes had no label in the "
+                "GT segmentation; centroid-sampled instead."
+            )
         results[variant["name"]] = {
             "dist": np.concatenate(dists),
             "flow_mag": np.concatenate(mags),
@@ -258,17 +296,21 @@ def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
 
     report.line("")
     report.line("=" * 80)
-    report.line(f"{'Flow':<16} {'Used':<6} {'Mean':>10} {'Std':>10} {'Median':>10} "
-                f"{'Flow mag':>12}")
+    report.line(
+        f"{'Flow':<16} {'Used':<6} {'Mean':>10} {'Std':>10} {'Median':>10} "
+        f"{'Flow mag':>12}"
+    )
     report.line("-" * 80)
     summary = {}
     for name, res in results.items():
         dist = res["dist"]
         mag = res["flow_mag"]
         mag_str = f"{mag.mean():.3f}" if mag is not None else "-"
-        report.line(f"{name:<16} {'yes' if res['used_by_run'] else '':<6} "
-                    f"{dist.mean():>10.3f} {dist.std():>10.3f} {np.median(dist):>10.3f} "
-                    f"{mag_str:>12}")
+        report.line(
+            f"{name:<16} {'yes' if res['used_by_run'] else '':<6} "
+            f"{dist.mean():>10.3f} {dist.std():>10.3f} {np.median(dist):>10.3f} "
+            f"{mag_str:>12}"
+        )
         summary[name] = {
             "mean": float(dist.mean()),
             "std": float(dist.std()),
@@ -279,10 +321,14 @@ def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
             summary[name]["flow_mag_mean"] = float(mag.mean())
             summary[name]["flow_mag_std"] = float(mag.std())
     report.line("=" * 80)
-    report.line("Mean/std/median of |pos_u + flow(u) - pos_v| over all GT edges; "
-                "'none' is the raw displacement.")
-    report.line("This is the drift_dist the ILP would see for a perfect linking, so it "
-                "bounds a sensible drift_weight/drift_constant break-even point.")
+    report.line(
+        "Mean/std/median of |pos_u + flow(u) - pos_v| over all GT edges; "
+        "'none' is the raw displacement."
+    )
+    report.line(
+        "This is the drift_dist the ILP would see for a perfect linking, so it "
+        "bounds a sensible drift_weight/drift_constant break-even point."
+    )
 
     if output_dir is not None:
         output_dir = Path(output_dir)
@@ -299,6 +345,7 @@ def compare_gt_drift(gt_tracks, gt_seg, flow_dirs, output_dir=None, plots=True,
 def _plot_drift(results, output_dir):
     """Overlaid histogram of GT-edge displacement per flow variant."""
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 

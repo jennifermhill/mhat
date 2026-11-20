@@ -40,23 +40,26 @@ Each condition names its run and exact eval (see plot_spec.py); a placeholder
 bar is drawn hatched as "no result", a named eval that is missing raises.
 
 Usage:
-    python scripts/07_plotting/ssvm_vs_handtuned_figure.py configs/evaluation/ssvm_vs_handtuned.toml [--output foo.png]
+    python scripts/07_plotting/ssvm_vs_handtuned_figure.py \
+        configs/evaluation/ssvm_vs_handtuned.toml [--output foo.png]
 """
+
 import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 
 def walk_json_path(obj, path):
     cur = obj
     for key in path:
         if not isinstance(cur, dict) or key not in cur:
-            available = list(cur.keys()) if isinstance(cur, dict) else type(cur).__name__
+            available = (
+                list(cur.keys()) if isinstance(cur, dict) else type(cur).__name__
+            )
             raise KeyError(f"json_path step {key!r} not found; available: {available}")
         cur = cur[key]
     return cur
@@ -71,11 +74,14 @@ def reduce_value(value, reduction):
 
 
 def load_metric(ds_cfg, cond_cfg):
-    """Return the metric value for one (dataset, condition), or None for a placeholder."""
+    """The metric value for one (dataset, condition), or None for a placeholder."""
     track_metrics = plot_spec.load_metrics(ds_cfg, cond_cfg)
     if track_metrics is None:
         return None
-    return reduce_value(walk_json_path(track_metrics, ds_cfg["json_path"]), ds_cfg.get("reduction", "scalar"))
+    return reduce_value(
+        walk_json_path(track_metrics, ds_cfg["json_path"]),
+        ds_cfg.get("reduction", "scalar"),
+    )
 
 
 def main():
@@ -106,7 +112,7 @@ def main():
 
     # Same canvas, dpi and font sizes as gt_amount_curve.py's single-panel curve,
     # which this figure is set beside at the same width.
-    fig, ax = plt.subplots(figsize=(6.5, 5))
+    _fig, ax = plt.subplots(figsize=(6.5, 5))
     for i, ck in enumerate(cond_keys):
         offset = (i - (len(cond_keys) - 1) / 2) * width
         vals = values[ck]
@@ -124,11 +130,26 @@ def main():
             if v is None:
                 bar.set_hatch("xxx")
                 bar.set_alpha(0.35)
-                ax.text(bar.get_x() + bar.get_width() / 2, 0.02, "no result",
-                        rotation=90, ha="center", va="bottom", fontsize=12, color="#444")
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    0.02,
+                    "no result",
+                    rotation=90,
+                    ha="center",
+                    va="bottom",
+                    fontsize=12,
+                    color="#444",
+                )
             else:
-                ax.text(bar.get_x() + bar.get_width() / 2, v + 0.01, f"{v:.3f}",
-                        ha="center", va="bottom", fontsize=13, color="#333333")
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    v + 0.01,
+                    f"{v:.3f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=13,
+                    color="#333333",
+                )
 
     ax.set_xticks(x)
     # The dataset names take the place of the curve's x-axis label, so its size.
@@ -139,8 +160,13 @@ def main():
     if cfg.get("suptitle"):
         ax.set_title(cfg["suptitle"], fontsize=18, fontweight="bold")
     # One row above the axes, so it never sits on a bar's value label.
-    ax.legend(frameon=False, fontsize=14, loc="lower center",
-              bbox_to_anchor=(0.5, 1.0), ncol=len(cond_keys))
+    ax.legend(
+        frameon=False,
+        fontsize=14,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncol=len(cond_keys),
+    )
 
     ax.spines[["top", "right"]].set_visible(False)
     ax.yaxis.grid(True, color="#e6e6e6", linewidth=0.8)

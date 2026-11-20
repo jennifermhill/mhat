@@ -6,25 +6,26 @@ chart per metric. A condition still at the placeholder is skipped; a named eval
 that is missing raises.
 
 Usage:
-    python scripts/07_plotting/merge_ablation_figure.py configs/evaluation/merge_ablation.toml --dataset {mda231,nc281}
+    python scripts/07_plotting/merge_ablation_figure.py \
+        configs/evaluation/merge_ablation.toml --dataset {mda231,nc281}
 """
+
 import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 # Fixed condition order so the palette mapping stays stable.
 CONDITION_ORDER = ["baseline", "no_cohesion", "no_affinities", "no_merges"]
 
 # Wong colorblind-friendly palette, per-concept consistent across figures.
 PALETTE = {
-    "baseline": "#CC79A7",       # reddish purple
-    "no_cohesion": "#D55E00",    # vermillion (reddish orange)
+    "baseline": "#CC79A7",  # reddish purple
+    "no_cohesion": "#D55E00",  # vermillion (reddish orange)
     "no_affinities": "#009E73",  # bluish green
-    "no_merges": "#000000",      # black
+    "no_merges": "#000000",  # black
 }
 
 
@@ -32,7 +33,9 @@ def walk_json_path(obj, path):
     cur = obj
     for key in path:
         if not isinstance(cur, dict) or key not in cur:
-            available = list(cur.keys()) if isinstance(cur, dict) else type(cur).__name__
+            available = (
+                list(cur.keys()) if isinstance(cur, dict) else type(cur).__name__
+            )
             raise KeyError(f"json_path step {key!r} not found; available: {available}")
         cur = cur[key]
     return cur
@@ -53,7 +56,9 @@ def load_condition_metrics(cond_cfg, dataset_cfg, metric_specs, eval_key="eval")
     if track_metrics is None:
         return None
     return {
-        key: reduce_value(walk_json_path(track_metrics, spec["json_path"]), spec["reduction"])
+        key: reduce_value(
+            walk_json_path(track_metrics, spec["json_path"]), spec["reduction"]
+        )
         for key, spec in metric_specs.items()
     }
 
@@ -61,13 +66,20 @@ def load_condition_metrics(cond_cfg, dataset_cfg, metric_specs, eval_key="eval")
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", help="Path to merge_ablation.toml")
-    parser.add_argument("--dataset", required=True, help="Top-level dataset key in the TOML (e.g., mda231, nc281)")
+    parser.add_argument(
+        "--dataset",
+        required=True,
+        help="Top-level dataset key in the TOML (e.g., mda231, nc281)",
+    )
     parser.add_argument("--output", default=None, help="Override output_png from TOML")
     args = parser.parse_args()
 
     config = toml.load(args.config)
     if args.dataset not in config:
-        raise KeyError(f"dataset {args.dataset!r} not in {args.config}; available: {list(config.keys())}")
+        raise KeyError(
+            f"dataset {args.dataset!r} not in {args.config}; "
+            f"available: {list(config.keys())}"
+        )
     dataset_cfg = config[args.dataset]
 
     metric_specs = dataset_cfg["metrics"]

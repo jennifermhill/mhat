@@ -263,12 +263,20 @@ def match_edges(
             continue
 
         # Candidate rec nodes near each GT endpoint, per frame.
-        near_parent = _neighbors(gt, rec, [e[0] for e in gt_edges],
-                                 rec_nodes_by_frame.get(t - 1, []),
-                                 matching_threshold)
-        near_child = _neighbors(gt, rec, [e[1] for e in gt_edges],
-                                rec_nodes_by_frame.get(t, []),
-                                matching_threshold)
+        near_parent = _neighbors(
+            gt,
+            rec,
+            [e[0] for e in gt_edges],
+            rec_nodes_by_frame.get(t - 1, []),
+            matching_threshold,
+        )
+        near_child = _neighbors(
+            gt,
+            rec,
+            [e[1] for e in gt_edges],
+            rec_nodes_by_frame.get(t, []),
+            matching_threshold,
+        )
 
         costs: dict[tuple[int, int], float] = {}
         rec_index: dict[tuple, int] = {}
@@ -357,7 +365,8 @@ def _solve_assignment(costs, n_gt, n_rec, matching_threshold):
 
     rows, cols = linear_sum_assignment(mat)
     matches = [
-        (i, j) for i, j in zip(rows, cols, strict=True)
+        (i, j)
+        for i, j in zip(rows, cols, strict=True)
         if i < n_gt and j < n_rec and mat[i, j] < big
     ]
     # rec edges that were candidates but went unmatched

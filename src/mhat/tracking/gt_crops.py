@@ -86,9 +86,9 @@ selected node with no outgoing edge and pays ``disappear_constant`` for it — t
 crop is treated as a standalone dataset, which is what cropping the raw data and
 re-segmenting would have given. This is a real effect, not a bug: expect the
 learned appear/disappear constants to drift downward as the crop shrinks, and read
-them with that in mind. (``add_appear_ignore_attr`` / ``add_disappear_ignore_attr`` still
-exempt t=0 and t=T-1 as always; with an XY-only crop the time range is untouched,
-so those stay correct.)
+them with that in mind. (``add_appear_ignore_attr`` / ``add_disappear_ignore_attr``
+still exempt t=0 and t=T-1 as always; with an XY-only crop the time range is
+untouched, so those stay correct.)
 """
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ def volume_axis_names(n_axes: int) -> tuple[str, ...]:
         raise ValueError(
             f"expected a (T, Y, X) or (T, Z, Y, X) volume, got {n_axes} axes"
         )
-    return ("t", *SPATIAL_AXIS_NAMES[-(n_axes - 1):])
+    return ("t", *SPATIAL_AXIS_NAMES[-(n_axes - 1) :])
 
 
 def fraction_token(fraction: float) -> str:
@@ -342,9 +342,9 @@ def _box_for_fraction(
             starts.append(0)
             stops.append(extent)
             continue
-        size = int(round(extent * side))
+        size = round(extent * side)
         size = max(1, min(extent, size))
-        start = int(round(centers[name] - size / 2.0))
+        start = round(centers[name] - size / 2.0)
         start = max(0, min(extent - size, start))
         if enclosing is not None:
             lo = enclosing.starts[i]
@@ -369,7 +369,8 @@ def _box_for_fraction(
     )
     if enclosing is not None:
         assert enclosing.contains_box(box.starts, box.stops), (
-            f"crop nesting broken: {box.describe()} is not inside {enclosing.describe()}"
+            f"crop nesting broken: {box.describe()} is not inside "
+            f"{enclosing.describe()}"
         )
     return box
 
@@ -523,7 +524,9 @@ def sample_crop_boxes_for_budgets(
     targets = sorted({int(t) for t in targets}, reverse=True)
     tokens = {budget_token(t) for t in targets}
     if len(tokens) != len(targets):
-        raise ValueError(f"crop budgets {targets} collide as run tokens ({sorted(tokens)})")
+        raise ValueError(
+            f"crop budgets {targets} collide as run tokens ({sorted(tokens)})"
+        )
 
     centers = _centers_for_seed(volume_shape, axes, seed)
     boxes: dict[int, CropBox] = {}
@@ -643,16 +646,21 @@ def nodes_outside_crop(
     candidate's own geometry.
     """
     if membership not in ("contained", "centroid"):
-        raise ValueError(f"membership must be 'contained' or 'centroid', got {membership!r}")
+        raise ValueError(
+            f"membership must be 'contained' or 'centroid', got {membership!r}"
+        )
     if membership == "contained" and node_bboxes is None:
-        raise ValueError("membership='contained' needs node_bboxes from compute_node_bboxes")
+        raise ValueError(
+            "membership='contained' needs node_bboxes from compute_node_bboxes"
+        )
     if membership == "centroid":
         if scale is None:
             raise ValueError("membership='centroid' needs the voxel scale")
         spatial_scale = tuple(float(s) for s in list(scale)[1:])
         assert len(spatial_scale) == len(box.volume_shape) - 1, (
             f"scale {list(scale)} has {len(spatial_scale)} spatial entries but the "
-            f"crop volume {box.volume_shape} has {len(box.volume_shape) - 1} spatial axes"
+            f"crop volume {box.volume_shape} has "
+            f"{len(box.volume_shape) - 1} spatial axes"
         )
 
     outside = set()
@@ -820,13 +828,17 @@ def materialize_cropped_gt(
         out_dir / "correct_seg.zarr",
         mode="w",
         shape=seg.shape,
-        chunks=(1,) + seg.shape[1:],
+        chunks=(1, *seg.shape[1:]),
         dtype=seg.dtype,
     )
     out_seg[:] = lut[seg]
 
     kept_track_ids = sorted(
-        {int(ft_graph.nodes[n]["track_id"]) for n in kept_node_ids if n in ft_graph.nodes}
+        {
+            int(ft_graph.nodes[n]["track_id"])
+            for n in kept_node_ids
+            if n in ft_graph.nodes
+        }
     )
     info = {
         "kind": "crop",

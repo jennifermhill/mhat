@@ -22,7 +22,6 @@ import traceback
 from pathlib import Path
 
 import toml
-
 from collect_sweep import find_eval
 from evaluate_tracks import evaluate
 
@@ -35,7 +34,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("configs", nargs="*", type=Path)
     parser.add_argument("--config-dir", type=Path, default=None)
-    parser.add_argument("--only", nargs="+", default=None, help="track_result values to keep")
+    parser.add_argument(
+        "--only", nargs="+", default=None, help="track_result values to keep"
+    )
     parser.add_argument("--skip-existing", action="store_true")
     args = parser.parse_args()
 
@@ -56,7 +57,10 @@ def main() -> None:
         ds = Dataset.from_config(config)
         run_dir = ds.solution_dir(track_result, config.get("track_stage", "tracking"))
         if args.skip_existing:
-            label = config.get("eval_name") or absolute_path(config["gt_tracks"]).parent.name
+            label = (
+                config.get("eval_name")
+                or absolute_path(config["gt_tracks"]).parent.name
+            )
             existing = find_eval(run_dir, label, config.get("metrics", DEFAULT_METRICS))
             if existing is not None:
                 print(f"{track_result}: already evaluated ({existing.name}), skipping")
@@ -79,7 +83,7 @@ def main() -> None:
                     f"purity={overlap.get('track_purity'):.4f}"
                 )
             done += 1
-        except Exception:
+        except Exception:  # noqa: BLE001  record the failure, score the rest
             print(f"  {track_result} FAILED:\n{traceback.format_exc()}")
             failures.append((track_result, "exception"))
 

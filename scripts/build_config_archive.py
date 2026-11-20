@@ -23,6 +23,7 @@ Usage: python scripts/build_config_archive.py [--print-map]
 ``--specs-dir`` / ``--out-root`` let it run on converted specs and write somewhere
 other than configs/ (configs/ is the tracked archive: only with Jennifer's go-ahead).
 """
+
 import argparse
 import os
 import shutil
@@ -33,11 +34,13 @@ import toml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-TOMLS = OrderedDict([
-    ("merge", "merge_ablation.toml"),
-    ("solver_ablation", "solver_ablation.toml"),
-    ("solver_addition", "solver_addition.toml"),
-])
+TOMLS = OrderedDict(
+    [
+        ("merge", "merge_ablation.toml"),
+        ("solver_ablation", "solver_ablation.toml"),
+        ("solver_addition", "solver_addition.toml"),
+    ]
+)
 GROUP = {"merge": "merge", "solver_ablation": "solver", "solver_addition": "solver"}
 PLACEHOLDER = "<fill in>"
 
@@ -55,12 +58,16 @@ def config_source(output_dir, run, eval_name):
     own = Path(output_dir) / run / "config.toml"
     if own.is_file():
         return own
-    saved = Path(output_dir) / run / "evaluation" / (eval_name or "") / "tracking_config.toml"
+    saved = (
+        Path(output_dir)
+        / run
+        / "evaluation"
+        / (eval_name or "")
+        / "tracking_config.toml"
+    )
     if eval_name and saved.is_file():
         return saved
-    raise SystemExit(
-        f"no saved config for run {run}: neither {own} nor {saved}"
-    )
+    raise SystemExit(f"no saved config for run {run}: neither {own} nor {saved}")
 
 
 def parse_refs(specs_dir, only=None):
@@ -92,19 +99,27 @@ def parse_refs(specs_dir, only=None):
                     continue
                 config_src = config_source(output_dir, run, cc.get("eval"))
                 run_config = toml.load(config_src)
-                refs.append({"toml": ttype, "exp": exp, "ds": ds, "cond": cond,
-                             "uid": run, "output_dir": output_dir,
-                             "config_src": config_src,
-                             "run_config": run_config,
-                             "seg_uid": run_config.get("seg_result")})
+                refs.append(
+                    {
+                        "toml": ttype,
+                        "exp": exp,
+                        "ds": ds,
+                        "cond": cond,
+                        "uid": run,
+                        "output_dir": output_dir,
+                        "config_src": config_src,
+                        "run_config": run_config,
+                        "seg_uid": run_config.get("seg_result"),
+                    }
+                )
     return refs
 
 
 def name_tracking(refs):
     """uid -> archive basename, per (exp,ds). Returns {(exp,ds,uid): basename}."""
     # base name = first condition that referenced the uid (TOMLS order preserved)
-    base = {}            # (exp,ds,uid) -> condition name
-    groups = {}          # (exp,ds,uid) -> set of experiment groups
+    base = {}  # (exp,ds,uid) -> condition name
+    groups = {}  # (exp,ds,uid) -> set of experiment groups
     for r in refs:
         key = (r["exp"], r["ds"], r["uid"])
         base.setdefault(key, r["cond"])
@@ -118,7 +133,7 @@ def name_tracking(refs):
         if len(keys) == 1:
             final[keys[0]] = nm
         else:
-            for key in keys:                       # collision -> suffix by group
+            for key in keys:  # collision -> suffix by group
                 g = "merge" if groups[key] == {"merge"} else "solver"
                 final[key] = f"{nm}_{g}"
     return final
@@ -127,7 +142,7 @@ def name_tracking(refs):
 def copy_verbatim(src, dst):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     shutil.copyfile(src, dst)
-    assert open(src, "rb").read() == open(dst, "rb").read(), f"copy mismatch {dst}"
+    assert Path(src).read_bytes() == Path(dst).read_bytes(), f"copy mismatch {dst}"
 
 
 def build(specs_dir, out_root, only=None):
@@ -151,45 +166,82 @@ def build(specs_dir, out_root, only=None):
     seg_role = {}  # (exp,ds,seg_uid) -> (role, output_dir)
     for r in refs:
         if r["toml"] == "merge" and r["seg_uid"]:
-            role = {"baseline": "baseline", "no_cohesion": "baseline",
-                    "no_affinities": "no_affinities", "no_merges": "no_merges"}.get(r["cond"])
+            role = {
+                "baseline": "baseline",
+                "no_cohesion": "baseline",
+                "no_affinities": "no_affinities",
+                "no_merges": "no_merges",
+            }.get(r["cond"])
             if role:
                 seg_role[(r["exp"], r["ds"], r["seg_uid"])] = (role, r["output_dir"])
     for (exp, ds, seg_uid), (role, output_dir) in seg_role.items():
         src = output_dir / "segmentation" / seg_uid / "config.toml"
-        copy_verbatim(src, os.path.join(out_root, "segmentation", exp, ds, f"{role}_config.toml"))
+        copy_verbatim(
+            src, os.path.join(out_root, "segmentation", exp, ds, f"{role}_config.toml")
+        )
 
     # ---- optical flow (one per dataset; 2d + 3d) ----
     flows = {}  # (exp,ds) -> (flow_uid, output_dir), from each run's own config
     for r in refs:
         if r["run_config"].get("flow_result"):
-            flows[(r["exp"], r["ds"])] = (r["run_config"]["flow_result"], r["output_dir"])
+            flows[(r["exp"], r["ds"])] = (
+                r["run_config"]["flow_result"],
+                r["output_dir"],
+            )
     # The archive keeps its opticalflow_{2d,3d} names; the runs live in
     # <output_dir>/opticalflow/{2d,3d}/.
     for (exp, ds), (flow_uid, output_dir) in flows.items():
         for kind in ("2d", "3d"):
             src = output_dir / "opticalflow" / kind / flow_uid / "config.toml"
             if src.is_file():
-                copy_verbatim(src, os.path.join(out_root, "opticalflow", exp, ds,
-                                                f"opticalflow_{kind}", "flow_config.toml"))
+                copy_verbatim(
+                    src,
+                    os.path.join(
+                        out_root,
+                        "opticalflow",
+                        exp,
+                        ds,
+                        f"opticalflow_{kind}",
+                        "flow_config.toml",
+                    ),
+                )
 
     return cond_to_path
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--print-map", action="store_true", help="print condition->config mapping as JSON")
-    ap.add_argument("--specs-dir", default=os.path.join(REPO, "configs", "evaluation"),
-                    help="where the (converted) figure specs are")
-    ap.add_argument("--out-root", default=os.path.join(REPO, "configs"),
-                    help="archive root to write (default: the tracked configs/)")
+    ap.add_argument(
+        "--print-map",
+        action="store_true",
+        help="print condition->config mapping as JSON",
+    )
+    ap.add_argument(
+        "--specs-dir",
+        default=os.path.join(REPO, "configs", "evaluation"),
+        help="where the (converted) figure specs are",
+    )
+    ap.add_argument(
+        "--out-root",
+        default=os.path.join(REPO, "configs"),
+        help="archive root to write (default: the tracked configs/)",
+    )
     ap.add_argument("--only", nargs="+", default=None, help="only these spec tables")
     args = ap.parse_args()
     cond_to_path = build(args.specs_dir, args.out_root, args.only)
     if args.print_map:
         import json
-        print(json.dumps({f"{t}|{e}|{d}|{c}": p for (t, e, d, c), p in cond_to_path.items()}, indent=2))
+
+        print(
+            json.dumps(
+                {f"{t}|{e}|{d}|{c}": p for (t, e, d, c), p in cond_to_path.items()},
+                indent=2,
+            )
+        )
     else:
-        n = len({p for p in cond_to_path.values()})
-        print(f"Built configs/ archive: {len(cond_to_path)} condition refs -> {n} tracking config files")
+        n = len(set(cond_to_path.values()))
+        print(
+            f"Built configs/ archive: {len(cond_to_path)} condition refs -> "
+            f"{n} tracking config files"
+        )
         print("Run with --print-map to get the condition->config mapping.")

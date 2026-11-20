@@ -29,19 +29,20 @@ Spec schema (TOML) -- see scratch_configs/evaluation/mhat_vs_competitor_huh7.tom
     [metrics.errors]                 # a sum of several values
     json_paths       = [["AOGMMetrics", "fn_nodes"], ["AOGMMetrics", "fn_edges"]]
     method_order = ["mhat", "ultrack", "trackmate"]
-    [methods.mhat]         label, color, [[methods.mhat.datasets]] label/output_dir/run/eval
+    [methods.mhat]         label, color,
+                           [[methods.mhat.datasets]] label/output_dir/run/eval
     [methods.ultrack]      label, color, published = {detection_f1 = 0.921, ...}
 
 Usage:
     python mhat_vs_competitor_huh7.py <spec.toml> [--output foo.png]
 """
+
 import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 
 def method_values(method, metrics, metric_keys):
@@ -77,20 +78,23 @@ def main():
     methods = cfg["methods"]
     metric_keys = cfg.get("metric_order", list(metrics.keys()))
     method_keys = cfg.get("method_order", list(methods.keys()))
-    values = {mk: method_values(methods[mk], metrics, metric_keys) for mk in method_keys}
+    values = {
+        mk: method_values(methods[mk], metrics, metric_keys) for mk in method_keys
+    }
 
     for mk in method_keys:
         method = methods[mk]
-        videos = (["published"] if "published" in method
-                  else [d["label"] for d in method["datasets"]])
+        videos = (
+            ["published"]
+            if "published" in method
+            else [d["label"] for d in method["datasets"]]
+        )
         print(f"{method['label']} ({', '.join(videos)})")
         for key in metric_keys:
             per_video = "  ".join(f"{v:.4f}" for v in values[mk][key])
             print(f"  {key:<14} {per_video}  -> mean {np.mean(values[mk][key]):.4f}")
 
-    fig, axes = plt.subplots(
-        1, len(metric_keys), figsize=(3.8 * len(metric_keys), 4.0)
-    )
+    fig, axes = plt.subplots(1, len(metric_keys), figsize=(3.8 * len(metric_keys), 4.0))
     for ax, key in zip(np.atleast_1d(axes), metric_keys):
         metric = metrics[key]
         heights = [float(np.mean(values[mk][key])) for mk in method_keys]
@@ -102,8 +106,15 @@ def main():
         top = 1.0 if metric.get("unit_interval", True) else 1.18 * max(heights)
         fmt = metric.get("fmt", "{:.3f}")
         for bar, v in zip(bars, heights):
-            ax.text(bar.get_x() + bar.get_width() / 2, v + 0.012 * top, fmt.format(v),
-                    ha="center", va="bottom", fontsize=12, color="#333333")
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                v + 0.012 * top,
+                fmt.format(v),
+                ha="center",
+                va="bottom",
+                fontsize=12,
+                color="#333333",
+            )
 
         ax.set_xticks(x)
         ax.set_xticklabels(names, fontsize=13)

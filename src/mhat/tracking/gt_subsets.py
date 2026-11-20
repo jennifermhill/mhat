@@ -112,7 +112,10 @@ def check_gt_amount_config(config: dict) -> None:
 
 
 def sweep_id(config: dict, key: str) -> str:
-    """The id of one of the experiment's sweeps (``regsweep_id``, ``fits_id``, ``solves_id``)."""
+    """The id of one of the experiment's sweeps.
+
+    ``key`` is ``regsweep_id``, ``fits_id`` or ``solves_id``.
+    """
     return config.get(key, SWEEP_ID_KEYS[key])
 
 
@@ -156,7 +159,7 @@ def run_token(arm: str, size, seed: int, prefix: str = "gta") -> str:
 #: when crops were cut to a volume fraction, or ``b<gt_node_budget>`` when they were
 #: grown to an annotation budget.
 _TOKEN_PATTERN = (
-    r"^{prefix}_(?P<arm>[A-Za-z]+)_"
+    r"^{prefix}_(?P<arm>[A-Za-z]+)_"  # noqa: S105  a regex, not a password
     r"(?:n(?P<n>\d{{3}})|f(?P<f>\d{{3}})|b(?P<b>\d{{4}}))_s(?P<seed>\d+)$"
 )
 
@@ -218,8 +221,12 @@ def copy_track_graph(graph: motile.TrackGraph) -> motile.TrackGraph:
     new = motile.TrackGraph(frame_attribute=graph.frame_attribute)
     new.nodes = {n: dict(d) for n, d in graph.nodes.items()}
     new.edges = {e: dict(d) for e, d in graph.edges.items()}
-    new.prev_edges = defaultdict(list, {k: list(v) for k, v in graph.prev_edges.items()})
-    new.next_edges = defaultdict(list, {k: list(v) for k, v in graph.next_edges.items()})
+    new.prev_edges = defaultdict(
+        list, {k: list(v) for k, v in graph.prev_edges.items()}
+    )
+    new.next_edges = defaultdict(
+        list, {k: list(v) for k, v in graph.next_edges.items()}
+    )
     new._graph_changed = True
     new._update_metadata()
     return new
@@ -279,7 +286,9 @@ def prune_exclusion_sets(exclusion_sets, graph: motile.TrackGraph) -> list[list]
     return pruned
 
 
-def mask_nodes_none(graph: motile.TrackGraph, nodes, gt_attribute: str = "gt_selected") -> dict:
+def mask_nodes_none(
+    graph: motile.TrackGraph, nodes, gt_attribute: str = "gt_selected"
+) -> dict:
     """Mark `nodes` and every incident edge as unlabeled (arm B)."""
     nodes = set(nodes)
     if not nodes:
@@ -298,7 +307,10 @@ def mask_nodes_none(graph: motile.TrackGraph, nodes, gt_attribute: str = "gt_sel
 
 
 def assert_graph_consistent(graph: motile.TrackGraph) -> None:
-    """Cheap structural check after surgery. Raises AssertionError on any dangling ref."""
+    """Cheap structural check after surgery.
+
+    Raises AssertionError on any dangling ref.
+    """
     for edge in graph.edges:
         for node in graph.nodes_of(edge):
             assert node in graph.nodes, f"edge {edge} references missing node {node}"
@@ -312,7 +324,9 @@ def assert_graph_consistent(graph: motile.TrackGraph) -> None:
             assert edge in graph.edges, f"next_edges[{node}] holds stale edge {edge}"
 
 
-def count_orphan_positives(graph: motile.TrackGraph, frame_attribute: str = "time") -> int:
+def count_orphan_positives(
+    graph: motile.TrackGraph, frame_attribute: str = "time"
+) -> int:
     """GT-positive nodes at t>0 with no incoming candidate edge.
 
     Arm A deletes the candidates belonging to removed tracks, so a kept track's
@@ -332,9 +346,12 @@ def count_orphan_positives(graph: motile.TrackGraph, frame_attribute: str = "tim
 
 
 def _hash_node_ids(gt_tracks_path: Path) -> str:
-    """md5 of the GT geff node id array, so a regenerated GT invalidates subsets loudly."""
+    """md5 of the GT geff node id array.
+
+    A regenerated GT then invalidates its subsets loudly.
+    """
     ids = np.asarray(zarr.open(gt_tracks_path, mode="r")["nodes"]["ids"][:])
-    return hashlib.md5(np.ascontiguousarray(ids)).hexdigest()
+    return hashlib.md5(np.ascontiguousarray(ids), usedforsecurity=False).hexdigest()
 
 
 def source_axis_kwargs(gt_tracks_path: Path, scale) -> dict:
@@ -352,7 +369,7 @@ def source_axis_kwargs(gt_tracks_path: Path, scale) -> dict:
         names = [a.name for a in axes]
         types = [a.type or ("time" if i == 0 else "space") for i, a in enumerate(axes)]
     else:
-        names = ["time"] + position_names(len(scale) - 1)
+        names = ["time", *position_names(len(scale) - 1)]
         types = ["time"] + ["space"] * (len(scale) - 1)
     assert len(names) == len(scale), (
         f"{gt_tracks_path} declares {len(names)} axes {names} but the scale has "
@@ -405,7 +422,9 @@ def materialize_masked_gt(
             "(e.g. {missing[:5]}); node ids are not comparable, refusing to mask"
         )
     kept_node_ids = sorted(
-        int(n) for n in raw_graph.nodes if int(ft_graph.nodes[n]["track_id"]) in kept_track_ids
+        int(n)
+        for n in raw_graph.nodes
+        if int(ft_graph.nodes[n]["track_id"]) in kept_track_ids
     )
     masked = raw_graph.subgraph(kept_node_ids).copy()
 
@@ -441,7 +460,7 @@ def materialize_masked_gt(
         out_dir / "correct_seg.zarr",
         mode="w",
         shape=seg.shape,
-        chunks=(1,) + seg.shape[1:],
+        chunks=(1, *seg.shape[1:]),
         dtype=seg.dtype,
     )
     out_seg[:] = lut[seg]

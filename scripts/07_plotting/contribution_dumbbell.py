@@ -35,15 +35,18 @@ A second output, ``<name>_<first metric key>.png`` beside the full figure, shows
 only the first metric's panel in black, without the figure title (for slides).
 
 Usage:
-    python scripts/07_plotting/contribution_dumbbell.py --ablation configs/evaluation/solver_ablation.toml \
-        --addition configs/evaluation/solver_addition.toml --dataset mda231 [--output foo.png]
+    python scripts/07_plotting/contribution_dumbbell.py \
+        --ablation configs/evaluation/solver_ablation.toml \
+        --addition configs/evaluation/solver_addition.toml \
+        --dataset mda231 [--output foo.png]
 """
+
 import argparse
+
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 
 def walk(obj, path):
@@ -64,15 +67,19 @@ def load_metrics(dataset_cfg, cond, metric_specs):
     m = plot_spec.load_metrics(dataset_cfg, cond)
     if m is None:
         raise ValueError(f"condition {cond.get('label')!r} is still a placeholder")
-    return {k: sum(reduce_value(walk(m, path), spec["reduction"])
-                   for path in spec.get("json_paths", [spec.get("json_path")]))
-            for k, spec in metric_specs.items()}
+    return {
+        k: sum(
+            reduce_value(walk(m, path), spec["reduction"])
+            for path in spec.get("json_paths", [spec.get("json_path")])
+        )
+        for k, spec in metric_specs.items()
+    }
 
 
 def strip_prefix(key):
     for pre in ("no_", "plus_"):
         if key.startswith(pre):
-            return key[len(pre):]
+            return key[len(pre) :]
     return key
 
 
@@ -128,7 +135,7 @@ def main():
 
     # Order rows by total spread (addition gain minus signed ablation change) on
     # the first metric, so the most essential cost is at the top.
-    tra = list(metric_specs)[0]
+    tra = next(iter(metric_specs))
 
     def spread(c):
         a = costs[c].get("abl", {}).get(tra, 0.0)
@@ -155,8 +162,15 @@ def main():
             if a is not None and d is not None:
                 ax.plot([d, a], [i, i], color=col, lw=2, alpha=0.55, zorder=1)
             if d is not None:
-                ax.scatter(d, i, s=90, facecolors="white", edgecolors=col,
-                           linewidths=2, zorder=3)
+                ax.scatter(
+                    d,
+                    i,
+                    s=90,
+                    facecolors="white",
+                    edgecolors=col,
+                    linewidths=2,
+                    zorder=3,
+                )
             if a is not None:
                 ax.scatter(a, i, s=95, color=col, zorder=3)
         ax.axvline(0, color="gray", lw=0.9, ls="--", alpha=0.7)
@@ -171,18 +185,35 @@ def main():
         # its usual orientation, so for a lower-is-better metric green is left.
         lo, hi = ax.get_xlim()
         better, worse = "#2CA02C", "#D62728"
-        left, right = (worse, better) if spec.get("higher_is_better", True) else (better, worse)
+        left, right = (
+            (worse, better) if spec.get("higher_is_better", True) else (better, worse)
+        )
         ax.axvspan(lo, 0, color=left, alpha=0.08, lw=0, zorder=0)
         ax.axvspan(0, hi, color=right, alpha=0.08, lw=0, zorder=0)
         ax.set_xlim(lo, hi)
 
     base_label = none_cond.get("label", "None")
     handles = [
-        plt.Line2D([], [], marker="o", ls="", markerfacecolor="white",
-                   markeredgecolor="#333", markeredgewidth=2, markersize=10,
-                   label=add.get("addition_legend", f"added to {base_label}")),
-        plt.Line2D([], [], marker="o", ls="", color="#333", markersize=10,
-                   label="removed from Full"),
+        plt.Line2D(
+            [],
+            [],
+            marker="o",
+            ls="",
+            markerfacecolor="white",
+            markeredgecolor="#333",
+            markeredgewidth=2,
+            markersize=10,
+            label=add.get("addition_legend", f"added to {base_label}"),
+        ),
+        plt.Line2D(
+            [],
+            [],
+            marker="o",
+            ls="",
+            color="#333",
+            markersize=10,
+            label="removed from Full",
+        ),
     ]
     y = np.arange(len(order))
     row_labels = [costs[c]["label"] for c in order]
@@ -197,14 +228,27 @@ def main():
         draw_panel(ax, key, spec)
     axes[0].set_yticks(y)
     axes[0].set_yticklabels(row_labels, fontsize=11)
-    fig.legend(handles=handles, loc="upper center", ncol=len(handles), frameon=False,
-               bbox_to_anchor=(0.5, 1.005), fontsize=10)
-    fig.suptitle(add.get("suptitle", "").replace("Addition", "Cost Contribution")
-                 or "Cost Contribution", fontsize=14, fontweight="bold", y=1.06)
+    fig.legend(
+        handles=handles,
+        loc="upper center",
+        ncol=len(handles),
+        frameon=False,
+        bbox_to_anchor=(0.5, 1.005),
+        fontsize=10,
+    )
+    fig.suptitle(
+        add.get("suptitle", "").replace("Addition", "Cost Contribution")
+        or "Cost Contribution",
+        fontsize=14,
+        fontweight="bold",
+        y=1.06,
+    )
     plt.tight_layout()
 
     out = plot_spec.figure_path(
-        abl, f"contribution_dumbbell_{args.dataset}.png", args.output,
+        abl,
+        f"contribution_dumbbell_{args.dataset}.png",
+        args.output,
         key="dumbbell_output_png",
     )
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -220,9 +264,16 @@ def main():
     ax.set_yticks(y)
     ax.set_yticklabels(row_labels, fontsize=11)
     ax.set_ylim(-0.5, len(order) - 0.5)
-    ax.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False,
-              bbox_to_anchor=(0.5, 1.0), fontsize=10, handletextpad=0.3,
-              columnspacing=1.2)
+    ax.legend(
+        handles=handles,
+        loc="lower center",
+        ncol=len(handles),
+        frameon=False,
+        bbox_to_anchor=(0.5, 1.0),
+        fontsize=10,
+        handletextpad=0.3,
+        columnspacing=1.2,
+    )
     fig.tight_layout()
     single = out.with_name(f"{out.stem}_{key}{out.suffix}")
     fig.savefig(single, dpi=150, bbox_inches="tight")

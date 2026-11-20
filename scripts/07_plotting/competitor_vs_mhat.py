@@ -35,23 +35,26 @@ Config schema (TOML) -- see configs/evaluation/trackmate_vs_mhat.toml:
 Each method names its run and exact eval (see plot_spec.py).
 
 Usage:
-    python competitor_vs_mhat.py configs/evaluation/trackmate_vs_mhat.toml [--output foo.png]
+    python competitor_vs_mhat.py configs/evaluation/trackmate_vs_mhat.toml \
+        [--output foo.png]
 """
+
 import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 
 def walk_json_path(obj, path):
     cur = obj
     for key in path:
         if not isinstance(cur, dict) or key not in cur:
-            available = list(cur.keys()) if isinstance(cur, dict) else type(cur).__name__
+            available = (
+                list(cur.keys()) if isinstance(cur, dict) else type(cur).__name__
+            )
             raise KeyError(f"json_path step {key!r} not found; available: {available}")
         cur = cur[key]
     return cur
@@ -95,19 +98,38 @@ def main():
         vals = values[mk]
         plot_vals = [v if v is not None else 0.0 for v in vals]
         bars = ax.bar(
-            x + offset, plot_vals, width,
-            label=methods[mk]["label"], color=methods[mk]["color"],
-            edgecolor="white", linewidth=1.0,  # 2px surface gap between touching bars
+            x + offset,
+            plot_vals,
+            width,
+            label=methods[mk]["label"],
+            color=methods[mk]["color"],
+            edgecolor="white",
+            linewidth=1.0,  # 2px surface gap between touching bars
         )
         for bar, v in zip(bars, vals):
             if v is None:
                 bar.set_hatch("xxx")
                 bar.set_alpha(0.35)
-                ax.text(bar.get_x() + bar.get_width() / 2, 0.02, "no result",
-                        rotation=90, ha="center", va="bottom", fontsize=7, color="#444")
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    0.02,
+                    "no result",
+                    rotation=90,
+                    ha="center",
+                    va="bottom",
+                    fontsize=7,
+                    color="#444",
+                )
             else:
-                ax.text(bar.get_x() + bar.get_width() / 2, v + 0.01, f"{v:.3f}",
-                        ha="center", va="bottom", fontsize=8, color="#333333")
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    v + 0.01,
+                    f"{v:.3f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8,
+                    color="#333333",
+                )
 
     ax.set_xticks(x)
     ax.set_xticklabels([metrics[k]["label"] for k in metric_keys])
@@ -121,7 +143,9 @@ def main():
     ax.set_axisbelow(True)
 
     fig.tight_layout()
-    output_path = plot_spec.figure_path(cfg, f"{Path(args.config).stem}.png", args.output)
+    output_path = plot_spec.figure_path(
+        cfg, f"{Path(args.config).stem}.png", args.output
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output_path, dpi=200, bbox_inches="tight")
     print(f"Saved {output_path}")

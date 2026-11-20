@@ -47,8 +47,8 @@ import traceback
 from pathlib import Path
 
 import toml
-
 from fit_weights_ssvm import configure_logging, fit_and_solve_on_graph, load_gt
+
 from mhat.dataset import start_run
 from mhat.tracking.gt_annotation import assign_gt_labels, compute_gt_overlaps
 from mhat.tracking.gt_subsets import (
@@ -62,7 +62,7 @@ from mhat.tracking.pipeline import build_track_graph, resolve_inputs
 
 # The exact-name eval lookup lives with the sweep collector (convention 2).
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "05_evaluation"))
-from collect_sweep import find_eval  # noqa: E402
+from collect_sweep import find_eval
 
 DEFAULT_EVAL_METRICS = ["basic", "track_overlap"]
 
@@ -79,27 +79,62 @@ DEFAULT_EVAL_METRICS = ["basic", "track_overlap"]
 # reordered — token index defines the run directory, so inserting anything above index
 # 13 would silently repoint regsweep_r00..r12 at different regularizers.
 DEFAULT_REGS = [
-    0.1, 0.0825, 0.0681, 0.0562, 0.0464, 0.0383, 0.0316,
-    0.0261, 0.0215, 0.0178, 0.0147, 0.0121, 0.01,
-    0.00825, 0.00681, 0.00562, 0.00464, 0.00383, 0.00316,
+    0.1,
+    0.0825,
+    0.0681,
+    0.0562,
+    0.0464,
+    0.0383,
+    0.0316,
+    0.0261,
+    0.0215,
+    0.0178,
+    0.0147,
+    0.0121,
+    0.01,
+    0.00825,
+    0.00681,
+    0.00562,
+    0.00464,
+    0.00383,
+    0.00316,
 ]
 
 SWEEP_KEYS = (
-    "sizes", "include_full", "seeds", "arms", "mask_overlap_criterion",
-    "gt_subsets_name", "run_name_prefix", "ssvm_reg_normalize",
-    "ssvm_reg_effective_target", "ssvm_reg_sweep",
+    "sizes",
+    "include_full",
+    "seeds",
+    "arms",
+    "mask_overlap_criterion",
+    "gt_subsets_name",
+    "run_name_prefix",
+    "ssvm_reg_normalize",
+    "ssvm_reg_effective_target",
+    "ssvm_reg_sweep",
     # Stage 1 calibrates on the full GT and never crops, but it shares the sweep
     # config with stage 2, so the arm-C keys have to be stripped here as well.
-    "crop_fractions", "crop_axes", "crop_membership", "gt_crops_name",
-    "crop_target_gt_nodes", "crop_growth_step",
+    "crop_fractions",
+    "crop_axes",
+    "crop_membership",
+    "gt_crops_name",
+    "crop_target_gt_nodes",
+    "crop_growth_step",
     # The experiment's sweeps, so the stage-2 keys must not leak into a regsweep
     # run's own config.
-    "regsweep_id", "fits_id", "solves_id",
+    "regsweep_id",
+    "fits_id",
+    "solves_id",
     # How the sweep is SCORED, and where stage 3 sends its solves. Properties of
     # the sweep, not of any one run's tracking parameters.
-    "eval_metrics", "eval_matcher", "eval_match_threshold", "ctc_seg_dir",
-    "test_ctc_seg_dir", "test_gt_tracks", "test_gt_seg",
-    "selection_metric", "test_template",
+    "eval_metrics",
+    "eval_matcher",
+    "eval_match_threshold",
+    "ctc_seg_dir",
+    "test_ctc_seg_dir",
+    "test_gt_tracks",
+    "test_gt_seg",
+    "selection_metric",
+    "test_template",
 )
 
 #: Short name -> path into track_metrics.json. `selection_metric` in the sweep
@@ -119,7 +154,14 @@ def token(index: int, prefix: str) -> str:
 
 
 def make_eval_config(
-    config, output_dir, track_result, *, stage, eval_name, gt_tracks, gt_seg,
+    config,
+    output_dir,
+    track_result,
+    *,
+    stage,
+    eval_name,
+    gt_tracks,
+    gt_seg,
     ctc_seg_dir=None,
 ):
     """Build the eval config for one run of a GT-amount sweep.
@@ -157,7 +199,9 @@ def main() -> None:
     parser.add_argument("config")
     parser.add_argument("--regs", nargs="+", type=float, default=None)
     parser.add_argument("--prefix", default="regsweep")
-    parser.add_argument("--collect", action="store_true", help="read results, print the winner")
+    parser.add_argument(
+        "--collect", action="store_true", help="read results, print the winner"
+    )
     parser.add_argument("--only", nargs="+", default=None)
     args = parser.parse_args()
 
@@ -199,7 +243,9 @@ def main() -> None:
                 row["target_effectiveness"] = m.get("TrackOverlapMetrics", {}).get(
                     "target_effectiveness"
                 )
-                row["track_purity"] = m.get("TrackOverlapMetrics", {}).get("track_purity")
+                row["track_purity"] = m.get("TrackOverlapMetrics", {}).get(
+                    "track_purity"
+                )
                 row["selected"] = m.get(sel_group, {}).get(sel_key)
             rows.append(row)
 
@@ -214,18 +260,19 @@ def main() -> None:
         for r in rows:
             print(
                 f"{r['token']:<16}{cell(r['ssvm_reg'], 10, '.4f')}"
-                f"{cell(r.get('n_labeled'), 11, 'd' if r.get('n_labeled') is not None else '')}"
-                f"{cell(r.get('n_solution_nodes'), 11, 'd' if r.get('n_solution_nodes') is not None else '')}"
-                f"{cell(r.get('selected'), 10, '.4f' if r.get('selected') is not None else '')}"
-                f"{cell(r.get('target_effectiveness'), 10, '.4f' if r.get('target_effectiveness') is not None else '')}"
-                f"{cell(r.get('track_purity'), 9, '.4f' if r.get('track_purity') is not None else '')}"
+                f"{cell(r.get('n_labeled'), 11, 'd')}"
+                f"{cell(r.get('n_solution_nodes'), 11, 'd')}"
+                f"{cell(r.get('selected'), 10, '.4f')}"
+                f"{cell(r.get('target_effectiveness'), 10, '.4f')}"
+                f"{cell(r.get('track_purity'), 9, '.4f')}"
                 f"  {r['status']}"
             )
 
         # An empty fit is evaluated too (every GT node a FN; purity NaN), but it is
         # never a candidate: a NaN would break max(), and it is a failed fit.
         scored = [
-            r for r in rows
+            r
+            for r in rows
             if r.get("selected") is not None and r["status"] != "empty_solution"
         ]
         if not scored:
@@ -242,10 +289,15 @@ def main() -> None:
         )
         print(f"n_labeled at full GT = {best['n_labeled']}")
         print(f"\n  ssvm_reg_effective_target = {target:.2f}")
-        print("\nPut that in the stage-2 config. If the winner sits at an END of the grid,")
+        print(
+            "\nPut that in the stage-2 config. If the winner sits at an END of "
+            "the grid,"
+        )
         print("extend the grid in that direction before trusting it.")
         if best is scored[0] or best is scored[-1]:
-            print("  ^^ WARNING: winner is at a grid edge; the optimum is not bracketed.")
+            print(
+                "  ^^ WARNING: winner is at a grid edge; the optimum is not bracketed."
+            )
 
         # Bracket + plateau report. A grid this fine routinely ends on a plateau, and
         # picking the argmax off a plateau fits the regularizer to eval noise — which
@@ -272,20 +324,25 @@ def main() -> None:
         )
         if spread < 0.005:
             print(
-                "  ^^ PLATEAU: top-3 spread < 0.005. Prefer the geometric center of the\n"
+                "  ^^ PLATEAU: top-3 spread < 0.005. Prefer the geometric center "
+                "of the\n"
                 "     plateau over the argmax — the ranking here is within eval noise."
             )
         reg_dir.mkdir(parents=True, exist_ok=True)
         with open(reg_dir / f"{prefix}_summary.json", "w") as f:
-            json.dump({"rows": rows, "best": best, "effective_target": target}, f, indent=2)
+            json.dump(
+                {"rows": rows, "best": best, "effective_target": target}, f, indent=2
+            )
         return
 
-    ds, raw_dir, seg_dir, flow_dirs, gt_tracks_path, gt_seg_path = resolve_inputs(config)
+    ds, raw_dir, seg_dir, flow_dirs, gt_tracks_path, gt_seg_path = resolve_inputs(
+        config
+    )
     ds.bind_raw()
 
     print("Building candidate graph (once)...")
-    base_graph, fragments, merge_history, exclusion_sets, scale, axes = build_track_graph(
-        config, raw_dir, seg_dir, flow_dirs
+    base_graph, fragments, merge_history, exclusion_sets, scale, axes = (
+        build_track_graph(config, raw_dir, seg_dir, flow_dirs)
     )
     no_merges = len(merge_history) == 0
     print(f"  {len(base_graph.nodes)} nodes, {len(base_graph.edges)} edges")
@@ -293,7 +350,9 @@ def main() -> None:
     print("Loading GT (once)...")
     gt_graph, gt_seg = load_gt(gt_tracks_path, gt_seg_path, scale)
     print("Computing candidate<->GT overlaps (once)...")
-    overlaps = compute_gt_overlaps(base_graph, fragments, gt_graph, gt_seg, merge_history)
+    overlaps = compute_gt_overlaps(
+        base_graph, fragments, gt_graph, gt_seg, merge_history
+    )
 
     eval_cfg_dir.mkdir(parents=True, exist_ok=True)
     print(f"\n{len(regs)} regularizer value(s); eval configs -> {eval_cfg_dir}\n")
@@ -310,8 +369,12 @@ def main() -> None:
             graph, overlaps, gt_graph, iogt_threshold=config.get("iogt_threshold", 0.5)
         )
         assert not masked, "full-GT annotation should mask nothing"
-        n_labeled = sum(1 for d in graph.nodes.values() if d.get("gt_selected") is not None)
-        n_labeled += sum(1 for d in graph.edges.values() if d.get("gt_selected") is not None)
+        n_labeled = sum(
+            1 for d in graph.nodes.values() if d.get("gt_selected") is not None
+        )
+        n_labeled += sum(
+            1 for d in graph.edges.values() if d.get("gt_selected") is not None
+        )
 
         uid = sweep_run_uid(regsweep, tok)
         try:
@@ -336,12 +399,19 @@ def main() -> None:
         }
         try:
             summary = fit_and_solve_on_graph(
-                run_config, graph, exclusion_sets, fragments, merge_history,
-                scale, axes, out_dir, no_merges=no_merges,
+                run_config,
+                graph,
+                exclusion_sets,
+                fragments,
+                merge_history,
+                scale,
+                axes,
+                out_dir,
+                no_merges=no_merges,
             )
             row.update(summary)
             row["status"] = "empty_solution" if summary.get("empty_solution") else "ok"
-        except Exception:
+        except Exception:  # noqa: BLE001  record the failure, fit the rest
             row["status"] = "fit_failed"
             row["traceback"] = traceback.format_exc()
             print(f"  {tok} FAILED:\n{row['traceback']}")
@@ -351,15 +421,23 @@ def main() -> None:
         # Score against the COMPLETE train GT — legitimate here because this stage is
         # the fully-annotated condition.
         eval_cfg = make_eval_config(
-            config, ds.output_dir, uid, stage="ssvm", eval_name=regsweep,
-            gt_tracks=gt_tracks_path, gt_seg=gt_seg_path,
+            config,
+            ds.output_dir,
+            uid,
+            stage="ssvm",
+            eval_name=regsweep,
+            gt_tracks=gt_tracks_path,
+            gt_seg=gt_seg_path,
             ctc_seg_dir=config.get("ctc_seg_dir"),
         )
         with open(eval_cfg_dir / f"{tok}.toml", "w") as f:
             f.write(f"# ssvm_reg = {reg}; scored against the COMPLETE train GT.\n")
             toml.dump(eval_cfg, f)
 
-    print(f"\nNow run:\n  python scripts/05_evaluation/run_evals.py --config-dir {eval_cfg_dir}")
+    print(
+        "\nNow run:\n  python scripts/05_evaluation/run_evals.py "
+        f"--config-dir {eval_cfg_dir}"
+    )
     print(f"  python scripts/04_tracking/sweep_ssvm_reg.py {args.config} --collect")
 
 

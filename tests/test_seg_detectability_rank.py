@@ -34,16 +34,18 @@ def original_3d_coordinate_sums(frag_frame, n_ids):
 
 def test_3d_coordinate_sums_unchanged_by_the_rank_fix():
     frame = np.random.default_rng(0).integers(0, 6, size=(4, 7, 5)).astype(np.int64)
-    assert np.array_equal(coordinate_sums(frame, 6), original_3d_coordinate_sums(frame, 6))
+    assert np.array_equal(
+        coordinate_sums(frame, 6), original_3d_coordinate_sums(frame, 6)
+    )
 
 
 def test_2d_coordinate_sums_give_y_x_centroids():
     frame = np.zeros((4, 5), dtype=np.int64)
-    frame[1, 2] = 1                      # one voxel -> centroid (1, 2)
-    frame[3, 0] = frame[3, 4] = 2        # two voxels -> centroid (3, 2)
+    frame[1, 2] = 1  # one voxel -> centroid (1, 2)
+    frame[3, 0] = frame[3, 4] = 2  # two voxels -> centroid (3, 2)
 
     sums = coordinate_sums(frame, 3)
-    assert sums.shape == (2, 3)          # one row per spatial axis, not three
+    assert sums.shape == (2, 3)  # one row per spatial axis, not three
 
     sizes = np.bincount(frame.ravel(), minlength=3)
     assert np.allclose(sums[:, 1] / sizes[1], [1.0, 2.0])
@@ -53,6 +55,6 @@ def test_2d_coordinate_sums_give_y_x_centroids():
 def test_2d_centroid_is_not_the_transpose():
     """An axis swap would pass a symmetric fixture; this one is asymmetric."""
     frame = np.zeros((6, 6), dtype=np.int64)
-    frame[0, 5] = 1                      # (y=0, x=5): distinguishes y,x from x,y
+    frame[0, 5] = 1  # (y=0, x=5): distinguishes y,x from x,y
     sums = coordinate_sums(frame, 2)
     assert np.allclose(sums[:, 1], [0.0, 5.0])

@@ -66,7 +66,7 @@ def _overlaps_for_candidate(
     Filtering by IoGT > threshold and ranking by IoU avoids biasing the
     matching toward over-merged candidates (where IoGT stays high as the
     candidate grows but IoU drops).
-    """
+    """  # noqa: RUF002  set-union sign on purpose
     cand_size = int(cand_mask.sum())
     if cand_size == 0:
         return {}
@@ -87,7 +87,7 @@ def _overlaps_for_candidate(
 class FrameOverlaps:
     """Cached candidate↔GT overlap matrices for a single timepoint.
 
-    `iogt` and `iou` are [len(cand_nodes) × len(gt_labels)]. Both are zero where
+    `iogt` and `iou` are [len(cand_nodes) x len(gt_labels)]. Both are zero where
     the candidate and the GT label do not intersect at all, so `iou > 0` is an
     exact test for "shares at least one voxel".
     """
@@ -140,7 +140,9 @@ def compute_gt_overlaps(
         L = int(data[gt_label_key])
         gt_node_by_tt[(t, L)] = gt_node
 
-    overlaps = GtOverlaps(node_to_fragments=node_to_fragments, gt_node_by_tt=gt_node_by_tt)
+    overlaps = GtOverlaps(
+        node_to_fragments=node_to_fragments, gt_node_by_tt=gt_node_by_tt
+    )
 
     T = fragments.shape[0]
     for t in range(T):
@@ -160,7 +162,7 @@ def compute_gt_overlaps(
         gt_labels = list(gt_label_sizes.keys())
         overlaps.all_gt_labels.update(gt_labels)
 
-        # Build IoGT and IoU matrices [num_candidates × num_gt_labels]
+        # Build IoGT and IoU matrices [num_candidates x num_gt_labels]
         fragments_t = fragments[t]
         n_cand = len(cand_nodes)
         n_gt = len(gt_labels)
@@ -246,7 +248,9 @@ def assign_gt_labels(
         the original dense-GT annotation exactly.
     """
     if overlap_criterion not in ("any", "iogt"):
-        raise ValueError(f"overlap_criterion must be 'any' or 'iogt', got {overlap_criterion!r}")
+        raise ValueError(
+            f"overlap_criterion must be 'any' or 'iogt', got {overlap_criterion!r}"
+        )
 
     cand_to_gt_label: dict[int, int] = {}
     masked_nodes: set = set()
@@ -257,13 +261,17 @@ def assign_gt_labels(
     n_unmatched_gt_total = 0
     n_frames_with_unmatched = 0
 
-    for _t, fo in overlaps.frames.items():
+    for fo in overlaps.frames.values():
         cand_nodes = fo.cand_nodes
         n_cand = len(cand_nodes)
         n_gt = len(fo.gt_labels)
 
         # Which GT labels each candidate touches, under the chosen criterion.
-        touches = (fo.iou > 0.0) if overlap_criterion == "any" else (fo.iogt >= iogt_threshold)
+        touches = (
+            (fo.iou > 0.0)
+            if overlap_criterion == "any"
+            else (fo.iogt >= iogt_threshold)
+        )
 
         if keep_gt_labels is None:
             # Complete GT: nothing is unknown. A candidate touching no GT at all is
@@ -335,7 +343,8 @@ def assign_gt_labels(
                 if not masked_rows[row]:
                     n_nodes_neg += 1
 
-        # Track GT labels left unmatched after Hungarian + threshold + conflict resolution
+        # Track GT labels left unmatched after Hungarian + threshold + conflict
+        # resolution
         unmatched_gt_count = int(keep_cols.size) - len(set(matched_cand_rows.values()))
         if unmatched_gt_count > 0:
             n_frames_with_unmatched += 1
@@ -378,7 +387,9 @@ def assign_gt_labels(
         "n_unmatched_gt_total": n_unmatched_gt_total,
         "n_masked_nodes": len(masked_nodes),
         "n_kept_gt_labels": (
-            len(overlaps.all_gt_labels) if keep_gt_labels is None else len(keep_gt_labels)
+            len(overlaps.all_gt_labels)
+            if keep_gt_labels is None
+            else len(keep_gt_labels)
         ),
         "n_no_gt_overlap": n_no_gt_overlap,
     }

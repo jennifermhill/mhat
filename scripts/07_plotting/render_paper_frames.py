@@ -43,9 +43,10 @@ from pathlib import Path
 
 import imageio.v3 as iio
 import toml
+from tqdm import tqdm
+
 from mhat.dataset import absolute_path
 from mhat.visualization.video_frames import prepare_frames_dir
-from tqdm import tqdm
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts" / "04_tracking"))

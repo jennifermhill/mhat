@@ -54,6 +54,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import traceback
 
@@ -61,8 +62,9 @@ import motile
 import networkx as nx
 import numpy as np
 import toml
-
 from fit_weights_ssvm import configure_logging, fit_and_solve_on_graph, load_gt
+from sweep_ssvm_reg import make_eval_config
+
 from mhat.dataset import start_run
 from mhat.tracking.gt_annotation import assign_gt_labels, compute_gt_overlaps
 from mhat.tracking.gt_crops import (
@@ -80,13 +82,13 @@ from mhat.tracking.gt_crops import (
 )
 from mhat.tracking.gt_subsets import (
     assert_graph_consistent,
+    check_gt_amount_config,
     copy_track_graph,
     count_orphan_positives,
+    gt_variant_root,
     mask_nodes_none,
     materialize_masked_gt,
     prune_exclusion_sets,
-    check_gt_amount_config,
-    gt_variant_root,
     remove_nodes,
     run_token,
     sample_track_subsets,
@@ -96,7 +98,6 @@ from mhat.tracking.gt_subsets import (
     sweep_run_uid,
 )
 from mhat.tracking.pipeline import build_track_graph, resolve_inputs
-from sweep_ssvm_reg import make_eval_config
 
 # Keys that configure the sweep itself; stripped from the per-run tracking config.
 _SWEEP_KEYS = (
@@ -190,7 +191,9 @@ def build_jobs(sizes, seeds, arms, n_total, prefix, crop_boxes=None):
     """
     jobs = []
     if n_total in sizes:
-        jobs.append({"arm": "full", "kind": "full", "n_tracks": n_total, "seed": seeds[0]})
+        jobs.append(
+            {"arm": "full", "kind": "full", "n_tracks": n_total, "seed": seeds[0]}
+        )
     for arm in arms:
         if arm == CROP_ARM:
             # Conditions are shared across seeds by construction, so the first
@@ -199,12 +202,19 @@ def build_jobs(sizes, seeds, arms, n_total, prefix, crop_boxes=None):
             for condition in conditions:
                 for seed in seeds:
                     jobs.append(
-                        {"arm": arm, "kind": "crop", "crop_condition": condition, "seed": seed}
+                        {
+                            "arm": arm,
+                            "kind": "crop",
+                            "crop_condition": condition,
+                            "seed": seed,
+                        }
                     )
         else:
             for n in sorted((s for s in sizes if s != n_total), reverse=True):
                 for seed in seeds:
-                    jobs.append({"arm": arm, "kind": "tracks", "n_tracks": n, "seed": seed})
+                    jobs.append(
+                        {"arm": arm, "kind": "tracks", "n_tracks": n, "seed": seed}
+                    )
     for job in jobs:
         if job["kind"] == "crop":
             size = crop_boxes[job["seed"]][job["crop_condition"]].size_token
@@ -256,7 +266,9 @@ def run_self_test() -> None:
     masked_b = copy_track_graph(graph)
     b_stats = mask_nodes_none(masked_b, {5})
     assert masked_b.nodes[5]["gt_selected"] is None
-    assert b_stats["n_edges_masked"] == len(masked_b.prev_edges[5]) + len(masked_b.next_edges[5])
+    assert b_stats["n_edges_masked"] == len(masked_b.prev_edges[5]) + len(
+        masked_b.next_edges[5]
+    )
 
     # arm A surgery
     n_edges_before = len(graph.edges)
@@ -284,7 +296,8 @@ def run_self_test() -> None:
     selected = solver.get_selected_subgraph()
     assert len(selected.nodes) > 0, "toy solve produced an empty solution"
     print(
-        f"Self-test OK — reduced graph {len(copy.nodes)} nodes / {len(copy.edges)} edges, "
+        f"Self-test OK — reduced graph {len(copy.nodes)} nodes / "
+        f"{len(copy.edges)} edges, "
         f"solved to {len(selected.nodes)} selected nodes."
     )
     run_crop_self_test()
@@ -302,19 +315,23 @@ def run_crop_self_test() -> None:
         for box in boxes.values():
             # XY-only: the time and z axes must come through untouched, otherwise
             # track lengths would change and the arms stop being comparable.
-            assert (box.starts[0], box.stops[0]) == (0, shape[0]), "time axis was cropped"
+            assert (box.starts[0], box.stops[0]) == (0, shape[0]), (
+                "time axis was cropped"
+            )
             assert (box.starts[1], box.stops[1]) == (0, shape[1]), "z axis was cropped"
             for i in (2, 3):
-                assert 0 <= box.starts[i] < box.stops[i] <= shape[i], "box escaped the volume"
+                assert 0 <= box.starts[i] < box.stops[i] <= shape[i], (
+                    "box escaped the volume"
+                )
             assert abs(box.volume_fraction - box.fraction) < 0.02, (
                 f"realized volume fraction {box.volume_fraction:.4f} is far from "
                 f"the requested {box.fraction}"
             )
         ordered = sorted(fractions, reverse=True)
-        for larger, smaller in zip(ordered, ordered[1:]):
-            assert boxes[larger].contains_box(boxes[smaller].starts, boxes[smaller].stops), (
-                f"seed {seed}: crop {smaller} is not nested inside {larger}"
-            )
+        for larger, smaller in itertools.pairwise(ordered):
+            assert boxes[larger].contains_box(
+                boxes[smaller].starts, boxes[smaller].stops
+            ), f"seed {seed}: crop {smaller} is not nested inside {larger}"
 
     # Different seeds must actually move the box, or every "replicate" is the same run.
     origins = {sample_crop_boxes(shape, [0.25], seed=s)[0.25].starts for s in range(8)}
@@ -331,7 +348,9 @@ def run_crop_self_test() -> None:
             box = boxes_2d[fraction]
             assert len(box.starts) == 3, f"2D crop box has {len(box.starts)} axes"
             assert box.axis_names == ("t", "y", "x"), box.axis_names
-            assert (box.starts[0], box.stops[0]) == (0, shape_2d[0]), "time axis was cropped"
+            assert (box.starts[0], box.stops[0]) == (0, shape_2d[0]), (
+                "time axis was cropped"
+            )
             assert box.starts[1:] == boxes_3d[fraction].starts[2:], (
                 f"seed {seed}: 2D crop placed differently from the 3D one"
             )
@@ -365,7 +384,9 @@ def run_crop_self_test() -> None:
         axes=("y", "x"),
     )
     outside = nodes_outside_crop(graph, box, bboxes, membership="contained")
-    assert outside == {2, 3}, f"expected the border-straddling nodes to be dropped, got {outside}"
+    assert outside == {2, 3}, (
+        f"expected the border-straddling nodes to be dropped, got {outside}"
+    )
 
     # The same union and containment on 2D frames: boxes drop the z entry and
     # nothing else changes. The centroid membership rule must take a 2-component
@@ -375,10 +396,17 @@ def run_crop_self_test() -> None:
     assert bboxes_2d[1] == ((0, 2, 2), (1, 4, 4)), bboxes_2d[1]
     assert bboxes_2d[3] == ((0, 2, 2), (1, 8, 8)), bboxes_2d[3]
     box_2d = CropBox(
-        fraction=0.25, seed=0, starts=(0, 0, 0), stops=(1, 5, 5),
-        volume_shape=(1, 10, 10), axes=("y", "x"),
+        fraction=0.25,
+        seed=0,
+        starts=(0, 0, 0),
+        stops=(1, 5, 5),
+        volume_shape=(1, 10, 10),
+        axes=("y", "x"),
     )
-    assert nodes_outside_crop(graph, box_2d, bboxes_2d, membership="contained") == {2, 3}
+    assert nodes_outside_crop(graph, box_2d, bboxes_2d, membership="contained") == {
+        2,
+        3,
+    }
     for node, centroid in ((1, (3.0, 3.0)), (2, (7.0, 7.0)), (3, (5.0, 5.0))):
         graph.nodes[node]["centroid"] = centroid
     assert nodes_outside_crop(
@@ -437,15 +465,17 @@ def run_crop_self_test() -> None:
             )
             assert box.size_token == f"b{target:04d}"
         ordered = sorted(targets, reverse=True)
-        for larger, smaller in zip(ordered, ordered[1:]):
-            assert boxes[larger].contains_box(boxes[smaller].starts, boxes[smaller].stops), (
-                f"seed {seed}: budget crop {smaller} is not nested inside {larger}"
-            )
+        for larger, smaller in itertools.pairwise(ordered):
+            assert boxes[larger].contains_box(
+                boxes[smaller].starts, boxes[smaller].stops
+            ), f"seed {seed}: budget crop {smaller} is not nested inside {larger}"
 
     # The whole point: budget sizing must collapse the seed spread that fixed
     # fractions produce on the same clumpy GT.
     fixed = [
-        gt_index.count_nodes_in(sample_crop_boxes(shape, [0.25], seed=s, axes=("y", "x"))[0.25])
+        gt_index.count_nodes_in(
+            sample_crop_boxes(shape, [0.25], seed=s, axes=("y", "x"))[0.25]
+        )
         for s in range(6)
     ]
     fixed_spread = (max(fixed) - min(fixed)) / max(1, np.mean(fixed))
@@ -468,7 +498,9 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--materialize-only", action="store_true")
-    parser.add_argument("--only", nargs="+", default=None, help="run tokens to restrict to")
+    parser.add_argument(
+        "--only", nargs="+", default=None, help="run tokens to restrict to"
+    )
     parser.add_argument("--sizes", nargs="+", type=int, default=None)
     parser.add_argument("--seeds", nargs="+", type=int, default=None)
     parser.add_argument("--arms", nargs="+", default=None)
@@ -489,7 +521,9 @@ def main() -> None:
     )
     parser.add_argument("--criterion", choices=("any", "iogt"), default=None)
     parser.add_argument(
-        "--force-gt", action="store_true", help="rewrite masked GT subsets that already exist"
+        "--force-gt",
+        action="store_true",
+        help="rewrite masked GT subsets that already exist",
     )
     args = parser.parse_args()
 
@@ -516,7 +550,9 @@ def main() -> None:
     wants_crops = CROP_ARM in arms
     # Budget sizing takes precedence: it is the mode that makes the crop arm
     # comparable to the sparse arms, so if both are configured it is the one meant.
-    crop_mode = "budget" if (crop_targets or crop_targets == "match_sizes") else "fraction"
+    crop_mode = (
+        "budget" if (crop_targets or crop_targets == "match_sizes") else "fraction"
+    )
     if wants_crops and not crop_targets and not crop_fractions:
         parser.error(
             f"arm {CROP_ARM} requested but neither crop_target_gt_nodes nor "
@@ -524,7 +560,9 @@ def main() -> None:
             "--crop-targets / --crop-fractions)"
         )
 
-    ds, raw_dir, seg_dir, flow_dirs, full_gt_tracks, full_gt_seg = resolve_inputs(config)
+    ds, raw_dir, seg_dir, flow_dirs, full_gt_tracks, full_gt_seg = resolve_inputs(
+        config
+    )
     ds.bind_raw()
     gt_subsets_root = gt_variant_root(ds.output_dir, config, "subsets")
     gt_crops_root = gt_variant_root(ds.output_dir, config, "crops")
@@ -532,17 +570,22 @@ def main() -> None:
     fits_dir = sweep_dir(ds.output_dir, "ssvm", fits)
 
     print("Building candidate graph (once)...")
-    base_graph, fragments, merge_history, base_exclusion_sets, scale, axes = build_track_graph(
-        config, raw_dir, seg_dir, flow_dirs
+    base_graph, fragments, merge_history, base_exclusion_sets, scale, axes = (
+        build_track_graph(config, raw_dir, seg_dir, flow_dirs)
     )
     no_merges = len(merge_history) == 0
-    print(f"  {len(base_graph.nodes)} candidate nodes, {len(base_graph.edges)} candidate edges")
+    print(
+        f"  {len(base_graph.nodes)} candidate nodes, "
+        f"{len(base_graph.edges)} candidate edges"
+    )
 
     print("Loading GT (once)...")
     gt_tracks, gt_seg = load_gt(full_gt_tracks, full_gt_seg, scale)
 
     print("Computing candidate<->GT overlaps (once)...")
-    overlaps = compute_gt_overlaps(base_graph, fragments, gt_tracks, gt_seg, merge_history)
+    overlaps = compute_gt_overlaps(
+        base_graph, fragments, gt_tracks, gt_seg, merge_history
+    )
 
     all_labels = sorted({int(d["track_id"]) for _, d in gt_tracks.nodes(data=True)})
     n_total = len(all_labels)
@@ -559,9 +602,12 @@ def main() -> None:
     dropped = [s for s in requested if s >= n_total]
     sizes = [s for s in requested if s < n_total]
     if config.get("include_full", True):
-        sizes = [n_total] + sizes
+        sizes = [n_total, *sizes]
     if dropped:
-        print(f"  NOTE: sizes {dropped} are >= the true GT size {n_total}; using {n_total} as full")
+        print(
+            f"  NOTE: sizes {dropped} are >= the true GT size {n_total}; "
+            f"using {n_total} as full"
+        )
     print(f"  sizes: {sizes}")
 
     subsets, orders = {}, {}
@@ -601,8 +647,9 @@ def main() -> None:
             )
             subset_info[(n, seed)] = info
             print(
-                f"  {subset_dirname(n, seed)}: {info['n_gt_nodes_kept']}/{info['n_gt_nodes_total']}"
-                f" GT nodes, {info['n_gt_edges_kept']}/{info['n_gt_edges_total']} GT edges"
+                f"  {subset_dirname(n, seed)}: "
+                f"{info['n_gt_nodes_kept']}/{info['n_gt_nodes_total']} GT nodes, "
+                f"{info['n_gt_edges_kept']}/{info['n_gt_edges_total']} GT edges"
             )
 
     # --- crop boxes ----------------------------------------------------------
@@ -631,9 +678,10 @@ def main() -> None:
                     if not counts:
                         parser.error(
                             f'crop_target_gt_nodes = "match_sizes" needs the track '
-                            f"subsets for size {n} to exist; run --materialize-only first"
+                            f"subsets for size {n} to exist; run "
+                            "--materialize-only first"
                         )
-                    targets.append(int(round(sum(counts) / len(counts))))
+                    targets.append(round(sum(counts) / len(counts)))
                 print(
                     f"\nCrop budgets from sizes {[s for s in sizes if s != n_total]}: "
                     f"{targets} annotated GT nodes (mean over {len(seeds)} seeds)"
@@ -650,7 +698,7 @@ def main() -> None:
                 if pinned != targets:
                     raise SystemExit(
                         f"crop budgets resolved to {targets} but {budgets_path} pins "
-                        f"{pinned}.\nUnder crop_target_gt_nodes = \"match_sizes\" the "
+                        f'{pinned}.\nUnder crop_target_gt_nodes = "match_sizes" the '
                         "budgets are the mean over `seeds`, so narrowing --seeds "
                         "changes them and the run tokens with them.\nRe-run with the "
                         "config's full seed list, or pass --force-gt to re-pin."
@@ -660,7 +708,13 @@ def main() -> None:
                 gt_crops_root.mkdir(parents=True, exist_ok=True)
                 with open(budgets_path, "w") as f:
                     json.dump(
-                        {"targets": targets, "seeds": list(seeds), "sizes": list(sizes)}, f, indent=2
+                        {
+                            "targets": targets,
+                            "seeds": list(seeds),
+                            "sizes": list(sizes),
+                        },
+                        f,
+                        indent=2,
                     )
             for seed in seeds:
                 crop_boxes[seed] = sample_crop_boxes_for_budgets(
@@ -696,7 +750,9 @@ def main() -> None:
                     f"  ({box.volume_fraction * 100:.1f}% of the volume){budget}"
                 )
         print("Computing candidate bounding boxes (once)...")
-        node_bboxes = compute_node_bboxes(base_graph, fragments, overlaps.node_to_fragments)
+        node_bboxes = compute_node_bboxes(
+            base_graph, fragments, overlaps.node_to_fragments
+        )
 
     crop_info: dict[tuple, dict] = {}
     if wants_crops:
@@ -718,12 +774,16 @@ def main() -> None:
                         wanted["stops"],
                     ]:
                         raise SystemExit(
-                            f"{out} holds a different crop box than this config asks for\n"
-                            f"  on disk:  starts={found.get('starts')} stops={found.get('stops')}"
+                            f"{out} holds a different crop box than this config "
+                            "asks for\n"
+                            f"  on disk:  starts={found.get('starts')}"
+                            f" stops={found.get('stops')}"
                             f" axes={found.get('axes')}\n"
-                            f"  config:   starts={wanted['starts']} stops={wanted['stops']}"
+                            f"  config:   starts={wanted['starts']}"
+                            f" stops={wanted['stops']}"
                             f" axes={wanted['axes']}\n"
-                            "Pass --force-gt to rewrite it, or use a fresh gt_crops_name."
+                            "Pass --force-gt to rewrite it, or use a fresh "
+                            "gt_crops_name."
                         )
                     crop_info[(condition, seed)] = existing
                     continue
@@ -740,7 +800,8 @@ def main() -> None:
                 crop_info[(condition, seed)] = info
                 print(
                     f"  {crop_dirname(box)}: {info['n_gt_nodes_kept']}/"
-                    f"{info['n_gt_nodes_total']} GT nodes across {info['n_tracks']} tracks, "
+                    f"{info['n_gt_nodes_total']} GT nodes across "
+                    f"{info['n_tracks']} tracks, "
                     f"{info['n_gt_edges_kept']}/{info['n_gt_edges_total']} GT edges"
                 )
     if args.materialize_only:
@@ -750,7 +811,9 @@ def main() -> None:
     if args.only:
         jobs = [j for j in jobs if j["token"] in set(args.only)]
         if not jobs:
-            parser.error(f"--only matched no runs; available tokens use prefix {prefix!r}")
+            parser.error(
+                f"--only matched no runs; available tokens use prefix {prefix!r}"
+            )
 
     # The full-GT problem is fully labeled, so its labeled-variable count is just
     # the whole graph. This is the reference point for ssvm_reg normalization.
@@ -761,7 +824,9 @@ def main() -> None:
     if config.get("ssvm_reg_effective_target"):
         reg_desc = f"effective reg pinned at {config['ssvm_reg_effective_target']}"
     elif config.get("ssvm_reg_normalize", False):
-        reg_desc = f"effective reg normalized to full GT ({reference_scale} labeled vars)"
+        reg_desc = (
+            f"effective reg normalized to full GT ({reference_scale} labeled vars)"
+        )
     else:
         reg_desc = f"ssvm_reg fixed at {config.get('ssvm_reg', 0.1)}"
     print(f"\n{len(jobs)} run(s), criterion={criterion!r}, {reg_desc}\n")
@@ -829,7 +894,9 @@ def main() -> None:
         pos_edges_before = count_positive_edges(graph)
 
         if arm == "full":
-            assert not masked, "full-GT run masked candidates; keep_gt_labels handling is wrong"
+            assert not masked, (
+                "full-GT run masked candidates; keep_gt_labels handling is wrong"
+            )
 
         if is_crop:
             assert masked == outside, (
@@ -969,7 +1036,11 @@ def main() -> None:
             continue
         # The GT this run is fit on: its subset or crop (the full GT for the
         # full-GT reference, whose materialized copy exists for the first seed).
-        own_gt = gt_data_subdir if (gt_data_subdir / "correct_tracks.zarr").is_dir() else None
+        own_gt = (
+            gt_data_subdir
+            if (gt_data_subdir / "correct_tracks.zarr").is_dir()
+            else None
+        )
         run_gt_tracks = own_gt / "correct_tracks.zarr" if own_gt else full_gt_tracks
         run_gt_seg = own_gt / "correct_seg.zarr" if own_gt else full_gt_seg
         run_config = {k: v for k, v in config.items() if k not in _SWEEP_KEYS}
@@ -1011,7 +1082,7 @@ def main() -> None:
             )
             row.update(summary)
             row["status"] = "empty_solution" if summary.get("empty_solution") else "ok"
-        except Exception:
+        except Exception:  # noqa: BLE001  record the failure, fit the rest
             row["status"] = "fit_failed"
             row["traceback"] = traceback.format_exc()
             print(f"  {token} FAILED:\n{row['traceback']}")
@@ -1022,8 +1093,13 @@ def main() -> None:
         # Train-side score: the fit's solution against exactly the GT it was fit
         # on, written the same way as the held-out solves' eval configs.
         eval_cfg = make_eval_config(
-            config, ds.output_dir, uid, stage="ssvm", eval_name=fits,
-            gt_tracks=run_gt_tracks, gt_seg=run_gt_seg,
+            config,
+            ds.output_dir,
+            uid,
+            stage="ssvm",
+            eval_name=fits,
+            gt_tracks=run_gt_tracks,
+            gt_seg=run_gt_seg,
             ctc_seg_dir=config.get("ctc_seg_dir"),
         )
         (fits_dir / "eval_configs").mkdir(parents=True, exist_ok=True)
@@ -1034,7 +1110,11 @@ def main() -> None:
     # job would otherwise write the same path concurrently and clobber the others.
     stem = "dry_run_summary" if args.dry_run else "run_summary"
     if args.only:
-        stem += "_" + ("_".join(sorted(args.only)) if len(args.only) <= 3 else f"{len(args.only)}runs")
+        stem += "_" + (
+            "_".join(sorted(args.only))
+            if len(args.only) <= 3
+            else f"{len(args.only)}runs"
+        )
     summary_path = fits_dir / f"{stem}.json"
     fits_dir.mkdir(parents=True, exist_ok=True)
     with open(summary_path, "w") as f:

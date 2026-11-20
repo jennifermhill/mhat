@@ -23,7 +23,8 @@ empty solution is a finished run, as in ``run_tracking.py``: an all-zero
 
 Usage:
     python scripts/04_tracking/solve_many_weights.py <dir>/*.toml
-    python scripts/04_tracking/solve_many_weights.py --config-dir <dir> [--only TOKEN ...]
+    python scripts/04_tracking/solve_many_weights.py --config-dir <dir> \
+        [--only TOKEN ...]
 """
 
 from __future__ import annotations
@@ -117,8 +118,10 @@ def main() -> None:
                 print(f"{exp_uid}: already present, skipping")
                 continue
             if not is_complete(run_dir):
-                print(f"{exp_uid}: an earlier run failed or was killed "
-                      "(completed = false); delete it or rerun under a new exp_uid")
+                print(
+                    f"{exp_uid}: an earlier run failed or was killed "
+                    "(completed = false); delete it or rerun under a new exp_uid"
+                )
                 failures.append((exp_uid, "earlier run unfinished"))
                 continue
         print(f"\n=== {exp_uid} ===")
@@ -148,7 +151,7 @@ def main() -> None:
                     f"  {exp_uid}: {solution_graph.number_of_nodes()} nodes, "
                     f"{solution_graph.number_of_edges()} edges -> {out_dir}"
                 )
-        except Exception:
+        except Exception:  # noqa: BLE001  record the failure, solve the rest
             print(f"  {exp_uid} FAILED:\n{traceback.format_exc()}")
             failures.append((exp_uid, "exception"))
 

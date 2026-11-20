@@ -21,8 +21,9 @@ import shutil
 import numpy as np
 import pytest
 import zarr
-
 from conftest import T, frame_shape
+from test_tracking_pipeline import build_candidate_graph
+
 from mhat.evaluation.evaluate_tracking import read_name_map_and_scale
 from mhat.tracking import pipeline
 from mhat.tracking.gt_annotation import (
@@ -38,15 +39,19 @@ from mhat.tracking.gt_crops import (
 )
 from mhat.tracking.solve_with_motile import solve_with_motile
 from mhat.utils import default_axes, position_names, seg_chunks
-from test_tracking_pipeline import build_candidate_graph
 
 
 @pytest.fixture
-def on_disk_scene(tmp_path, ndim, synthetic_fragments, synthetic_raw, synthetic_merge_history):
+def on_disk_scene(
+    tmp_path, ndim, synthetic_fragments, synthetic_raw, synthetic_merge_history
+):
     """The synthetic scene as stage-02 output on disk: (raw_dir, seg_dir)."""
     raw_dir = tmp_path / "raw.zarr"
     raw = zarr.open(
-        raw_dir, mode="w", shape=(T, 1, *frame_shape(ndim)), dtype=np.float32,
+        raw_dir,
+        mode="w",
+        shape=(T, 1, *frame_shape(ndim)),
+        dtype=np.float32,
         chunks=(1, 1, *frame_shape(ndim)),
     )
     raw[:, 0] = synthetic_raw
@@ -72,17 +77,25 @@ def _real_nodes(graph):
 
 
 def test_build_track_graph_matches_inline_construction(
-    on_disk_scene, synthetic_fragments, synthetic_raw, synthetic_merge_history,
-    tracking_config, scale, ndim,
+    on_disk_scene,
+    synthetic_fragments,
+    synthetic_raw,
+    synthetic_merge_history,
+    tracking_config,
+    scale,
+    ndim,
 ):
     """The shared builder and run_tracking.py's inline steps agree exactly."""
     raw_dir, seg_dir = on_disk_scene
-    graph, fragments, merge_history, exclusion_sets, read_scale, axes = (
+    graph, fragments, _merge_history, exclusion_sets, read_scale, axes = (
         pipeline.build_track_graph(tracking_config, raw_dir, seg_dir, NO_FLOW)
     )
     reference, reference_exclusions = build_candidate_graph(
-        synthetic_fragments, synthetic_raw, synthetic_merge_history.copy(),
-        tracking_config, scale,
+        synthetic_fragments,
+        synthetic_raw,
+        synthetic_merge_history.copy(),
+        tracking_config,
+        scale,
     )
 
     assert read_scale == scale
@@ -90,12 +103,17 @@ def test_build_track_graph_matches_inline_construction(
     assert fragments.shape == synthetic_fragments.shape
     assert _real_nodes(graph) == _real_nodes(reference)
     assert set(graph.edges) == set(reference.edges)
-    assert sorted(map(sorted, exclusion_sets)) == sorted(map(sorted, reference_exclusions))
+    assert sorted(map(sorted, exclusion_sets)) == sorted(
+        map(sorted, reference_exclusions)
+    )
     for node in _real_nodes(graph):
         got, want = graph.nodes[node], reference.nodes[node]
         assert len(got["centroid"]) == ndim
         assert got["centroid"] == pytest.approx(want["centroid"])
-        assert (got["cohesion"], got["adhesion"]) == (want["cohesion"], want["adhesion"])
+        assert (got["cohesion"], got["adhesion"]) == (
+            want["cohesion"],
+            want["adhesion"],
+        )
         if ndim == 2:
             assert "z" not in got, f"2D node {node} carries a phantom z"
     for edge in graph.edges:
@@ -120,7 +138,9 @@ def test_no_merge_history_builds_leaf_graph(on_disk_scene, tracking_config, ndim
         assert len(graph.nodes[node]["centroid"]) == ndim
 
 
-def test_outputs_round_trip_as_ground_truth(on_disk_scene, tracking_config, tmp_path, ndim):
+def test_outputs_round_trip_as_ground_truth(
+    on_disk_scene, tracking_config, tmp_path, ndim
+):
     """write_tracking_outputs -> read_name_map_and_scale / load_gt -> annotation.
 
     The written stores must declare exactly the data's axes, be chunked one
@@ -138,7 +158,9 @@ def test_outputs_round_trip_as_ground_truth(on_disk_scene, tracking_config, tmp_
 
     out_dir = tmp_path / "run"
     out_dir.mkdir()
-    pipeline.write_tracking_outputs(solution, fragments, merge_history, scale, axes, out_dir)
+    pipeline.write_tracking_outputs(
+        solution, fragments, merge_history, scale, axes, out_dir
+    )
 
     name_map, read_scale = read_name_map_and_scale(out_dir / "pred_tracks.zarr")
     assert name_map["pos"] == position_names(ndim)
@@ -146,7 +168,7 @@ def test_outputs_round_trip_as_ground_truth(on_disk_scene, tracking_config, tmp_
     seg = zarr.open(out_dir / "pred_seg.zarr", mode="r")
     assert seg.shape == fragments.shape
     assert seg.chunks == seg_chunks(fragments.shape[1:])
-    assert set(int(v) for v in np.unique(seg[:])) - {0} == set(solution.nodes)
+    assert {int(v) for v in np.unique(seg[:])} - {0} == set(solution.nodes)
 
     # The same stores under the ground-truth names.
     gt_dir = tmp_path / "gt"
@@ -161,7 +183,9 @@ def test_outputs_round_trip_as_ground_truth(on_disk_scene, tracking_config, tmp_
     for _, data in gt_graph.nodes(data=True):
         assert len(data["pos"]) == ndim
 
-    stats = annotate_gt_on_candidate_graph(graph, fragments, gt_graph, gt_seg, merge_history)
+    stats = annotate_gt_on_candidate_graph(
+        graph, fragments, gt_graph, gt_seg, merge_history
+    )
     assert stats["n_nodes_pos"] == solution.number_of_nodes()
     assert stats["n_edges_pos"] == solution.number_of_edges()
     assert stats["n_unmatched_gt_total"] == 0
@@ -169,7 +193,9 @@ def test_outputs_round_trip_as_ground_truth(on_disk_scene, tracking_config, tmp_
         assert graph.nodes[node]["gt_selected"] == 1
 
 
-def test_load_gt_refuses_a_rank_mismatch(on_disk_scene, tracking_config, tmp_path, ndim):
+def test_load_gt_refuses_a_rank_mismatch(
+    on_disk_scene, tracking_config, tmp_path, ndim
+):
     """A 3D scale against a 2D GT (or vice versa) must fail, not truncate."""
     raw_dir, seg_dir = on_disk_scene
     graph, fragments, merge_history, exclusion_sets, scale, axes = (
@@ -178,12 +204,16 @@ def test_load_gt_refuses_a_rank_mismatch(on_disk_scene, tracking_config, tmp_pat
     solution = solve_with_motile(tracking_config, graph, exclusion_sets)
     gt_dir = tmp_path / "gt"
     gt_dir.mkdir()
-    pipeline.write_tracking_outputs(solution, fragments, merge_history, scale, axes, gt_dir)
+    pipeline.write_tracking_outputs(
+        solution, fragments, merge_history, scale, axes, gt_dir
+    )
     (gt_dir / "pred_tracks.zarr").rename(gt_dir / "correct_tracks.zarr")
     (gt_dir / "pred_seg.zarr").rename(gt_dir / "correct_seg.zarr")
     with pytest.raises(AssertionError, match="not the same rank"):
         pipeline.load_gt(
-            gt_dir / "correct_tracks.zarr", gt_dir / "correct_seg.zarr", [1.0] * (6 - ndim)
+            gt_dir / "correct_tracks.zarr",
+            gt_dir / "correct_seg.zarr",
+            [1.0] * (6 - ndim),
         )
 
 
@@ -217,8 +247,12 @@ def test_crop_geometry_follows_the_volume_rank(
 
     # A box covering the whole volume leaves nothing outside, by either rule.
     whole = CropBox(
-        fraction=1.0, seed=0, starts=(0,) * n_axes, stops=tuple(fragments.shape),
-        volume_shape=tuple(fragments.shape), axes=("y", "x"),
+        fraction=1.0,
+        seed=0,
+        starts=(0,) * n_axes,
+        stops=tuple(fragments.shape),
+        volume_shape=tuple(fragments.shape),
+        axes=("y", "x"),
     )
     assert nodes_outside_crop(graph, whole, bboxes, membership="contained") == set()
     assert nodes_outside_crop(graph, whole, membership="centroid", scale=scale) == set()

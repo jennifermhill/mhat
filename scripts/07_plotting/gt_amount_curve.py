@@ -29,7 +29,8 @@ Config schema (TOML) -- see configs/evaluation/gt_amount_curve.toml.
 
 Usage:
     # every dataset in the config: curve + panels each
-    python scripts/07_plotting/gt_amount_curve.py configs/evaluation/gt_amount_curve.toml
+    python scripts/07_plotting/gt_amount_curve.py \
+        configs/evaluation/gt_amount_curve.toml
     # one dataset only
     python scripts/07_plotting/gt_amount_curve.py <cfg> --dataset Fluo-C3DL-MDA231
     # ad-hoc metric set (needs a single dataset, or it would collapse two figures
@@ -161,7 +162,13 @@ def draw_metric(ax, rows, metric, cfg, errorbar="sem", annotate_full=True):
                 err = float(group_y.std(ddof=1) / np.sqrt(group_y.size))
             else:
                 err = float(group_y.std(ddof=1))
-            summary[key] = (float(group_x.mean()), float(group_y.mean()), err, group_x, group_y)
+            summary[key] = (
+                float(group_x.mean()),
+                float(group_y.mean()),
+                err,
+                group_x,
+                group_y,
+            )
 
         ordered = sorted(summary, key=lambda k: summary[k][0])
         xs = [summary[k][0] for k in ordered]
@@ -188,7 +195,9 @@ def draw_metric(ax, rows, metric, cfg, errorbar="sem", annotate_full=True):
             marker=style.get("marker", "o"),
             markersize=7,
             markerfacecolor=(
-                "white" if style.get("linestyle", "-") != "-" else style.get("color", None)
+                "white"
+                if style.get("linestyle", "-") != "-"
+                else style.get("color", None)
             ),
             capsize=3,
             linewidth=2,
@@ -206,7 +215,12 @@ def draw_metric(ax, rows, metric, cfg, errorbar="sem", annotate_full=True):
             if np.ptp(group_x) == 0:
                 group_x = group_x * (1 + 0.012 * rng.standard_normal(group_x.size))
             ax.scatter(
-                group_x, group_y, color=style.get("color", None), alpha=seed_alpha, s=18, zorder=2
+                group_x,
+                group_y,
+                color=style.get("color", None),
+                alpha=seed_alpha,
+                s=18,
+                zorder=2,
             )
 
         # failed runs: open markers just above 0, annotated with how many seeds
@@ -291,7 +305,7 @@ def draw_metric(ax, rows, metric, cfg, errorbar="sem", annotate_full=True):
     if cfg.get("xscale") == "log":
         ax.set_xscale("log")
     default_xlabel = (
-        "Annotated GT nodes used for fitting (objects × frames)"
+        "Annotated GT nodes used for fitting (objects × frames)"  # noqa: RUF001
         if x_field == "n_gt_nodes_annotated"
         else "Annotated GT tracks used for fitting"
     )
@@ -352,7 +366,9 @@ def render(cfg, metrics, output_path, errorbar) -> None:
         else:
             ax.set_title(labels.get(metric, metric), fontsize=16)
     if len(metrics) > 1:
-        axes[0].set_ylabel(cfg.get("panels_ylabel", "Score (higher is better)"), fontsize=16)
+        axes[0].set_ylabel(
+            cfg.get("panels_ylabel", "Score (higher is better)"), fontsize=16
+        )
 
     if len(metrics) == 1:
         axes[0].legend(frameon=False, fontsize=14, loc="lower right")
@@ -387,7 +403,10 @@ def main() -> None:
     )
     parser.add_argument("--output", default=None)
     parser.add_argument(
-        "--dataset", nargs="+", default=None, help="render only these [datasets.*] entries"
+        "--dataset",
+        nargs="+",
+        default=None,
+        help="render only these [datasets.*] entries",
     )
     parser.add_argument("--errorbar", choices=("sem", "sd"), default="sem")
     args = parser.parse_args()

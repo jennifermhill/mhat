@@ -168,9 +168,7 @@ def main():
     )
     args = parser.parse_args()
 
-    ultrack_to_geff(
-        args.input_csv, args.output_geff, args.scale_source
-    )
+    ultrack_to_geff(args.input_csv, args.output_geff, args.scale_source)
     print("Done!")
 
 

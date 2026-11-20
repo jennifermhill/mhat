@@ -25,13 +25,13 @@ Usage:
     python scripts/07_plotting/merge_ablation_delta_mda231_02.py \
         [config] [--dataset mda231_02cells] [--output foo.png]
 """
+
 import argparse
 
 import matplotlib.pyplot as plt
 import numpy as np
-import toml
-
 import plot_spec
+import toml
 
 # Baseline first, then the three delta bars (matches merge_ablation_figure.py).
 CONDITION_ORDER = ["baseline", "no_cohesion", "no_affinities", "no_merges"]
@@ -39,10 +39,10 @@ CONDITION_ORDER = ["baseline", "no_cohesion", "no_affinities", "no_merges"]
 # Wong colorblind-friendly palette, per-concept. Baseline is the Δ=0 reference
 # line, not a bar.
 PALETTE = {
-    "baseline": "#CC79A7",       # reddish purple
-    "no_cohesion": "#D55E00",    # vermillion (reddish orange)
+    "baseline": "#CC79A7",  # reddish purple
+    "no_cohesion": "#D55E00",  # vermillion (reddish orange)
     "no_affinities": "#009E73",  # bluish green
-    "no_merges": "#000000",      # black
+    "no_merges": "#000000",  # black
 }
 
 # SEG replaces LNK here (all three read from CTCMetrics).
@@ -57,18 +57,24 @@ def load_ctc(dataset_cfg, cond):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", nargs="?",
-                        default="configs/evaluation/merge_ablation.toml",
-                        help="Path to merge_ablation.toml")
-    parser.add_argument("--dataset", default="mda231_02cells",
-                        help="Top-level dataset key in the TOML")
+    parser.add_argument(
+        "config",
+        nargs="?",
+        default="configs/evaluation/merge_ablation.toml",
+        help="Path to merge_ablation.toml",
+    )
+    parser.add_argument(
+        "--dataset", default="mda231_02cells", help="Top-level dataset key in the TOML"
+    )
     parser.add_argument("--output", default=None, help="Override output PNG path")
     args = parser.parse_args()
 
     config = toml.load(args.config)
     if args.dataset not in config:
-        raise KeyError(f"dataset {args.dataset!r} not in {args.config}; "
-                       f"available: {list(config.keys())}")
+        raise KeyError(
+            f"dataset {args.dataset!r} not in {args.config}; "
+            f"available: {list(config.keys())}"
+        )
     dataset_cfg = config[args.dataset]
     conditions = dataset_cfg["conditions"]
 
@@ -94,12 +100,26 @@ def main():
     for i, (label, color, deltas) in enumerate(rows):
         offset = (i - (n - 1) / 2) * width
         heights = [deltas[k] for k in METRICS]
-        bars = ax.bar(x + offset, heights, width, label=label, color=color,
-                      edgecolor="white", linewidth=1.0)
+        bars = ax.bar(
+            x + offset,
+            heights,
+            width,
+            label=label,
+            color=color,
+            edgecolor="white",
+            linewidth=1.0,
+        )
         for bar, v in zip(bars, heights):
-            ax.text(bar.get_x() + bar.get_width() / 2, v - 0.0012, f"{v:+.3f}",
-                    rotation=90, ha="center", va="top",
-                    fontsize=7.5, color="#333333")
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                v - 0.0012,
+                f"{v:+.3f}",
+                rotation=90,
+                ha="center",
+                va="top",
+                fontsize=7.5,
+                color="#333333",
+            )
 
     baseline_color = PALETTE["baseline"]
     ax.axhline(0, color=baseline_color, linestyle="--", linewidth=1.0)
@@ -110,13 +130,23 @@ def main():
     ax.set_ylim(ymin * 1.25, abs(ymin) * 0.18)
 
     handles = [plt.Rectangle((0, 0), 1, 1, color=c) for _, c, _ in rows]
-    labels = [l for l, _, _ in rows]
-    handles.append(plt.Line2D([], [], color=baseline_color, linestyle="--",
-                              linewidth=1.0))
+    labels = [label for label, _, _ in rows]
+    handles.append(
+        plt.Line2D([], [], color=baseline_color, linestyle="--", linewidth=1.0)
+    )
     labels.append("Baseline (Δ=0)")
-    ax.legend(handles, labels, frameon=False, loc="upper center",
-              ncol=len(labels), fontsize=9, bbox_to_anchor=(0.5, -0.08),
-              columnspacing=1.4, handlelength=1.4, handletextpad=0.5)
+    ax.legend(
+        handles,
+        labels,
+        frameon=False,
+        loc="upper center",
+        ncol=len(labels),
+        fontsize=9,
+        bbox_to_anchor=(0.5, -0.08),
+        columnspacing=1.4,
+        handlelength=1.4,
+        handletextpad=0.5,
+    )
 
     ax.spines[["top", "right"]].set_visible(False)
     ax.yaxis.grid(True, color="#e6e6e6", linewidth=0.8)
@@ -124,7 +154,10 @@ def main():
 
     fig.tight_layout()
     out = plot_spec.figure_path(
-        dataset_cfg, "merge_ablation_delta_mda231_02.png", args.output, key="delta_output_png"
+        dataset_cfg,
+        "merge_ablation_delta_mda231_02.png",
+        args.output,
+        key="delta_output_png",
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=200, bbox_inches="tight")

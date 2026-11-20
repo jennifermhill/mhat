@@ -33,6 +33,7 @@ Usage:
     python scripts/07_plotting/directionality_ratio_nk_cells.py
     python scripts/07_plotting/directionality_ratio_nk_cells.py --axes y,x
 """
+
 import argparse
 from collections import defaultdict
 from pathlib import Path
@@ -263,20 +264,41 @@ def build_report(df, counts, info, min_frames, tracks_zarr, axes, edges):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tracks-zarr", type=Path, default=TRACKS_ZARR,
-                        help="pred_tracks.zarr of the tracking result")
-    parser.add_argument("--output-dir", type=Path, default=None,
-                        help="where the PNG, report and CSV are written "
-                             "(default: the tracking result dir being read)")
-    parser.add_argument("--min-frames", type=int, default=MIN_FRAMES,
-                        help="drop tracks with fewer detections than this")
-    parser.add_argument("--bins", type=int, default=N_BINS,
-                        help="number of equal-width bins spanning [0, 1]")
-    parser.add_argument("--axes", type=str, default=None,
-                        help="comma-separated spatial axes, e.g. 'y,x' for the "
-                             "in-plane ratio (default: all, from geff metadata)")
-    parser.add_argument("--no-csv", action="store_true",
-                        help="skip writing the per-track CSV")
+    parser.add_argument(
+        "--tracks-zarr",
+        type=Path,
+        default=TRACKS_ZARR,
+        help="pred_tracks.zarr of the tracking result",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="where the PNG, report and CSV are written "
+        "(default: the tracking result dir being read)",
+    )
+    parser.add_argument(
+        "--min-frames",
+        type=int,
+        default=MIN_FRAMES,
+        help="drop tracks with fewer detections than this",
+    )
+    parser.add_argument(
+        "--bins",
+        type=int,
+        default=N_BINS,
+        help="number of equal-width bins spanning [0, 1]",
+    )
+    parser.add_argument(
+        "--axes",
+        type=str,
+        default=None,
+        help="comma-separated spatial axes, e.g. 'y,x' for the "
+        "in-plane ratio (default: all, from geff metadata)",
+    )
+    parser.add_argument(
+        "--no-csv", action="store_true", help="skip writing the per-track CSV"
+    )
     args = parser.parse_args()
 
     axes = tuple(a.strip() for a in args.axes.split(",")) if args.axes else None

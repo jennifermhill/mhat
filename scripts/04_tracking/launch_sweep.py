@@ -91,8 +91,8 @@ crashed labels. A finished run whose eval failed is re-evaluated with
 Usage, from the repo root on the cluster::
 
     conda run -n mhat-cluster python scripts/04_tracking/launch_sweep.py \\
-        scratch_configs/sweeps/mda231_01cells_stageA.toml [--dry-run] [--only LABEL ...] \
-        [--dep "ended(<job>) && ended(<job>)"]
+        scratch_configs/sweeps/mda231_01cells_stageA.toml [--dry-run] \
+        [--only LABEL ...] [--dep "ended(<job>) && ended(<job>)"]
 
 ``--dep`` makes every tracking job wait on an LSF dependency expression, which is
 how a sweep chains onto segmentation jobs submitted just before it.
@@ -147,15 +147,27 @@ OPTIONAL_KEYS = {
     "division_weight",
     "graph_cache",
     # SSVM fits: the regularizer, and the features a fit leaves out.
-    "ssvm_reg", "ssvm_max_iter", "ssvm_eps", "iogt_threshold",
-    "ablate_drift", "ablate_area", "ablate_intensity", "ablate_curvature",
+    "ssvm_reg",
+    "ssvm_max_iter",
+    "ssvm_eps",
+    "iogt_threshold",
+    "ablate_drift",
+    "ablate_area",
+    "ablate_intensity",
+    "ablate_curvature",
     "ablate_cohesion_adhesion",
 }
 
 # Keys of the old results layout. A spec still carrying them was written for it.
 OLD_LAYOUT_KEYS = (
-    "input_base_dir", "output_base_dir", "raw_base_dir", "experiment", "dataset",
-    "graph_cache_dir", "gt_data_dir", "ctc_gt",
+    "input_base_dir",
+    "output_base_dir",
+    "raw_base_dir",
+    "experiment",
+    "dataset",
+    "graph_cache_dir",
+    "gt_data_dir",
+    "ctc_gt",
 )
 # Eval keys the launcher fills in for each run.
 FILLED_EVAL_KEYS = ("output_dir", "track_result", "track_stage", "eval_name")
@@ -226,7 +238,9 @@ def validate_spec(spec, allow_protected=False):
     check_no_old_keys(eval_stub, "[eval]")
     filled = [key for key in FILLED_EVAL_KEYS if key in eval_stub]
     if filled:
-        raise SystemExit(f"[eval] must not set {filled}: the launcher fills them per run")
+        raise SystemExit(
+            f"[eval] must not set {filled}: the launcher fills them per run"
+        )
     if "gt_tracks" not in eval_stub:
         raise SystemExit("[eval] is missing gt_tracks")
     check_no_windows_paths(eval_stub, "[eval]")
@@ -237,14 +251,14 @@ def validate_spec(spec, allow_protected=False):
     # touches a traccuracy matcher, so a linajea-only eval needs no `matcher`.
     linajea_only = eval_stub.get("metrics") == ["linajea"]
     if "matcher" not in eval_stub and not linajea_only:
-        raise SystemExit("[eval] must set `matcher` explicitly (e.g. matcher = \"ctc\")")
+        raise SystemExit('[eval] must set `matcher` explicitly (e.g. matcher = "ctc")')
     if eval_stub.get("matcher") == "ctc":
         for key in ("point_threshold", "iou_threshold", "match_threshold", "threshold"):
             if key in eval_stub:
                 raise SystemExit(f"[eval] must not set {key!r} with the ctc matcher")
     elif eval_stub.get("matcher") == "point" and "point_threshold" not in eval_stub:
         raise SystemExit(
-            "[eval] matcher = \"point\" requires point_threshold "
+            '[eval] matcher = "point" requires point_threshold '
             "(formerly match_threshold)"
         )
 
@@ -354,15 +368,21 @@ def assign_uids(spec, selected_labels, previous, retry, stage=RUN_STAGE):
                 taken.append(uid)
             elif run_completion(Path(output_dir) / stage / uid) is True:
                 done.add(label)
-                print(f"[{label}] {uid} finished; not resubmitting "
-                      "(re-evaluate it with launch_evals.py)")
+                print(
+                    f"[{label}] {uid} finished; not resubmitting "
+                    "(re-evaluate it with launch_evals.py)"
+                )
             else:
                 n = 2
-                while run_dir_taken(output_dir, run_uid(sweep_id, f"{label}_r{n}"), stage):
+                while run_dir_taken(
+                    output_dir, run_uid(sweep_id, f"{label}_r{n}"), stage
+                ):
                     n += 1
                 uid = run_uid(sweep_id, f"{label}_r{n}")
-                print(f"[{label}] earlier run did not finish (or has no completed "
-                      f"marker); retrying as {uid}")
+                print(
+                    f"[{label}] earlier run did not finish (or has no completed "
+                    f"marker); retrying as {uid}"
+                )
         uids[label] = uid
     if taken:
         raise SystemExit(
@@ -445,7 +465,7 @@ def save_spec_copy(raw_spec, sweep_dir):
     """
     spec_dir = Path(sweep_dir) / "specs"
     spec_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    stamp = datetime.now().astimezone().strftime("%Y-%m-%d_%H-%M-%S")
     name, n = f"{stamp}.toml", 2
     while True:
         try:
@@ -457,9 +477,18 @@ def save_spec_copy(raw_spec, sweep_dir):
 
 
 def bsub(
-    job_name, slots, walltime, queue, log_stem, inner,
-    dep_job=None, dry_run=False, gpu=None, raw_dep=False,
-    repo=REPO, wrap=None,
+    job_name,
+    slots,
+    walltime,
+    queue,
+    log_stem,
+    inner,
+    dep_job=None,
+    dry_run=False,
+    gpu=None,
+    raw_dep=False,
+    repo=REPO,
+    wrap=None,
 ):
     """Submit one job; return its id (None on a dry run).
 
@@ -478,11 +507,16 @@ def bsub(
         inner = f"bash {shlex.quote(str(wrap))} {shlex.quote(inner)}"
     cmd = [
         "bsub",
-        "-J", job_name,
-        "-n", str(slots),
-        "-W", walltime,
-        "-o", f"{log_stem}.%J.log",
-        "-e", f"{log_stem}.%J.err",
+        "-J",
+        job_name,
+        "-n",
+        str(slots),
+        "-W",
+        walltime,
+        "-o",
+        f"{log_stem}.%J.log",
+        "-e",
+        f"{log_stem}.%J.err",
     ]
     if queue:
         cmd += ["-q", queue]
@@ -496,7 +530,11 @@ def bsub(
         print("  " + " ".join(f'"{c}"' if " " in c else c for c in cmd))
         return None
 
-    out = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
+    # cmd is built here from the sweep spec, not from outside input. No
+    # check=True: a failed submit is reported below from its output.
+    out = subprocess.run(  # noqa: S603
+        cmd, cwd=repo, capture_output=True, text=True, check=False
+    )
     sys.stdout.write(out.stdout)
     sys.stderr.write(out.stderr)
     match = JOB_ID_RE.search(out.stdout)
@@ -512,8 +550,15 @@ def sweep_dir_for(spec):
 
 
 def launch(
-    spec_path, *, only=None, allow_protected=False, dep=None, dry_run=False,
-    repo=REPO, wrap=None, retry=False,
+    spec_path,
+    *,
+    only=None,
+    allow_protected=False,
+    dep=None,
+    dry_run=False,
+    repo=REPO,
+    wrap=None,
+    retry=False,
 ):
     """Validate a spec, write its configs, submit its jobs, write its manifest.
 
@@ -539,7 +584,8 @@ def launch(
     manifest_path = sweep_dir / "manifest.toml"
     previous_runs = (
         {run["label"]: run for run in toml.load(manifest_path).get("runs", [])}
-        if manifest_path.is_file() else {}
+        if manifest_path.is_file()
+        else {}
     )
     labels = [run["label"] for run in spec["runs"]]
     if only:
@@ -549,8 +595,10 @@ def launch(
     selected_labels = set(only) if only else set(labels)
     stage = spec.get("stage", RUN_STAGE)
     uids, done = assign_uids(
-        spec, selected_labels,
-        {label: run.get("exp_uid") for label, run in previous_runs.items()}, retry,
+        spec,
+        selected_labels,
+        {label: run.get("exp_uid") for label, run in previous_runs.items()},
+        retry,
         stage=stage,
     )
     selected_labels -= done
@@ -572,17 +620,28 @@ def launch(
         print(f"[{label}] {record['condition']} {record['overrides']}")
         track_job = bsub(
             f"{spec['sweep_id']}_trk_{label}",
-            track_slots, track_walltime, queue,
+            track_slots,
+            track_walltime,
+            queue,
             str(log_dir / f"track_{label}"),
             run_inner.format(threads=track_slots, env=env, cfg=record["track_config"]),
-            dep_job=dep, raw_dep=True, dry_run=dry_run, repo=repo, wrap=wrap,
+            dep_job=dep,
+            raw_dep=True,
+            dry_run=dry_run,
+            repo=repo,
+            wrap=wrap,
         )
         eval_job = bsub(
             f"{spec['sweep_id']}_evl_{label}",
-            eval_slots, eval_walltime, queue,
+            eval_slots,
+            eval_walltime,
+            queue,
             str(log_dir / f"eval_{label}"),
             EVAL_INNER.format(threads=eval_slots, env=env, cfg=record["eval_config"]),
-            dep_job=track_job, dry_run=dry_run, repo=repo, wrap=wrap,
+            dep_job=track_job,
+            dry_run=dry_run,
+            repo=repo,
+            wrap=wrap,
         )
         record["track_job_id"] = track_job or ""
         record["eval_job_id"] = eval_job or ""
@@ -607,8 +666,11 @@ def launch(
             # How collect_sweep.py finds each run's eval: <eval_name>_<metrics>_<time>.
             "eval_name": spec["sweep_id"],
             "metrics": eval_stub.get("metrics", ["basic", "track_overlap"]),
-            "gt": {key: eval_stub[key] for key in ("gt_tracks", "gt_seg", "ctc_seg_dir")
-                   if key in eval_stub},
+            "gt": {
+                key: eval_stub[key]
+                for key in ("gt_tracks", "gt_seg", "ctc_seg_dir")
+                if key in eval_stub
+            },
             "spec": str(Path(spec_path).resolve()),
             "queue": queue,
             "track_slots": track_slots,
@@ -622,7 +684,9 @@ def launch(
         print(f"\nSubmitted {len(selected)} tracking + {len(selected)} eval jobs.")
         print(f"Manifest: {manifest_path}")
     else:
-        print(f"\n(dry run) {len(selected)} runs; no jobs submitted, no manifest written.")
+        print(
+            f"\n(dry run) {len(selected)} runs; no jobs submitted, no manifest written."
+        )
 
     return {
         "sweep_id": spec["sweep_id"],
@@ -633,31 +697,52 @@ def launch(
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("spec", help="path to the sweep spec TOML")
-    parser.add_argument("--dry-run", action="store_true", help="write configs and print bsub commands, do not submit")
-    parser.add_argument("--only", nargs="+", default=None, help="subset of run labels to submit")
-    parser.add_argument("--allow-protected", action="store_true", help="permit overriding structural keys")
     parser.add_argument(
-        "--retry", action="store_true",
+        "--dry-run",
+        action="store_true",
+        help="write configs and print bsub commands, do not submit",
+    )
+    parser.add_argument(
+        "--only", nargs="+", default=None, help="subset of run labels to submit"
+    )
+    parser.add_argument(
+        "--allow-protected",
+        action="store_true",
+        help="permit overriding structural keys",
+    )
+    parser.add_argument(
+        "--retry",
+        action="store_true",
         help="give selected labels whose run directory holds a crashed run a new run "
         "name (runs/<label>_r2, ...) instead of refusing; finished runs are skipped",
     )
     parser.add_argument(
-        "--dep", default=None,
+        "--dep",
+        default=None,
         help="LSF dependency expression every tracking job waits on, e.g. "
         "'ended(123) && ended(456)' to gate a sweep on segmentation jobs",
     )
     parser.add_argument(
-        "--sandbox", default=None, metavar="WRAPPER",
+        "--sandbox",
+        default=None,
+        metavar="WRAPPER",
         help="run every job inside this bwrap wrapper script on the compute node "
         "(scripts/cluster_watcher/job_sandbox.sh)",
     )
     args = parser.parse_args()
 
     launch(
-        args.spec, only=args.only, allow_protected=args.allow_protected,
-        dep=args.dep, dry_run=args.dry_run, wrap=args.sandbox, retry=args.retry,
+        args.spec,
+        only=args.only,
+        allow_protected=args.allow_protected,
+        dep=args.dep,
+        dry_run=args.dry_run,
+        wrap=args.sandbox,
+        retry=args.retry,
     )
 
 

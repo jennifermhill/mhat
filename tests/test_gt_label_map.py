@@ -27,10 +27,14 @@ def test_node_prop_label_maps_to_node_ids():
 
 
 def test_declared_label_prop_is_used():
-    graph, meta = gt([RelatedObject(type="labels", path="../seg", label_prop="track_id")])
+    graph, meta = gt(
+        [RelatedObject(type="labels", path="../seg", label_prop="track_id")]
+    )
     assert gt_label_map(graph, meta) == {7: 1, 8: 1}
 
 
 def test_absent_label_prop_falls_back_to_node_ids():
-    graph, meta = gt([RelatedObject(type="labels", path="../seg", label_prop="missing")])
+    graph, meta = gt(
+        [RelatedObject(type="labels", path="../seg", label_prop="missing")]
+    )
     assert gt_label_map(graph, meta) == {7: 7, 8: 8}

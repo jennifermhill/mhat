@@ -146,6 +146,10 @@ MATCHER_KEYS = {"point_threshold", "iou_threshold", "one_to_one"}
 # Keys create_seg_hypotheses adds to a run's config.toml on top of the config
 # it was given; they are not settings the spec controls.
 RUN_ADDED_KEYS = ("completed", "waterz_convention", "resolved")
+
+# Where a det job writes its result, relative to the seg run directory (read by
+# collect_seg_sweep.py).
+DET_RESULT = Path("detectability") / "detectability.json"
 _ABSENT = object()
 
 
@@ -451,6 +455,31 @@ def check_launched_runs(spec, records, configs, previous_runs, submitting):
     return no_eval_config
 
 
+def collect_gate(records, det_jobs):
+    """The det job ids the collect job waits on.
+
+    The collect must not run before every run's det job has ended. A `--only`
+    round would otherwise submit a collect that fires as soon as its own runs
+    land, and overwrite results.csv with a table missing every run still on
+    the GPU. Hence this invocation's det jobs (``det_jobs``), plus the
+    manifest's det job of every earlier run that has no ``detectability.json``
+    yet.
+
+    An earlier run that already has one is left out. Its job may be long gone
+    from LSF (mbatchd forgets finished jobs after CLEAN_PERIOD), and
+    ``bsub -w "ended(<id>)"`` on a forgotten id is refused, which would leave
+    the round with no collect job.
+    """
+    gate = list(det_jobs)
+    for record in records:
+        job = record.get("det_job_id")
+        if not job or job in gate:
+            continue
+        if not (Path(record["seg_dir"]) / DET_RESULT).is_file():
+            gate.append(job)
+    return gate
+
+
 def write_configs(spec, records, configs, no_eval_config):
     """Write every label's seg and eval config, now that they are checked."""
     for record in records:
@@ -601,13 +630,7 @@ def main():
     with open(manifest_path, "w") as handle:
         toml.dump(manifest, handle)
 
-    # Gate the collect on every run's det job, not just this invocation's.
-    # A `--only` rerun would otherwise submit a collect that fires as soon as the
-    # resubmitted runs land and overwrite results.csv with a table missing every
-    # run still on the GPU. Ids carried forward from the manifest above cover the
-    # runs this invocation did not touch; already-finished ones satisfy ended()
-    # immediately, so including them costs nothing.
-    gate = [record["det_job_id"] for record in records if record.get("det_job_id")]
+    gate = collect_gate(records, det_jobs)
     if gate:
         bsub(
             f"{spec['sweep_id']}_collect",

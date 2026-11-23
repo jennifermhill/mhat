@@ -62,6 +62,8 @@ Spec TOML::
     over_merge_ratio = 2.0      # candidate bigger than this many cells = fused
 
     [base]                      # a complete seg config (raw_path, ...), minus exp_uid
+                                # (generated per run) and gpu_queue (set from
+                                # [lsf] seg_queue)
     ...
 
     [[runs]]
@@ -129,7 +131,7 @@ COLLECT_INNER = (
 # Structural keys that decide *what* is being segmented rather than how. An
 # override here means the runs are no longer comparable, which is the one thing
 # a sweep must guarantee.
-PROTECTED = {"raw_path", "output_dir", "exp_uid"}
+PROTECTED = {"raw_path", "output_dir", "exp_uid", "gpu_queue"}
 
 # The matchers seg_detectability.py scores, and the [eval] keys each one takes.
 # The det job validates the stub fully with the eval's own make_matcher
@@ -146,6 +148,11 @@ MATCHER_KEYS = {"point_threshold", "iou_threshold", "one_to_one"}
 # Keys create_seg_hypotheses adds to a run's config.toml on top of the config
 # it was given; they are not settings the spec controls.
 RUN_ADDED_KEYS = ("completed", "waterz_convention", "resolved")
+
+# The GPU queue, recorded in every run's config as ``gpu_queue``: cellpose
+# gives different fragments on different GPU architectures (CLAUDE.md), so a
+# run's config.toml must say which one made it.
+DEFAULT_SEG_QUEUE = "gpu_a100"
 
 # Where a det job writes its result, relative to the seg run directory (read by
 # collect_seg_sweep.py).
@@ -173,6 +180,13 @@ def validate_spec(spec):
     if "exp_uid" in spec["base"]:
         raise SystemExit("[base] must not set exp_uid -- it is generated per run")
     check_no_windows_paths(spec["base"], "[base]")
+    seg_queue = spec.get("lsf", {}).get("seg_queue", DEFAULT_SEG_QUEUE)
+    if spec["base"].get("gpu_queue", seg_queue) != seg_queue:
+        raise SystemExit(
+            f"[base] gpu_queue = {spec['base']['gpu_queue']!r}, but the runs go to "
+            f"[lsf] seg_queue = {seg_queue!r}. gpu_queue is set from seg_queue; "
+            "drop it from [base]."
+        )
 
     det = spec.get("detectability", {})
     if "gt_tra" in det:
@@ -359,8 +373,12 @@ def config_diff(old, new):
     ]
 
 
-def build_configs(spec, sweep_dir, uids):
-    """Every label's seg config and run record, built from the spec (unwritten)."""
+def build_configs(spec, sweep_dir, uids, seg_queue):
+    """Every label's seg config and run record, built from the spec (unwritten).
+
+    Each config records ``gpu_queue = seg_queue``, the queue its seg job is
+    submitted to.
+    """
     config_dir = sweep_dir / "seg_configs"
     eval_dir = sweep_dir / "eval_configs"
     records, configs = [], {}
@@ -368,6 +386,7 @@ def build_configs(spec, sweep_dir, uids):
         label = run["label"]
         config = copy.deepcopy(spec["base"])
         config["exp_uid"] = uids[label]
+        config["gpu_queue"] = seg_queue
         for path, value in run.get("overrides", {}).items():
             set_dotted(config, path, value)
         configs[label] = config
@@ -423,7 +442,13 @@ def check_launched_runs(spec, records, configs, previous_runs, submitting):
         else:
             used = None
         if used is not None:
-            diff = config_diff(used, configs[label])
+            expected = configs[label]
+            if "gpu_queue" not in used:
+                # Launched before the sweep recorded its queue: nothing to
+                # compare. A run that has one must keep it, since a different
+                # GPU gives different fragments.
+                expected = {k: v for k, v in expected.items() if k != "gpu_queue"}
+            diff = config_diff(used, expected)
             if diff:
                 problems.append((label, f"seg config (vs {source})", diff))
 
@@ -519,7 +544,7 @@ def main():
 
     lsf = spec.get("lsf", {})
     env = lsf.get("env", "mhat-cluster")
-    seg_queue = lsf.get("seg_queue", "gpu_a100")
+    seg_queue = lsf.get("seg_queue", DEFAULT_SEG_QUEUE)
     seg_slots = lsf.get("seg_slots", 12)
     seg_gpu = lsf.get("seg_gpu", "num=1")
     seg_walltime = lsf.get("seg_walltime", "3:00")
@@ -554,7 +579,7 @@ def main():
 
     log_dir = sweep_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    records, configs = build_configs(spec, sweep_dir, uids)
+    records, configs = build_configs(spec, sweep_dir, uids, seg_queue)
     no_eval_config = check_launched_runs(
         spec, records, configs, previous_runs, selected_labels
     )

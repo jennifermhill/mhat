@@ -72,7 +72,11 @@ Spec TOML::
 Overrides are dotted paths into ``[base]``. They can only add or replace a key,
 never remove one -- so anything whose "off" state is *absent* (cellpose reads
 ``anisotropy = None`` as isotropic) must be left out of ``[base]`` and added
-only by the runs that want it.
+only by the runs that want it. An override the run's own settings make inert
+is refused, because the run would duplicate one without it. Examples:
+``waterz_params.*`` with ``skip_merges = true``, ``affinity_params.*`` under
+symmetric or random scoring, and ``seg_params.*`` other than ``fragments_path``
+with ``seg_method = "file"``. See ``inert_reason``.
 
 Usage::
 
@@ -180,22 +184,6 @@ def validate_spec(spec):
     check_no_windows_paths(eval_stub, "[eval]")
     validate_eval_stub(eval_stub)
 
-    # The cellpose branch of create_seg_hypotheses reads none of spot_sigma /
-    # outline_sigma / threshold / mad_k -- those belong to threshold_labeling --
-    # and cellpose ignores flow_threshold when do_3D is set. Sweeping any of
-    # them produces identical runs, so refuse rather than burn the GPU.
-    seg_params = spec["base"].get("seg_params", {})
-    inert = set()
-    if seg_params.get("seg_method") == "cellpose":
-        inert |= {
-            "seg_params.spot_sigma",
-            "seg_params.outline_sigma",
-            "seg_params.threshold",
-            "seg_params.mad_k",
-        }
-        if seg_params.get("cellpose_params", {}).get("do_3D"):
-            inert.add("seg_params.cellpose_params.flow_threshold")
-
     labels = set()
     for run in spec["runs"]:
         if "label" not in run:
@@ -203,19 +191,84 @@ def validate_spec(spec):
         if run["label"] in labels:
             raise SystemExit(f"duplicate run label {run['label']!r}")
         labels.add(run["label"])
-        for path in run.get("overrides", {}):
+        overrides = run.get("overrides", {})
+        for path in overrides:
             root = path.split(".")[0]
             if root in PROTECTED:
                 raise SystemExit(f"[{run['label']}] may not override {root!r}")
-            if path in inert:
+        # Judged against the run's own settings, not [base]'s: a run may
+        # override seg_method, do_3D, skip_merges or the scoring function too.
+        effective = copy.deepcopy(spec["base"])
+        for path, value in overrides.items():
+            set_dotted(effective, path, value)
+        for path in overrides:
+            reason = inert_reason(path, effective)
+            if reason:
                 raise SystemExit(
-                    f"[{run['label']}] overrides {path!r}, which this segmentation "
-                    "method ignores -- the run would be a duplicate"
+                    f"[{run['label']}] overrides {path!r}, which this run's "
+                    f"settings ignore ({reason}) -- the run would be a duplicate"
                 )
 
     baseline = det.get("baseline")
     if baseline and baseline not in labels:
         raise SystemExit(f"[detectability] baseline {baseline!r} is not a run label")
+
+
+def inert_reason(path, config):
+    """Why create_seg_hypotheses ignores the dotted key ``path`` under ``config``.
+
+    ``config`` is the run's effective seg config (``[base]`` plus its
+    overrides). Returns None when the key can change the run. Sweeping an
+    ignored key produces identical runs, so the launcher refuses it rather
+    than burn the GPU. ``path`` may name a whole table (``"waterz_params"``)
+    or a key inside one.
+    """
+
+    def under(prefix):
+        return path == prefix or path.startswith(prefix + ".")
+
+    seg = config.get("seg_params", {})
+    method = seg.get("seg_method")
+    if method == "file":
+        # Only the external fragments are read; generate_fragments never
+        # looks at any other seg_params key, cellpose_params included.
+        if path.startswith("seg_params.") and path not in (
+            "seg_params.seg_method",
+            "seg_params.fragments_path",
+        ):
+            return 'seg_method = "file" reads only fragments_path'
+    elif under("seg_params.fragments_path"):
+        return 'only seg_method = "file" reads fragments_path'
+    elif method == "cellpose":
+        for key in ("spot_sigma", "outline_sigma", "threshold", "mad_k"):
+            if under(f"seg_params.{key}"):
+                return f"{key} belongs to threshold_labeling, not cellpose"
+        if seg.get("cellpose_params", {}).get("do_3D") and under(
+            "seg_params.cellpose_params.flow_threshold"
+        ):
+            return "cellpose ignores flow_threshold when do_3D is set"
+    else:
+        # A threshold_labeling method (fixed, otsu, mad, ...).
+        if under("seg_params.cellpose_params"):
+            return f"seg_method = {method!r} does not run cellpose"
+        if under("seg_params.threshold") and method != "fixed":
+            return f'only method "fixed" reads threshold, not {method!r}'
+        if under("seg_params.mad_k") and method != "mad":
+            return f'only method "mad" reads mad_k, not {method!r}'
+
+    if config.get("skip_merges", False):
+        # No agglomeration: the affinities are computed and stored, but
+        # nothing reads them, and the merge history is written empty.
+        for key in ("merge_threshold", "waterz_params", "affinity_params"):
+            if under(key):
+                return "skip_merges = true runs no agglomeration"
+    scoring = (config.get("waterz_params") or {}).get("scoring_function")
+    if scoring in ("symmetric", "random") and under("affinity_params"):
+        # Both scores are computed from region sizes (or at random), so the
+        # affinity values never reach waterz's merge order. The region graph
+        # (which fragments touch) comes from the fragments alone.
+        return f"waterz scoring_function {scoring!r} does not read affinities"
+    return None
 
 
 def validate_eval_stub(stub):

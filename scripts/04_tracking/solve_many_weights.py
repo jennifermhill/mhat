@@ -58,9 +58,11 @@ def graph_identity(config) -> str:
     which parameters shape the graph, plus the output directory, since uids
     only name runs within one.
     """
-    ds, _raw_dir, seg_dir, flow_dirs, _gt_tracks, _gt_seg = resolve_inputs(config)
+    ds, raw_dir, seg_dir, flow_dirs, _gt_tracks, _gt_seg = resolve_inputs(config)
     key = graph_cache_key(
-        config, uses_drift_distance(flow_dirs), input_fingerprint(seg_dir, flow_dirs)
+        config,
+        uses_drift_distance(flow_dirs),
+        input_fingerprint(raw_dir, seg_dir, flow_dirs),
     )
     return json.dumps(
         {"output_dir": str(ds.output_dir), **key}, sort_keys=True, default=str

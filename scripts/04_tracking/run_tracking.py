@@ -74,7 +74,8 @@ def code_and_solver_versions() -> dict:
 # one output directory (MDA231 01_cells and 02_cells share a seg uid). The key
 # also carries each input run's config.toml mtime, because a run may be redone
 # under the same uid after its directory is deleted, and its uid alone would
-# then return a graph built from the old fragments or flow.
+# then return a graph built from the old fragments or flow. It carries the raw
+# movie's resolved path and axes too (intensity_diff is read from the raw).
 # ---------------------------------------------------------------------------
 
 # 3: the z-flow gate now keeps the most confident voxels (it used to keep the
@@ -100,15 +101,26 @@ GRAPH_CACHE_KEYS = [
 ]
 
 
-def input_fingerprint(seg_dir, flow_dirs):
-    """When each input run was made: its config.toml mtime, in whole seconds
-    (copies and renames keep it; sub-second precision may not survive a copy)."""
+def input_fingerprint(raw_dir, seg_dir, flow_dirs):
+    """What the graph was built from.
+
+    For each input run, when it was made: its config.toml mtime, in whole
+    seconds (copies and renames keep it; sub-second precision may not survive
+    a copy). For the raw movie, which the graph reads for ``intensity_diff``:
+    its resolved path and its axes metadata, so a raw re-pointed in
+    ``raw.toml`` or a corrected voxel size misses the cache.
+    """
     inputs = {"seg": seg_dir, **{f"flow_{k}": v for k, v in flow_dirs.items()}}
-    return {
+    fingerprint = {
         name: int((Path(run_dir) / "config.toml").stat().st_mtime)
         for name, run_dir in sorted(inputs.items())
         if run_dir is not None
     }
+    fingerprint["raw"] = {
+        "path": Path(raw_dir).as_posix(),
+        "axes": zarr.open(raw_dir, mode="r").attrs.get("axes"),
+    }
+    return fingerprint
 
 
 def uses_drift_distance(flow_dirs):
@@ -179,6 +191,32 @@ def write_merge_history_csv(path, merge_history, no_merges):
         if not no_merges:
             for a, b, c, cost, timepoint in merge_history:
                 writer.writerow([int(a), int(b), int(c), cost, int(timepoint)])
+
+
+def check_seg_axes_match_raw(raw_dir, seg_dir):
+    """Refuse fragments whose axes differ from the raw movie's current ones.
+
+    The fragments copied the raw movie's axes when they were made, and the
+    tracking output takes its scale (and so every world-unit cost) from that
+    copy alone. If the raw metadata was corrected since, the two disagree. (A
+    raw without axes metadata only has a default, which proves nothing.)
+    Metadata only, so ``run_tracking`` runs it before the graph-cache lookup:
+    a cache hit never reaches ``build_candidate_graph``.
+    """
+    raw_zarr = zarr.open(raw_dir, mode="r")
+    if raw_zarr.attrs.get("axes") is None:
+        return
+    seg_zarr_path = seg_dir / "data.zarr"
+    seg_axes = get_axes_metadata(zarr.open(seg_zarr_path, mode="r")["fragments"])
+    seg_array = f"{seg_zarr_path}/fragments"
+    diff = axes_mismatch(seg_axes, get_axes_metadata(raw_zarr))
+    if diff:
+        raise ValueError(
+            f"The segmentation {seg_array} carries axes that differ from the raw "
+            f"movie's current ones: {diff} (segmentation vs raw). Tracking would "
+            f"use the segmentation's scale. Regenerate the segmentation from the "
+            f"corrected raw, or restore the raw metadata."
+        )
 
 
 def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
@@ -282,24 +320,8 @@ def build_candidate_graph(config, raw_dir, seg_dir, flow_dirs):
         f"flow_2d shape: {flow_2d_shape if flow_2d_zarr is not None else None}, "
         f"flow_3d shape: {flow_3d_shape if flow_3d_zarr is not None else None}"
     )
+    check_seg_axes_match_raw(raw_zarr_path, seg_dir)
     axes = get_axes_metadata(seg_zarr_root[seg_group])
-    # The fragments copied the raw movie's axes when they were made, and the
-    # tracking output takes its scale (and so every world-unit cost) from that
-    # copy alone. If the raw metadata was corrected since, the two disagree.
-    # (A raw without axes metadata only has a default, which proves nothing.)
-    diff = (
-        axes_mismatch(axes, get_axes_metadata(raw_zarr))
-        if raw_zarr.attrs.get("axes") is not None
-        else None
-    )
-    if diff:
-        raise ValueError(
-            f"The segmentation {seg_zarr_path}/{seg_group} carries axes that "
-            f"differ from the raw movie's current ones: {diff} (segmentation "
-            f"vs raw). Tracking would use the segmentation's scale. Regenerate "
-            f"the segmentation from the corrected raw, or restore the raw "
-            f"metadata."
-        )
     scale = [axis["scale"] for axis in axes]
     # One source of truth for the rank: the fragments array itself, which the
     # axes metadata above always agrees with. geff axis names, the flow gating
@@ -507,13 +529,17 @@ def run_tracking(
 
     start_run(output_dir, config)
 
+    # Before the cache lookup: a hit skips build_candidate_graph, which would
+    # otherwise be the only place this runs.
+    check_seg_axes_match_raw(raw_dir, seg_dir)
+
     pkl_path = json_path = None
     if cache_dir is not None:
         key, pkl_path, json_path = graph_cache_paths(
             config,
             cache_dir,
             uses_drift_distance(flow_dirs),
-            input_fingerprint(seg_dir, flow_dirs),
+            input_fingerprint(raw_dir, seg_dir, flow_dirs),
         )
         print(f"Graph cache key: {json.dumps(key, sort_keys=True, default=str)}")
         print(f"Graph cache path: {pkl_path}")

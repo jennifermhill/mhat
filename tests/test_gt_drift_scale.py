@@ -4,7 +4,8 @@
 flow up. It used the scale declared by the GT geff, which is wrong whenever the
 GT declares a scale its positions are not in -- the case
 ``allow_gt_scale_mismatch = true`` exists to permit, and the one
-``primary_nk_cells/01_cells`` is in (unit scale declared, micrometers stored).
+``primary_nk_cells/01_cells`` was in until its metadata was corrected on disk
+(2026-12-04): unit scale declared, micrometers stored.
 
 It fails silently: the indices are clipped into range, so the report still
 prints plausible flow magnitudes and residuals, computed at the wrong voxels.

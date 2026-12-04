@@ -304,6 +304,21 @@ def load_gt(gt_tracks: Path, gt_seg: Path, scale):
         f"{gt_tracks_path} has {len(own_scale)} axes but the prediction has "
         f"{len(scale)}: the ground truth and the data are not the same rank"
     )
+    # Say so when the GT declares a different grid than the data. The fit itself
+    # matches by mask overlap and never reads a GT position, so this is not
+    # fatal the way it is in evaluate_tracking -- but GT positions do reach
+    # geometry through gt_crops' "centroid" membership rule, which measures them
+    # against a box in the prediction's frame. Not raising: the usual cause is a
+    # GT that lost its declared scale on export while its positions stayed in
+    # world units, and that GT fits correctly.
+    if not np.allclose(own_scale[1:], scale[1:], rtol=1e-6, atol=0.0):
+        print(
+            f"WARNING: {gt_tracks_path} declares spatial scale "
+            f"{[float(s) for s in own_scale[1:]]} but the data has "
+            f"{[float(s) for s in scale[1:]]}. Positions are used as stored, so "
+            f"check the ground truth's declaration before cropping it by "
+            f"centroid; repair it in place, never by deleting the store."
+        )
     # The label volume is loaded by remap_seg_to_track_ids rather than funtracks,
     # which would scale the time index by its axis scale (see evaluate_tracking).
     gt_tracks = import_from_geff(

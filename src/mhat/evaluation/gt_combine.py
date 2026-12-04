@@ -47,6 +47,7 @@ from scipy import ndimage
 from mhat.evaluation.dataset_descriptors import label_at_position, read_tracks
 from mhat.evaluation.evaluate_tracking import resolve_geff_store
 from mhat.tracking.gt_subsets import source_axis_kwargs
+from mhat.utils import get_axes_metadata
 
 CHANNELS = ("green", "red")
 NO_COLLISION = {
@@ -91,6 +92,54 @@ def fit_merge(
             f"the merged raw is not a linear combination of the channels: {fit}"
         )
     return fit
+
+
+def grid_scale(merged, names, gt_scale, echo=print):
+    """Voxel size of the movie these annotations live on, as ``names`` orders it.
+
+    Every geometric use of a scale here -- looking a world position up in a mask,
+    turning a mask's voxel centroid back into a world position, placing a review
+    row on napari's z slider -- is about the voxel grid, so it must come from the
+    grid, not from what the ground truth declares. The two usually agree, but a
+    geff's declared scale is only a declaration: a GT re-exported by an
+    annotation tool can lose it (``primary_nk_cells/01_cells`` declared 1.0 on
+    every axis while storing micrometers) and a GT copied to another movie keeps
+    the old one. Either way the positions stay world units and stay right, while
+    the declaration sends the lookup to the wrong voxels -- silently, because
+    ``label_at_position`` clips into range and then falls back to a neighborhood
+    vote, so the mapping report comes back plausible and wrong.
+
+    Falls back to the ground truth's declaration only when the raw records no
+    axes at all, which is the one case where there is nothing better. That case
+    is read off ``attrs`` directly: ``get_axes_metadata`` answers a raw with no
+    metadata with unit-scale defaults, which here would be a silent 1.0 rather
+    than a fallback.
+    """
+    if merged.attrs.get("axes") is None:
+        echo(
+            "WARNING: the merged raw records no axes metadata; falling back to "
+            f"the ground truth's declared scale {[float(s) for s in gt_scale]}."
+        )
+        return np.asarray(gt_scale, dtype=float)
+    axes = [a for a in get_axes_metadata(merged) if a.get("type") != "time"]
+    axes = [a for a in axes if a.get("name") in set(names)]
+    if len(axes) != len(names):
+        echo(
+            f"WARNING: the merged raw names spatial axes "
+            f"{[a.get('name') for a in axes]}, the ground truth {list(names)}; "
+            f"falling back to the ground truth's declared scale {list(gt_scale)}."
+        )
+        return np.asarray(gt_scale, dtype=float)
+    by_name = {a["name"]: float(a["scale"]) for a in axes}
+    scale = np.array([by_name[n] for n in names], dtype=float)
+    if not np.allclose(scale, gt_scale, rtol=1e-6, atol=0.0):
+        echo(
+            f"NOTE: the channel ground truths declare spatial scale "
+            f"{[float(s) for s in gt_scale]}, which their positions are not in. "
+            f"Using the merged raw's grid scale {list(scale)} for every voxel "
+            f"lookup and for the combined GT's axes."
+        )
+    return scale
 
 
 def map_nodes_to_labels(graph, names, scale, seg):
@@ -441,7 +490,8 @@ def combine_channel_gt(
         "red": zarr.open(str(red_raw), mode="r"),
     }
     merged = zarr.open(str(merged_raw), mode="r")
-    graphs, segs, tracks, names, scale = _load_channels(gt_dirs, merged)
+    graphs, segs, tracks, names, gt_declared_scale = _load_channels(gt_dirs, merged)
+    scale = grid_scale(merged, names, gt_declared_scale, echo)
 
     fit = fit_merge(raws["green"], raws["red"], merged)
     echo(
@@ -498,10 +548,19 @@ def combine_channel_gt(
         coll_dir / "collision_review.csv", pairs, final, names, scale
     )
 
-    full_scale = [
-        a.scale if a.scale is not None else 1.0
-        for a in geff.GeffMetadata.read(tracks["green"]).axes
-    ]
+    # The combined GT declares the grid its positions were measured on. Only the
+    # time entry is carried over from the channel GTs: in this repo a GT's time
+    # axis records the frame index (scale 1.0) while the raw records seconds per
+    # frame, and nothing compares the two.
+    time_scale = next(
+        (
+            a.scale if a.scale is not None else 1.0
+            for a in geff.GeffMetadata.read(tracks["green"]).axes
+            if a.type == "time"
+        ),
+        1.0,
+    )
+    full_scale = [time_scale, *(float(s) for s in scale)]
     axis_kwargs = source_axis_kwargs(tracks["green"], full_scale)
     combined = combined_graph(graphs, names, new_id, final)
     _write_geff(
@@ -524,6 +583,8 @@ def combine_channel_gt(
         },
         "merge_fit": fit,
         "background": bg,
+        "scale": [float(x) for x in scale],
+        "gt_declared_scale": [float(x) for x in gt_declared_scale],
         "mapping": reports,
         "nodes_in": {c: graphs[c].number_of_nodes() for c in CHANNELS},
         "nodes_out": combined.number_of_nodes(),

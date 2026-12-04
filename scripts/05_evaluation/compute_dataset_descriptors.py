@@ -14,7 +14,8 @@ dataset whose inputs are still ``"<fill in>"`` is skipped.
 
 The voxel size is the raw zarr's (``mhat.utils.get_axes_metadata``); GT positions are
 world units in the same frame. A GT geff declaring a different scale is reported in
-the JSON (primary_nk_cells' GT declares unit scale; its positions are micrometers).
+the JSON (``gt_declared_scale`` / ``gt_scale_matches_raw``); primary_nk_cells' GT
+declared unit scale while storing micrometers until that was corrected 2026-12-04.
 
 Spec (TOML):
   ctc_source_xlsx = ".../maska2023_fig2_source_data.xlsx"   # read by the table script

@@ -63,9 +63,11 @@ def _flow_grid_scale(variants, names):
     This, not the GT's declared scale, is what a world-unit GT position must be
     divided by to index the flow: the grid is the frame of reference being
     sampled. The two usually agree, but a GT may declare a scale its positions
-    are not in -- ``primary_nk_cells/01_cells`` declares 1.0 on every axis while
-    storing micrometers, which is exactly what ``allow_gt_scale_mismatch`` in
-    the eval config exists to permit. Indexing with that declared scale lands on
+    are not in -- ``primary_nk_cells/01_cells`` declared 1.0 on every axis while
+    storing micrometers (corrected on disk 2026-12-04), which is exactly what
+    ``allow_gt_scale_mismatch`` in the eval config exists to permit. A store's
+    declaration is not a guarantee, so this still reads the grid it samples
+    rather than trusting it. Indexing with the declared scale lands on
     the wrong voxels, and silently: the indices are clipped into range, so the
     flow rows of the report come back plausible and wrong (on that dataset 935
     of 1070 GT nodes clipped onto the top z slice, and y/x landed at roughly

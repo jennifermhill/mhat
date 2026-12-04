@@ -105,3 +105,53 @@ grid spans 0.021 TE. The pre-existing operating point was already near-optimal, 
 value of Phase 6 is the negative results (costs locally optimal, `max_edge_distance` closed,
 keeping all candidates does not pay). Further coordinate-wise tuning is not worth running —
 the remaining levers are segmentation and GT quality, not ILP parameters.
+
+## Phase 7 — pipeline regeneration (opened 2026-12-03) — NOT YET RUN
+Full detail in the log. Short version: the July operating point cannot be re-run as is.
+The seg is old waterz convention (`5d94e3b`), the flow store is legacy x-first (no
+`.zattrs` at all), `z_flow_conf_threshold` is a retired key whose values do not carry
+over to `z_flow_min_confidence`, and `26b5b27` shrank `num_leaves` by dropping
+sub-threshold leaves — which rescales adhesion, the only active node cost at
+`size_threshold = 120`.
+
+**DONE 2026-12-03.** Seg `mean_ss3.0_os1.0_wzfix` + flow `regen1`, sweep `nkregen1`
+(10/10 DONE). **New operating point: `tracking/sweeps/nkregen1/runs/base`, TE 0.6511 /
+TF 0.6546 / NodeR 0.9654 / EdgeR 0.8678 / FN_e 136**, against July's 0.6744 / 0.6750 /
+0.9654 / 0.8707 / 133. Full accounting in the log; the short version is that the whole
+0.0233 TE gap is 3 GT edges out of 1029 and 84 extra FP nodes, which is at or below this
+dataset's TE resolution (the entire Phase 6 grid spanned 0.021).
+
+- **Adhesion is closed — do not re-sweep it.** 1x is the interior optimum; 2x/4x collapse
+  (TE 0.52 / 0.48). `26b5b27` did not bite because 22568 of 34131 fragments already clear
+  `size_threshold = 120`, so `num_leaves` barely changed.
+- **Node Recall is bit-stable at 0.9654** because the fragments are bit-identical. Only
+  linking and track assignment can move on this dataset without a new segmentation.
+- **`gt_drift.py` sampled the flow on the GT's DECLARED scale — FIXED 2026-12-03**
+  (`_flow_grid_scale`, regression test `tests/test_gt_drift_scale.py`; experiments-only
+  file). It now uses the flow grid's own scale, and a GT that declares honestly is
+  unaffected. **The 108 `primary_nk_cells` reports written before that date still have
+  wrong flow rows and were not regenerated** — their `none` rows are fine; treat the flow
+  rows as void. Repo-wide audit: only 3 datasets have any GT/raw scale mismatch, and
+  `NC281-high-resT/01_train_t10_highz` (GT z 2.8 vs raw z **0.7**, a factor of 4, nothing
+  clipped) has **no drift reports at all**, so nothing there is wrong on disk.
+- **Correctly measured, the flow is modest but real** — per-object |flow| 1.120 um, residual
+  6.467 -> 6.115, right direction on 75.7 % of GT edges, +7.8 % of the mean displacement.
+  It helps most at 4.5-9.3 um of true motion (-0.699) and barely at all in the fastest
+  quartile, where cells move 15.6 um and the flow never exceeds ~2.1 (saturation).
+- **Open lead: the tracker's per-object averaging halves the flow.** Point sampling gives
+  2.426 um and a 2.757 um median residual against the per-object mean's 1.120 / 3.690, so
+  predicted objects are averaging in low-flow area — a `nodes_from_segmentation` question.
+- Ablation/addition sweeps still on the July runs; with the gap this small, re-running
+  them is a judgement call, not a necessity.
+
+- **`seg_method = "voronoi_mean"` is now `"mean"`** (`c12f66e`) and the rename is
+  behaviorally neutral — `threshold_mean` is scale-equivariant, `local_maxima` is
+  monotone-invariant, so `8d05085`'s `preserve_range` cannot move mask or seeds.
+- **`frame_averaging = 1` is a no-op**, so `1faca04` (padded-zero-frame masking) never
+  applied to this dataset.
+- **3D flow runs on the GPU and falls back to CPU silently.** `farneback_3d` does
+  `device = 'cuda' if torch.cuda.is_available() else 'cpu'`; flow runs record no device,
+  unlike seg's `gpu_queue`. Always submit flow to `-q gpu_a100 -gpu num=1`. The NK seg is
+  a threshold method and needs no GPU (its `cellpose_params` block was always dead).
+- **Eval needs `allow_gt_scale_mismatch = true`** and `point_threshold` (not the old
+  `match_threshold`).

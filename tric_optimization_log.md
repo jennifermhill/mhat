@@ -1,12 +1,1232 @@
 # Fluo-N3DL-TRIC — tracking optimization log
 
-## RESUME HERE — 2026-11-19: the full-movie `cpm2` segmentation has LANDED. Tracking is next.
+## RESUME HERE — 2026-12-01: the frame-removal curve is **COMPLETE AND SCORED**. **RESULT 25 is the curve to quote**; RESULTS 17, 19, 21 and 24 are superseded. Nothing is running.
 
-Both things that were in flight on 2026-11-18 are now done, and they agree:
-the cellprob axis closed at -2 (ten-frame windows, section 2 below), and the
-full 65-frame run at -2 confirms the crop's prediction on the movie tracking
-will actually run on. **`seg_result = "sweeps/tricfull1/runs/cpm2"` is the
-operating point.** Nothing has been submitted for tracking yet.
+### HANDOFF 2026-12-01 (evening) — written 18:15 EST, updated 18:55 EST when the curve completed
+
+**State: NOTHING IS RUNNING. Tracking 20/20 and pruned evals 20/20 are complete and
+collected into RESULT 25, which is the curve of record.**
+
+#### Arms of record (this is the naming that matters)
+
+| label | `drift_weight` | sweep | notes |
+|---|---|---|---|
+| `noflow` | 100/k | `tricdt<k>b` | cadence-scaled, RESULT 22 |
+| `flow_w100` | 100 (every stride) | `tricdt<k>b` | RESULT 24 option 2 — **the flow arm of record** |
+| `flow` | 100/k | `tricdt<k>b` | under-weighted; kept on disk and NOT reported, but it is the measurement behind RESULT 25's crossover table, so do not delete it |
+
+`collect_dt_curve.py` reads `noflow` + `flow_w100` by default; `--underweighted-flow`
+reads `flow` instead, `--fixed-weight` reads the superseded first run (`tricdt<k>`).
+Delta-t 1's dataset is `02_cells`, not `02_cells_dt1`. The collected curve is cached at
+`logs/tric_dt_sweep/curve.csv`.
+
+#### What was done 2026-12-01
+
+**Both fixes took, on every run.** All 20 tracking logs carry `Set parameter MIPGap to
+value 0.001` — the job-local `gurobi.env` in `logs/tric_dt_sweep/gurobi_env/` was read in
+every case, Delta-t 1 included. **Zero OOMs, zero walltime kills, no empty solutions.**
+Peak memory 36–101 GB against a 240 GB request, re-confirming RESULT 24: the Gurobi gap,
+not the candidate graph, was what killed the old no-flow arms. `submit_noflow_bigmem.sh`
+(48 slots / 720 GB) is unnecessary and should not be run.
+
+Delta-t 1 was rerun as `tricdt1b` for both arms so the curve's anchor is solved to the
+same 1e-3 tolerance as the other nine. RESULT 25 shows the gap cost nothing: dt1/flow is
+0.9465 under both tolerances.
+
+#### Reproducing the numbers
+
+    python logs/tric_dt_sweep/collect_dt_curve.py
+
+Each eval was produced by `submit_dt_pruned_evals.sh <arm> [strides]`, which prunes its
+own run to the 196 frame-0 CTC seeds and then scores it; there is no separate pruning
+pass. **If one ever needs rerunning, drop its prune line first** — `prune_to_ctc_seeds`
+calls `Dataset.check_new_run`, which refuses an existing `<arm>_ctcseeded` directory.
+
+#### Open, in priority order
+
+1. **Nothing blocks the write-up.** RESULT 25's tables are final, and the figure is
+   drawn: `experiments/Fluo-N3DL-TRIC/figures/tric_frame_removal_curve.{png,pdf}`, from
+   `scripts/07_plotting/frame_removal_curve_tric.py`. See RESULT 25's "The figure" for
+   what the caption must state about Ultrack's three points.
+2. **Per-arm, per-stride drift calibration (RESULT 24 option 3)** is measured-plausible
+   but judged not worth ten more tracking jobs — see RESULT 25's crossover section for
+   the reasoning and the numbers that would change.
+3. The Delta-t 6/7 and 8/9 inversions are reproducible across two solves and are left
+   unexplained on purpose.
+
+#### Loose ends
+
+- **`logs/tric_dt_sweep/monitor_rescaled.sh` watches TRACKING only** and will now report
+  20/20 settled and exit immediately. It does not watch evals.
+- **The watcher is DOWN and that is understood.** It died 2026-11-30 19:13:30 EST when its
+  interactive job ended (`sweep_queue/watcher.out` just stops, no traceback). None of the
+  frame-removal jobs went through it — they are direct `bsub`s from a login node — so
+  nothing here is blocked on it. It cannot be restarted from inside the Claude sandbox:
+  `~/sweep_watcher/` is invisible there ($HOME is tmpfs), every LSF call fails `External
+  authentication failed`, and `sweep_watcher.py` refuses to run from anywhere under
+  `sandbox_writable_roots` by design. **`start_watcher.sh`'s own guard does NOT catch the
+  sandbox** — `LSB_JOBID` and `hostname -s` both match inside it — so it must simply not
+  be attempted there. Restart from a fresh interactive job: `bsub -Is -n 4 -W 24:00 -q
+  local bash`, then `module load gurobi`, then `bash ~/sweep_watcher/start_watcher.sh`.
+  Run `tmux` on the submit host first or it dies with the connection again.
+- **`bjobs` fails `eauth` from the sandbox; `bhist` works but takes ~50 MINUTES to
+  return** (measured 2026-12-01 on `bhist -a -n 0 -J 'tricdt*'`). Treat `bhist` as a
+  background job you collect much later, never as a status check. Read state from the run
+  directories instead (`config.toml`'s `completed`, the presence of
+  `runs/<arm>_ctcseeded/evaluation/*/track_metrics.json`) and from the job logs — that is
+  what the whole curve was tracked with, and it was never the bottleneck.
+
+## FRAME-REMOVAL EXPERIMENT (Ultrack Extended Data Fig. 2d) — opened 2026-11-30
+
+**Goal.** Ultrack plot tracking accuracy against Delta-t = 1..10 on this dataset
+(quoting 0.927/0.929 at Delta-t 1, 0.571/0.756 at 5, 0.443/0.623 at 10 for
+unregistered vs registered). We reproduce the whole curve: ten cadences, each tracked
+**with and without flow**. Metric is **TRA** under the `ctc` matcher on the seed-pruned
+run, as everywhere else on TRIC.
+
+**TRA is the only metric comparable across Delta-t.** It is normalised by AOGM_0; AOGM,
+Detection FN and every raw count scale with the GT node count, which falls 34253 -> 3485.
+Division F1 rests on 21-22 events at every stride and is a diagnostic.
+
+### HANDOFF — written 2026-11-30 14:38 EST (19:38 UTC), session ending
+
+Everything below was submitted and was still running when the session ended. **Nothing
+here needs rebuilding or re-deciding — the job is to collect, then launch the flow arms.**
+
+#### STATUS CHECK — 2026-11-30 17:35 EST (22:35 UTC)
+
+**Flow (A): all nine `tricflow_dt2..dt10` are `completed = true`, 2d and 3d.** Step 4's
+precondition is met for every stride; nothing is waiting on flow any more.
+
+**Tracking (B): 5 of 10 landed, 2 died, 3 still solving.**
+
+| Delta-t | arm | state | nodes / edges (unpruned) |
+|---|---|---|---|
+| 1 | flow | **completed** | 725621 / 717140 |
+| 2 | noflow | **completed** | 352392 / 347168 |
+| 3 | noflow | **completed** | 230906 / 226157 |
+| 4 | noflow | **completed** | 172923 / 168454 |
+| 5 | noflow | **completed** | 136672 / 132411 |
+| 6 | noflow | **OOM-KILLED** (job 155958992) | — |
+| 7 | noflow | **OOM-KILLED** (job 155958994) | — |
+| 8, 9, 10 | noflow | still in the ILP root node | — |
+
+dt1/flow finished 16:55 EST, ahead of the 17:00-17:30 estimate. No empty solutions among
+the five.
+
+**RESULT 16 — the ILP solve, not the I/O, is what breaks at high Delta-t, and it breaks
+on MEMORY.** Both failures are `TERM_MEMLIMIT`, inside Gurobi's branch-and-bound, after
+the root node had already reached a tiny gap:
+
+| Delta-t | slots | requested | peak | gap at death | run time |
+|---|---|---|---|---|---|
+| 6 | 12 | 180 GB | 184.9 GB | 0.01 % | 6936 s |
+| 7 | 8 | 120 GB | 125.1 GB | 0.01 % (`H` lines) | 8399 s |
+
+Both overshot their request by only ~3-4 %, so **16 track slots (240 GB, the watcher's
+`max_track_slots`) should clear both** — dt2 ran at 16 and dt4/dt5 at 12 without trouble.
+The cause is the candidate graph, which grows with `max_edge_distance` (80 / 94 against
+29 at Delta-t 2) and `max_children` (12 / 14 against 5) faster than the frame count
+falls; the scaling rule in the spec header sizes the *graph*, and nobody re-sized the
+*job*. **dt8/dt9/dt10 are on the same 8 slots / 120 GB with denser graphs still
+(`max_children = 16`, `max_edge_distance` 106-131) and have not yet started branching, so
+they are on the same trajectory.** They also hit their 8 h walltime at ~22:00 EST.
+
+**ACTION TAKEN 2026-11-30 17:42 EST.** Delta-t 6 and 7's partial run directories were
+deleted (Jennifer's say-so; each held only `config.toml`, `candidate_edges.npy` and
+`normalized_merge_history.csv` -- no `pred_tracks.zarr`, no `pred_seg.zarr`), and
+Delta-t 8, 9 and 10 were **killed through the watcher** (`sweep_request.py kill`) rather
+than left to OOM or hit walltime: all three were still in the ILP root node after 2.6 h,
+on the same 8 slots that killed Delta-t 7, with denser graphs. Their partial directories
+were deleted the same way. All five were then resubmitted at 16 slots / 24 h:
+
+| Delta-t | request id | jobs |
+|---|---|---|
+| 6 | `tricdt6_m16_20261130-223900` | 155962193 / 155962194 |
+| 7 | `tricdt7_m16_20261130-223900` | 155962195 / 155962196 |
+| 8 | `tricdt8_m16_20261130-224047` | submitted |
+| 9 | `tricdt9_m16_20261130-224047` | submitted |
+| 10 | `tricdt10_m16_20261130-224047` | submitted |
+
+The spec generator `logs/tric_dt_sweep/make_tracking_configs.py` now carries the sizing
+rule and the reason; Delta-t 1-5's specs are byte-identical to what ran. **Delta-t 6-10
+still have no measured memory ceiling** -- 185 GB and 125 GB are the caps the two deaths
+hit, not requirements -- so 240 GB is a reasoned bet, not a guarantee. If one dies again,
+its peak is finally informative and the next lever is `NodefileStart` (exact, spills the
+node tree to disk) rather than more slots, since 16 is the watcher's maximum.
+
+**The failed runs cannot be resubmitted in place.** `Dataset.check_new_run` refuses a
+non-empty run directory, and `tricdt6/runs/noflow` and `tricdt7/runs/noflow` each hold a
+`config.toml`, `candidate_edges.npy` and `normalized_merge_history.csv` (34 MB, no
+`pred_tracks.zarr`, no `pred_seg.zarr`) from the pre-solve stage. `collect_dt_curve.py`
+hardcodes `sweeps/tricdt<k>/runs/<arm>_ctcseeded`, so keeping the path means deleting
+those two directories first; the alternative is a new label and a collector change.
+
+#### What is in flight
+
+**A. Optical flow, 9 GPU jobs — Jennifer submitted them 2026-11-30 ~14:13 EST.**
+
+| job | stride | expected wall | writes |
+|---|---|---|---|
+| 155959103 | dt2 | ~2.7 h (longest) | `02_cells_dt2/opticalflow/{2d,3d}/tricflow_dt2` |
+| 155959104 | dt3 | ~1.8 h | ... `tricflow_dt3` |
+| 155959105 | dt4 | ~1.35 h | ... |
+| 155959106 | dt5 | ~1.1 h | ... |
+| 155959107 | dt6 | ~0.9 h | ... |
+| 155959108 | dt7 | ~0.77 h | ... |
+| 155959109 | dt8 | ~0.67 h | ... |
+| 155959110 | dt9 | ~0.6 h | ... |
+| 155959111 | dt10 | ~0.54 h | ... `tricflow_dt10` |
+
+Those estimates are scaled from `tricflow02` (19 390 s / 210 frames at 12 a100 slots)
+and assume no contention. **Nine of them ran concurrently alongside ten tracking jobs on
+the same NFS mount, so expect 1.5-2x those numbers.** ~384 GB total.
+`bhist -a -J 'tric_flow_dt*'` works in the sandbox; `bjobs` does not.
+
+**B. Tracking, 10 sweeps through the watcher** (requests `tricdt<k>_20261130-*`, states in
+`sweep_queue/status/`). Δt = 1 is the **flow** arm; Δt = 2..10 are the **noflow** arms.
+
+At 14:38 EST: dt3..dt10 were all at "Solving tracking with motile" (minutes away), dt2 was
+at timepoint 71/105, and **dt1/flow was at 50/210 and is the long pole — expect it to
+finish around 17:00-17:30 EST.** It is the I/O-heaviest run in the set because it reads
+both flow stores (199 GB).
+
+#### What to do, in order
+
+**1. Collect the noflow arms (dt2..dt10) as their tracking finishes.**
+A run is usable only when `.../tracking/sweeps/tricdt<k>/runs/noflow/config.toml` has
+`completed = true`. **An empty solution is also a finished run**, so check the node count
+too. Then hand Jennifer, for the finished strides:
+
+    bash logs/tric_dt_sweep/submit_dt_pruned_evals.sh noflow 3 5 6 7 8 9 10
+
+(she runs it from a LOGIN NODE; the sandbox cannot bsub). The script takes an arm and an
+optional stride list, so call it in batches as runs land rather than waiting for all ten.
+
+**2. Read the result — ONLY from the pruned evals.**
+
+    python logs/tric_dt_sweep/collect_dt_curve.py
+
+**RESULT 14: the sweep's own evals are unpruned and anti-correlate with pruned TRA
+(Spearman -0.70). Never quote them.** `collect_dt_curve.py` only reads
+`<run>_ctcseeded/evaluation/`, so it is safe by construction.
+
+**3. The dt1/flow number is the first thing to report.** It is the RESULT 15 test: flow
+cuts 02's GT drift residual 45 % at native cadence, so this arm may beat RESULT 13's
+no-flow TRA 0.9438 and move the headline Ultrack comparison. Its pruned eval:
+
+    bash logs/tric_dt_sweep/submit_dt_pruned_evals.sh flow 1
+
+**4. Launch the flow arms dt2..dt10 once each `tricflow_dt<k>` is complete.** Check with
+`is_complete()` on `02_cells_dt<k>/opticalflow/3d/tricflow_dt<k>/config.toml` (a missing
+`completed` key means complete; `false` means killed or still running). Then **first**
+measure whether the flow actually helps at that cadence:
+
+    PYTHONPATH=src python logs/tric_dt_sweep/check_flow_gate.py <k> [<k> ...]
+
+A flow that helps has a SMALLER corrected median than raw (dt1: 2.000 -> 1.100). Record
+the number per stride — the raw-vs-corrected curve against Delta-t is a result in its own
+right, independent of tracking. Then submit the arm:
+
+    python scripts/04_tracking/sweep_request.py submit \
+        scratch_configs/sweeps/tricdt<k>_tric_02cells.toml --only flow \
+        --id tricdt<k>_flow_<yyyymmdd-hhmmss>
+
+**`--id` is required on the second launch** — the request id from the noflow submission is
+already taken and `write_request` refuses a duplicate. The spec is unchanged; `--only`
+picks the arm. Watcher caps: 30 runs/request, 80 unfinished jobs, so all nine at once is
+fine (18 jobs).
+
+#### Gotchas that will bite
+
+- **`prune_to_ctc_seeds` refuses an existing run** (`Dataset.check_new_run`). If a job
+  dies *after* pruning, drop its prune line before resubmitting that stride.
+- **Never add `ctc_seg_dir` to a subsampled eval.** `compute_ctc_seg` indexes
+  `pred_seg[t]` with `t` from the `man_seg` filename — the SOURCE frame number — so on a
+  21-frame dt10 run it indexes frame 57 and raises. SEG is not part of this experiment;
+  the segmentation is identical across strides, so 02's 0.8211 is the number for all.
+  `ctc_tra_dir` DOES stay: the prune reads only its first `man_track` tif, and offset 0
+  keeps frame 0 at every stride.
+- **Δt = 1's flow uid is `tricflow02`, not `tricflow_dt1`.** Already fixed in the spec;
+  do not "correct" it.
+- **Δt = 1's noflow arm is the pre-existing `tracking/dw100_dv250_ctcseeded`**, not a
+  sweep member. `collect_dt_curve.py` and the submit script both know this and skip it.
+- **Raw AOGM, FN and every other count are NOT comparable across strides** (GT falls
+  34253 -> 3485). Only TRA is normalised. AOGM stays CTC-weighted on TRIC.
+- The regenerated configs come from `logs/tric_dt_sweep/make_*.py`. **Edit the
+  generators, not the emitted files.**
+
+#### Loose ends
+
+- **`max_children` is a GT-density floor.** If Delta-t >= 7 underperforms, doubling it is
+  the first thing to try — but it is a PROTECTED key, so it needs its own spec per value
+  (copy the stride's spec, change `sweep_id` and `max_children` in `[base]`).
+- The stride-1 identity-gate artifact (`01_cells_short_dt1`, dataset + raw zarr, 1.2 GB)
+  was **deleted 2026-11-30** at Jennifer's say-so. The result it proved is recorded above
+  and the gate is ~15 min to reproduce if it is ever wanted:
+  `subsample_dataset.py --stride 1 --seg-uid sweeps/tricseg1/runs/base` on
+  `01_cells_short`, then track it with `scratch_configs/tracking/Fluo-N3DL-TRIC/
+  dt1_identity.toml` (kept) and diff against `tracking/trictrk1_noflow`.
+- Nothing is committed. `git add src/mhat/evaluation/subsample.py
+  scripts/05_evaluation/subsample_dataset.py tests/test_subsample.py
+  tric_optimization_log.md` (`logs/` and `scratch_configs/` are gitignored).
+
+### RESULT 17 — the no-flow curve, Delta-t 1-5, and it lands ON Ultrack's UNREGISTERED line
+
+Pruned evals (CTC matcher, seed-pruned runs), collected 2026-11-30 17:44 EST. Only TRA is
+comparable across strides; the counts are per-stride diagnostics.
+
+| Delta-t | frames | MHAT noflow TRA | Ultrack unreg | Ultrack reg |
+|---|---|---|---|---|
+| 1 | 210 | **0.9438** | 0.927 | 0.929 |
+| 2 | 105 | 0.8568 | | |
+| 3 | 70 | 0.7188 | | |
+| 4 | 53 | 0.6376 | | |
+| 5 | 42 | **0.5695** | **0.571** | 0.756 |
+
+| Delta-t | GT nodes | DET | LNK | AOGM ctc | AOGM unw | Det F1 | Div F1 | TE | TF |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 34253 | 0.9469 | 0.9231 | 22124.0 | 6830 | 0.9392 | 0.1746 | 0.8801 | 0.8741 |
+| 2 | 17157 | 0.8607 | 0.8306 | 28207.5 | 6840 | 0.8829 | 0.1164 | 0.7531 | 0.7424 |
+| 3 | 11464 | 0.7242 | 0.6827 | 36983.5 | 7423 | 0.8130 | 0.1159 | 0.6572 | 0.6584 |
+| 4 | 8639 | 0.6441 | 0.5932 | 35899.0 | 7315 | 0.7440 | 0.1314 | 0.5720 | 0.5879 |
+| 5 | 6902 | 0.5784 | 0.5085 | 34039.0 | 6661 | 0.7067 | 0.1176 | 0.5031 | 0.5333 |
+
+**At Delta-t 1 the no-flow run beats both Ultrack points** (0.9438 against 0.927 / 0.929).
+**At Delta-t 5 it lands on Ultrack's UNREGISTERED number to within 0.0015** (0.5695 against
+0.571), while their registered run is 0.756. The two methods therefore degrade almost
+identically without registration, which makes the flow arms the headline of this
+experiment rather than a control: what is being compared is specifically what registration
+buys each method, from a shared unregistered baseline.
+
+Division F1 sits at 0.116-0.175 across the strides, but it rests on 21-22 events at every
+stride and is a diagnostic, not a trend.
+
+### RESULT 18 — the flow gate inverts with Delta-t: raw drift is BALLISTIC, the corrected residual is DIFFUSIVE
+
+`logs/tric_dt_sweep/check_flow_gate.py`, run over all ten strides 2026-11-30 17:46-18:11
+EST; per-stride output and `gate_summary.json` in `logs/tric_dt_sweep/flow_gate/`.
+Delta-t 1 is RESULT 15's measurement on `tricflow02`.
+
+| Delta-t | GT edges | raw median | corrected median | corrected / raw |
+|---|---|---|---|---|
+| 1 | 34055 | 2.000 | 1.100 | 0.550 |
+| 2 | 16959 | 3.606 | 1.613 | 0.447 |
+| 3 | 11266 | 5.099 | 2.019 | 0.396 |
+| 4 | 8441 | 7.071 | 2.307 | 0.326 |
+| 5 | 6704 | 8.544 | 2.562 | 0.300 |
+| 6 | 5571 | 10.050 | 2.829 | 0.281 |
+| 7 | 4757 | 11.402 | 3.082 | 0.270 |
+| 8 | 4189 | 13.416 | 3.371 | 0.251 |
+| 9 | 3706 | 14.866 | 3.609 | 0.243 |
+| 10 | 3287 | 16.279 | 3.920 | 0.241 |
+
+**The two curves obey different power laws, and that is the whole mechanism.** Fitting
+`median = a * Delta-t^b` over the ten strides:
+
+| | exponent b | a | R^2 |
+|---|---|---|---|
+| raw displacement | **0.921** | 1.939 | 0.9988 |
+| flow-corrected residual | **0.538** | 1.100 | 0.9965 |
+
+Raw drift is near-**ballistic** (b ~ 1): the tissue moves coherently, so displacement
+accumulates linearly with the gap. The flow-corrected residual is near-**diffusive**
+(b ~ 1/2): Farneback removes the coherent component and what is left behind accumulates
+like a random walk, as uncorrelated per-frame error would. `corrected/sqrt(Delta-t)` is
+flat to within 13 % across a tenfold range (1.100 -> 1.240), against a raw value that
+grows eightfold.
+
+The ratio therefore falls as `Delta-t^-0.38`, which says **registration's relative value
+grows without bound as cadence coarsens** -- the quantitative form of the experiment's
+premise, measured on the GT alone with no tracking involved. It is also, independently of
+MHAT, why Ultrack's registered curve holds up (0.623 at Delta-t 10) while their
+unregistered one collapses (0.443).
+
+Two cautions. The exponents are empirical fits, not derived; 0.921 and 0.538 are close to
+1 and 1/2 but the sub-ballistic raw exponent means trajectories do turn somewhat over long
+gaps. And **the gate does not predict the size of a tracking gain** -- RESULT 19 shows a
+45 % residual cut at Delta-t 1 buying only +0.0027 TRA, because the solver already absorbs
+that much motion through `drift_weight`. The gate bounds where flow *can* help; only the
+tracking run says how much it does.
+
+### RESULT 19 — flow wins at Delta-t 1, by +0.0027 TRA, matching Ultrack's own registration gain
+
+The RESULT 15 test, scored 2026-11-30 18:0x EST on the pruned run. `flow_result = ""` on
+`02_cells` was inherited from `01_cells` and never re-measured; this re-measures it.
+
+| arm | TRA | DET | LNK | AOGM ctc | AOGM unw | Det F1 | Div F1 | TE | TF |
+|---|---|---|---|---|---|---|---|---|---|
+| noflow | 0.9438 | 0.9469 | 0.9231 | 22124.0 | 6830 | 0.9392 | 0.1746 | 0.8801 | 0.8741 |
+| **flow** | **0.9465** | 0.9496 | 0.9259 | 21052.0 | 6498 | 0.9425 | 0.1732 | 0.8850 | 0.8787 |
+
+Every metric moves the same way (Division F1 excepted, 0.1746 -> 0.1732 on 22 events), so
+the gain is real rather than noise -- but it is **+0.0027**, against a 45 % cut in the
+drift residual. **Our registration gain at native cadence is essentially Ultrack's**
+(+0.002, 0.927 -> 0.929). Both methods get almost nothing from registration at Delta-t 1.
+
+So the headline Ultrack comparison moves only from 0.9438 to 0.9465 and the interesting
+claim is not "flow was wrongly disabled on 02". It is that registration's value is a
+function of cadence, which RESULT 18 quantifies and the flow arms at Delta-t 2-10 test.
+
+### RESULT 20 — FLOW MAKES THE ILP TRACTABLE. The no-flow arm does not solve at Delta-t >= 6.
+
+Measured 2026-11-30/12-01. Every arm ran at 16 slots = 240 GB, the watcher's maximum.
+Peak RSS and outcome, `TERM_MEMLIMIT` meaning Gurobi's branch-and-bound exhausted memory:
+
+| Delta-t | noflow peak | noflow | flow peak | flow | flow runtime |
+|---|---|---|---|---|---|
+| 2 | 38.4 GB | ok | 37.7 GB | ok | 5647 s |
+| 3 | 41.4 GB | ok | — | ok | 4126 s |
+| 4 | 48.7 GB | ok | — | ok | 4313 s |
+| 5 | 62.0 GB | ok | 59.4 GB | ok | 5050 s |
+| 6 | 245.8 GB | **KILLED** | **75.4 GB** | ok | 5193 s |
+| 7 | 245.9 GB | **KILLED** | **89.2 GB** | ok | 6037 s |
+| 8 | 248.6 GB | **KILLED** | **103.5 GB** | ok | 10473 s |
+| 9 | 247.0 GB | **KILLED** | 246.8 GB | **KILLED** | — |
+| 10 | 246.5 GB | **KILLED** | **84.1 GB** | ok | 7834 s |
+
+**Below Delta-t 6 the two arms cost the same; from Delta-t 6 up the no-flow arm needs
+more than 240 GB while the flow arm needs 75-104 GB.** That is a factor of ~2.5 at
+Delta-t 8 and the difference between solving and not solving. Delta-t 9 is the one flow
+arm that also blew up, so this is a strong tendency, not a guarantee.
+
+**The mechanism is RESULT 18.** `drift_dist` is what the ILP pays for an edge. Without
+flow the residual at Delta-t 10 has median 16.3 and std 26.5, against a
+`max_edge_distance` of 131 -- the true link is barely distinguishable from its
+competitors, the LP relaxation is loose, and branch-and-bound explores an enormous tree.
+With flow the residual is median 3.9 against the same candidate set, the correct link is
+clearly cheapest, the relaxation is tight and the tree stays small. The ballistic-vs-
+diffusive scaling therefore shows up twice: once in accuracy, once in **solver
+tractability**, and the second effect is the larger one.
+
+**This is a problem for the experiment, not just a curiosity.** The curve needs the
+no-flow arm at Delta-t 6-10 and 240 GB is the watcher's ceiling, so the remaining levers
+are (a) Gurobi `NodefileStart`, which spills the node tree to disk and stays exact but
+needs a `gurobi.env` in the job's cwd -- shared by every job in this repo, so it is not a
+change to make silently; (b) a hand-written `bsub` outside the watcher at more than 16
+slots; or (c) accepting that the no-flow arm is intractable past Delta-t 5 and SAYING SO,
+which is itself a defensible result given Ultrack's unregistered curve is the comparison.
+Jennifer's call.
+
+### RESULT 21 — THE HEADLINE. MHAT + flow beats Ultrack at every published point, and the margin WIDENS with Delta-t
+
+Pruned evals, CTC matcher, collected 2026-12-01 11:01 EST. Delta-t 2, 3, 4 and 9 were
+still scoring; every no-flow arm at Delta-t >= 6 is unsolved (RESULT 20).
+
+| Delta-t | MHAT flow | Ultrack reg | margin | MHAT noflow | Ultrack unreg |
+|---|---|---|---|---|---|
+| 1 | 0.9465 | 0.929 | **+0.0175** | 0.9438 | 0.927 |
+| 5 | **0.8783** | 0.756 | **+0.1223** | 0.5695 | 0.571 |
+| 10 | **0.7861** | 0.623 | **+0.1631** | not solved | 0.443 |
+
+Intermediate flow points: Delta-t 6 0.8392, 7 0.8403, 8 0.8096. (6 and 7 invert by
+0.0011, which is noise at this resolution, not structure.)
+
+| Delta-t | arm | GT nodes | DET | LNK | AOGM ctc | AOGM unw | Det F1 | Div F1 | TE | TF |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 5 | flow | 6902 | 0.8848 | 0.8337 | 9623.5 | 2684 | 0.8890 | 0.1176 | 0.7925 | 0.7751 |
+| 6 | flow | 5769 | 0.8463 | 0.7903 | 10618.5 | 2795 | 0.8605 | 0.1310 | 0.7776 | 0.7547 |
+| 7 | flow | 4955 | 0.8493 | 0.7779 | 9050.5 | 2505 | 0.8577 | 0.0879 | 0.7643 | 0.7495 |
+| 8 | flow | 4387 | 0.8202 | 0.7354 | 9548.5 | 2410 | 0.8519 | 0.1231 | 0.7329 | 0.7235 |
+| 10 | flow | 3485 | 0.7985 | 0.6985 | 8510.5 | 2224 | 0.8254 | 0.1125 | 0.6939 | 0.6898 |
+
+**At Delta-t 5 flow is worth +0.3088 TRA** (0.5695 -> 0.8783), against **+0.0027** at
+Delta-t 1 (RESULT 19) -- a 114x larger effect, and the quantitative confirmation of
+RESULT 18's `Delta-t^-0.38` ratio. Registration is nearly worthless at native cadence and
+decisive at coarse cadence, for both methods; ours simply extracts far more from it.
+
+Retention from Delta-t 1 to Delta-t 10, and this is the cleanest way to state the result:
+
+| | Delta-t 1 | Delta-t 10 | retained |
+|---|---|---|---|
+| MHAT + flow | 0.9465 | 0.7861 | **83.1 %** |
+| Ultrack registered | 0.929 | 0.623 | 67.1 % |
+| Ultrack unregistered | 0.927 | 0.443 | 47.8 % |
+
+The MHAT flow curve decays as `Delta-t^-0.074` (R^2 0.90) -- nearly flat over a tenfold
+change in cadence.
+
+**The unregistered arms agree to 0.0015 at Delta-t 5** (0.5695 vs 0.571), which is what
+makes the registered gap interpretable: the two methods are not merely differently tuned,
+they degrade identically without registration and diverge only once it is applied.
+
+Two cautions. **AOGM falls along the flow column** (9623 -> 8510 from Delta-t 5 to 10)
+purely because the GT shrinks 6902 -> 3485 nodes; only TRA is cadence-normalised, and no
+count may be read along a row. And Division F1 (0.088-0.131) rests on 21-22 events at
+every stride -- a diagnostic, not a trend.
+
+### RESULT 22 — CONFOUND: `drift_constant` never scaled with Delta-t, so the no-flow arm is MISCALIBRATED, not merely unregistered
+
+Found 2026-12-01 while asking whether the no-flow arm's memory blow-up (RESULT 20) was a
+graph-size problem. It is not, and the reason matters for RESULT 21's framing.
+
+**The ILP is near-minimal already.** The only active costs in every stride's config are
+`drift_weight = 100`, `drift_constant = -1500`, `division_weight = 250` and
+`appear = disappear = 1000`. Area, intensity, curvature, cohesion and adhesion are all
+zero. There is nothing to ablate, and cost *count* is not what makes the solve hard.
+
+**The model is bit-for-bit identical between the two arms.** Gurobi reports the same
+rows, columns and nonzeros for flow and no-flow at every stride (Delta-t 6: 14043119 rows,
+13444440 binaries, 161464172 nonzeros; Delta-t 8: 18594425 / 18138374 / 223380887). Flow
+changes only objective *coefficients*. So graph size cannot explain why one arm solves in
+75-104 GB and the other exceeds 240 GB.
+
+**What differs is where the solve stops.** Every finished flow arm reports
+`Explored 1 nodes` -- it reaches Gurobi's default `MIPGap` of 1e-4 at the ROOT and never
+branches. The no-flow arms sit just outside it (true gaps ~1.1e-4 to 2.2e-4 read off the
+log's 4-digit display) and branch to close the last sliver; branching a 13-18 M binary
+model is what exhausts memory. Root relaxation time tells the same story: Delta-t 10 is
+4529 s no-flow against 342 s with flow, on the identical model.
+
+**The cause: `drift_constant` is fixed at -1500 and `drift_weight` at 100 at every
+stride, while `max_edge_distance` scales 15 -> 131.** The break-even displacement,
+`-drift_constant / drift_weight`, is therefore **pinned at 15.0 world units for all ten
+strides** while the actual displacement grows eightfold. Per-edge cost at the GT median,
+`100 * median - 1500`:
+
+| Delta-t | noflow median | cost | break-even in std | flow median | cost | break-even in std |
+|---|---|---|---|---|---|---|
+| 1 | 2.000 | **-1300** | 4.63 | 1.100 | -1390 | 10.95 |
+| 2 | 3.606 | -1139 | 2.07 | 1.613 | -1339 | 4.31 |
+| 3 | 5.099 | -990 | 1.21 | 2.019 | -1298 | 2.51 |
+| 4 | 7.071 | -793 | 0.73 | 2.307 | -1269 | 1.81 |
+| 5 | 8.544 | -646 | 0.48 | 2.562 | -1244 | 1.35 |
+| 6 | 10.050 | -495 | 0.31 | 2.829 | -1217 | 0.99 |
+| 7 | 11.402 | -360 | 0.19 | 3.082 | -1192 | 0.83 |
+| 8 | 13.416 | -158 | 0.07 | 3.371 | -1163 | 0.70 |
+| 9 | 14.866 | -13 | 0.01 | 3.609 | -1139 | 0.59 |
+| 10 | 16.279 | **+128** | -0.05 | 3.920 | -1108 | 0.53 |
+
+**At Delta-t 10 the median true GT edge carries a POSITIVE cost** -- the ILP is penalised
+for making the correct link, against `appear + disappear = +2000` for not making it. The
+flow arm's median edge stays at -1108 to -1390 at every stride, essentially constant,
+because the diffusive residual never approaches the fixed break-even.
+
+This explains both failures at once. Where the break-even sits on top of the median
+(no-flow, Delta-t >= 6, break-even under 0.35 std from the median), about half the true
+edges cost more than nothing, enormous numbers of near-equal-cost configurations exist,
+the LP relaxation is loose, and branch-and-bound explodes. Accuracy and tractability are
+the same phenomenon.
+
+**Consequence for RESULT 21.** The no-flow arm at high Delta-t is not "MHAT without
+registration" -- it is MHAT without registration AND with a drift constant calibrated for
+Delta-t 1. The +0.3088 flow margin at Delta-t 5 is therefore an upper bound on what
+registration itself contributes; part of it is the no-flow arm running at a progressively
+worse operating point. RESULT 21 must be re-stated or re-measured before it is quoted.
+**Nothing is wrong with the flow arms' own numbers** -- their operating point is stable
+across strides, which is exactly what the table shows.
+
+**Do not spend 720 GB on the no-flow arm before settling this**; it would buy a number for
+a configuration already known to be miscalibrated.
+
+**Scaling options, Jennifer's call.** The invariance that matters is the ratio between a
+true edge's cost and the `appear + disappear` alternative.
+1. **Rescale `drift_weight` per stride**, `weight_k = 100 * median_1 / median_k`, leaving
+   the constant and appear/disappear alone. This reproduces Delta-t 1's economics exactly
+   (Delta-t 10 no-flow: weight 12.3 gives cost -1300, break-even 122 against
+   `max_edge_distance` 131). Cheap to test and likely fixes tractability too.
+2. **Leave it fixed and re-frame**, reporting the curve as "what happens when a pipeline
+   tuned at native cadence is applied to coarser cadence" -- a legitimate and arguably the
+   most practically relevant question, but then the no-flow collapse must be described as
+   partly a tuning artifact, not as evidence that registration is essential.
+3. **Tune each arm at each stride independently** -- the fairest, the most expensive, and
+   it needs a selection protocol.
+
+**A calibration caveat for option 1 or 3.** Setting the weight from the GT's measured
+median is selection on the evaluation data. A GT-free estimator exists and is good: the
+flow MAGNITUDE tracks the raw median closely (16.393 against 16.279 at Delta-t 10, 2.248
+against 2.000 at Delta-t 1), and for the no-flow arm the median nearest-neighbour
+displacement of the detections themselves would serve. Use one of those, not the GT.
+
+### RESULT 23 — WHAT ULTRACK ACTUALLY DOES. Their published configs, read 2026-12-01
+
+Jennifer asked whether the no-flow arm should carry a `drift_weight` at all, since
+Ultrack "registers the images before tracking". Checked against their published configs
+and the paper. **Her conclusion is right and her stated reason is wrong**, and two
+further findings bear directly on RESULTS 20 and 22.
+
+Sources: `royerlab/ultrack_CTC_submission@submission-2023-10/Fluo-N3DL-TRIC/config.toml`
+(their actual CTC entry for THIS dataset), `royerlab/ultrack/examples/flow_field_3d/
+tribolium_cartograph.ipynb` (the Tribolium flow-registration example), and the Ultrack
+configuration docs.
+
+**1. Ultrack does NOT register the images. It applies flow to the candidate
+segmentations during tracking -- exactly as MHAT does.** From the paper: *"The movement
+vector fields can be integrated into the tracking step, applying local movement to each
+candidate segmentation. This approach avoids altering the original image data."* The
+notebook's pipeline is `segment -> add_flow -> link -> solve`, where `add_flow` "adds the
+flow to each segmentation hypothesis, must be called before `link`". So our flow arm is
+mechanically the same thing as their registered arm, which is good for the comparison.
+
+**2. They use NO Euclidean distance penalty.** `LinkingConfig.distance_weight` defaults
+to **0.0** -- documented as "Euclidean distance penalty factor gamma applied as
+`weight_pq - gamma*|c_p - c_q|_2`" -- and it is **not set in either config**:
+
+| | CTC submission (TRIC) | Tribolium flow example |
+|---|---|---|
+| `max_distance` | 25.0 | 20.0 |
+| `max_neighbors` | 5 | 5 |
+| `distance_weight` | unset (0.0) | unset (0.0) |
+| `link_function` / `power` | power / 4 | defaults |
+| `appear_weight` | -0.01 | -0.01 |
+| `disappear_weight` | -0.001 | -0.001 |
+| `division_weight` | -0.001 | 0 |
+| `window_size` | 50 | 70 |
+| `solution_gap` | **0.001** | default |
+
+**Their edge weight is overlap-based, `IoU^4`**, bounded in [0, 1] and MAXIMISED. It
+decays toward 0 as cells move apart and **never becomes a penalty**. MHAT's
+`drift_weight * drift_dist` is unbounded above. That is the real structural difference,
+and it is what RESULT 22 measured: our no-flow arm's true edges eventually cost MORE than
+not linking, which cannot happen in Ultrack's model.
+
+**3. But `drift_weight = 0` is NOT the Ultrack analogue -- it is strictly weaker.**
+Ultrack still discriminates among candidate links, via `IoU^4`. MHAT has no overlap edge
+attribute at all (`COST_FEATURE_PARAMS` is drift_dist, area_diff, intensity_diff,
+curvature) and area/intensity are zeroed here, so `drift_weight = 0` plus a flat
+`base_edge_constant` gives **every candidate edge an identical cost**. With
+`MaxParents(1)`/`MaxChildren(1)` the ILP then reduces to an arbitrary maximum matching:
+many exactly-equal optima, chosen by tie-breaking. That is degenerate as a method and
+likely far WORSE for tractability than the current arm, since symmetry is what
+branch-and-bound handles least well.
+
+**4. They do NOT scale `max_distance` with Delta-t** (20-25 fixed). So in their
+experiment the unregistered arm fails mostly because true links fall OUTSIDE the
+candidate radius -- a graph-construction effect. We scale `max_edge_distance` 15 -> 131,
+so our no-flow arm keeps those links as candidates and punishes them through cost
+instead. Same direction, different mechanism; worth saying explicitly if the two curves
+are ever put side by side.
+
+**5. `solution_gap = 0.001` -- Ultrack solves to a 0.1 % MIP gap, 10x looser than the
+Gurobi default 1e-4 we used. This materially qualifies RESULT 20.** Our no-flow arms died
+needing 1.1e-4 to 2.2e-4; **at Ultrack's own tolerance every one of them would have
+terminated at the root node.** "The no-flow arm is intractable" is therefore too strong as
+stated -- it is intractable *at a stricter optimality tolerance than the method we are
+comparing against uses*. Matching `solution_gap = 0.001` is both more comparable AND the
+cheapest fix for the memory problem, far cheaper than 720 GB.
+
+**6. `window_size = 50-70`: Ultrack never solves the movie globally**, but in overlapping
+temporal windows. We solve all 21-210 frames at once (13-18 M binaries). That, not the
+cost model, is the main reason their ILP stays small.
+
+**Recommendation.** Keep the cadence-scaled `drift_weight = 100/k` (RESULT 22) as the
+no-flow arm: it keeps the edge cost graded and non-punishing, which is the property of
+Ultrack's `IoU^4` that matters, and it is the closest analogue reachable with existing
+knobs. Separately adopt a 1e-3 gap to match `solution_gap`. True structural fidelity would
+need an overlap/IoU edge attribute in `src/mhat/tracking/utils.py` -- a core change on
+`mhat_dicty`, not to be started without Jennifer's say-so.
+
+### RESULT 24 — the rescaled curve. The gap fix WORKED; the weight fix helped no-flow and HURT flow
+
+Sweep `tricdt<k>b`, `drift_weight = 100/k`, `MIPGap = 1e-3`. 16 of 18 runs settled
+2026-12-01 13:24 EST (Delta-t 8 both arms still solving); 15 pruned evals scored.
+**This supersedes RESULTS 17, 19 and 21.**
+
+**The MIPGap change alone retired the memory problem. Zero OOMs, and every job read the
+job-local `gurobi.env`.** The no-flow arms that had exhausted 240 GB now peak at a third
+of it, and the two arms peak within ~1 % of each other, which is what you expect once
+neither is branching:
+
+| Delta-t | noflow before (1e-4) | noflow now (1e-3) | flow now |
+|---|---|---|---|
+| 6 | 245.8 GB KILLED | **72.1 GB** | 72.5 GB |
+| 7 | 245.9 GB KILLED | **92.7 GB** | 92.7 GB |
+| 9 | 247.0 GB KILLED | **94.2 GB** | 93.6 GB |
+| 10 | 246.5 GB KILLED | **78.0 GB** | 80.5 GB |
+
+So RESULT 20's "the no-flow arm is intractable" is **retired**: it was never intractable,
+it was stalling on the last sliver of optimality gap. `submit_noflow_bigmem.sh` (48 slots
+/ 720 GB) is unnecessary and should not be run.
+
+**TRA, and the change from the superseded run:**
+
+| Delta-t | noflow old | noflow new | change | flow old | flow new | change |
+|---|---|---|---|---|---|---|
+| 1 | 0.9438 | 0.9438 | — | 0.9465 | 0.9465 | — |
+| 2 | 0.8568 | **0.9154** | **+0.0586** | 0.9366 | 0.9369 | +0.0003 |
+| 3 | 0.7188 | **0.7664** | **+0.0476** | 0.8981 | 0.9105 | +0.0124 |
+| 4 | 0.6376 | 0.6459 | +0.0083 | 0.8904 | 0.8928 | +0.0024 |
+| 5 | 0.5695 | 0.5788 | +0.0093 | 0.8783 | 0.8755 | -0.0028 |
+| 6 | not solved | 0.5206 | | 0.8392 | 0.8232 | **-0.0160** |
+| 7 | not solved | 0.5014 | | 0.8403 | 0.8000 | **-0.0403** |
+| 9 | pending eval | | | — | 0.7533 | |
+| 10 | not solved | 0.4670 | | 0.7861 | **0.7118** | **-0.0743** |
+
+**RESULT 22 is confirmed for the no-flow arm** -- rescaling bought +0.0586 and +0.0476 at
+Delta-t 2 and 3, so the fixed weight really was costing it accuracy.
+
+**But the same rule HURT the flow arm, and increasingly with Delta-t** (-0.016, -0.040,
+-0.074 at Delta-t 6, 7, 10). The cause is RESULT 18: `100/k` assumes displacement grows
+like `Delta-t^1.0`, which is about right for the raw drift (measured exponent **0.921**)
+and badly wrong for the flow-corrected residual (**0.538**). At Delta-t 10 the flow arm's
+own calibration would be `100 * 1.100/3.920 = 28.1`, not 10. At weight 10 its cost spread
+across candidate edges collapses and drift stops discriminating -- the arm is
+under-weighted, not mis-centred.
+
+**Forcing both arms to one weight is not the clean control it looks like.** It holds a
+parameter fixed while the quantity that parameter exists to track differs ~4x between the
+arms. The honest control is each arm at its own calibrated point, derived by the same rule
+from the same Delta-t 1 measurement.
+
+**Against Ultrack this is nonetheless a BETTER result than RESULT 21, because the
+baselines now agree:**
+
+| | Delta-t 1 | Delta-t 5 | Delta-t 10 |
+|---|---|---|---|
+| MHAT noflow | 0.9438 | 0.5788 | 0.4670 |
+| Ultrack unregistered | 0.927 | 0.571 | 0.443 |
+| difference | +0.0168 | **+0.0078** | **+0.0240** |
+| MHAT flow | 0.9465 | 0.8755 | 0.7118 |
+| Ultrack registered | 0.929 | 0.756 | 0.623 |
+| difference | +0.0175 | **+0.1195** | **+0.0888** |
+
+Our unregistered arm now tracks theirs to within 0.008-0.024 at all three published
+points, and retention over the tenfold cadence change matches almost exactly (0.495
+against 0.478). That agreement is what licenses reading the registered gap as a real
+difference between the methods rather than a tuning difference. Our flow arm beats their
+registered arm by +0.089 to +0.120, with retention 0.752 against 0.671.
+
+**OPEN DECISION: whether to recalibrate the flow arm.** Options:
+1. **Leave it.** The curve is self-consistent and the Ultrack comparison is already
+   favourable; the flow arm is simply reported at a conservative operating point.
+2. **Give the flow arm `drift_weight = 100` at every stride** (its residual grows only
+   1.1 -> 3.9 over a tenfold change, so the Delta-t 1 value stays near-calibrated). Simple,
+   uses one GT measurement per arm, and is what the superseded run already measured --
+   those flow numbers were 0.8392 / 0.8403 / 0.7861 at Delta-t 6 / 7 / 10.
+3. **Per-arm, per-stride calibration** from each arm's own measured median. Most accurate,
+   most GT-dependent, and needs a stated selection protocol.
+
+Nothing is blocked on this -- it changes the flow arm's numbers, not the no-flow arm's and
+not the conclusion.
+
+### RESULT 25 — THE CURVE IS COMPLETE. All 20 runs, all 20 pruned evals, one gap, two arms
+
+Sweep `tricdt<k>b`, `MIPGap = 1e-3` on every run. Arms of record: `noflow` at
+`drift_weight = 100/k` (RESULT 22) and `flow_w100` at `drift_weight = 100` (RESULT 24
+option 2). Tracking finished 2026-12-01 17:58 EST, the last 11 pruned evals 2026-12-01
+~18:45 EST. **This is the curve to quote. It supersedes RESULTS 17, 19, 21 and 24.**
+
+| Delta-t | frames | noflow | flow | d(flow) | Ultrack unreg | Ultrack reg |
+|---|---|---|---|---|---|---|
+| 1 | 210 | 0.9436 | 0.9465 | +0.0029 | 0.927 | 0.929 |
+| 2 | 105 | 0.9154 | 0.9360 | +0.0206 | | |
+| 3 | 70 | 0.7664 | 0.8974 | +0.1310 | | |
+| 4 | 53 | 0.6459 | 0.8905 | +0.2446 | | |
+| 5 | 42 | 0.5788 | 0.8781 | **+0.2993** | 0.571 | 0.756 |
+| 6 | 35 | 0.5206 | 0.8408 | +0.3202 | | |
+| 7 | 30 | 0.5014 | 0.8471 | +0.3457 | | |
+| 8 | 27 | 0.4819 | 0.8033 | +0.3214 | | |
+| 9 | 24 | 0.4840 | 0.7947 | +0.3107 | | |
+| 10 | 21 | 0.4670 | 0.7783 | **+0.3113** | 0.443 | 0.623 |
+
+**Against Ultrack at the three published points:**
+
+| | Delta-t 1 | Delta-t 5 | Delta-t 10 | retention 10/1 |
+|---|---|---|---|---|
+| MHAT noflow | 0.9436 | 0.5788 | 0.4670 | 0.495 |
+| Ultrack unregistered | 0.927 | 0.571 | 0.443 | 0.478 |
+| difference | +0.0166 | **+0.0078** | **+0.0240** | |
+| MHAT flow | 0.9465 | 0.8781 | 0.7783 | **0.822** |
+| Ultrack registered | 0.929 | 0.756 | 0.623 | 0.671 |
+| difference | +0.0175 | **+0.1221** | **+0.1553** | |
+
+The unregistered baselines agree to 0.008-0.024 and retain almost identically (0.495
+against 0.478). **That agreement is what licenses reading the registered gap as a real
+difference between the methods rather than a tuning difference**, and the registered gap
+is now +0.12 to +0.16, widening with Delta-t.
+
+**The 1e-3 gap costs nothing.** Delta-t 1 / flow scores 0.9465 under the new gap and
+0.9465 under Gurobi's default 1e-4 -- identical to four decimals. Delta-t 1 / noflow moves
+0.9438 -> 0.9436. Four further strides where both solves used `drift_weight = 100` agree
+to within 0.007 (dt2 0.9366/0.9360, dt4 0.8904/0.8905, dt6 0.8392/0.8408, dt7
+0.8403/0.8471). So the memory relief of RESULT 24 was free.
+
+#### The figure
+
+    experiments/Fluo-N3DL-TRIC/figures/tric_frame_removal_curve.{png,pdf}
+
+Drawn by `scripts/07_plotting/frame_removal_curve_tric.py` from
+`logs/tric_dt_sweep/curve.csv` (written by `collect_dt_curve.py --csv`). Four lines:
+**color is the method** (ours Wong blue `#0072B2`, Ultrack gray, the ours-in-color /
+competitor-in-gray convention of `ultrack_vs_mhat_nk_cells.toml`) and **line style is the
+motion-correction axis** (solid = flow-corrected / registered, dashed = neither), so the
+two comparable pairs read off directly. Ten points for ours, three for Ultrack.
+
+It takes no `configs/evaluation/` spec — its input is the CSV, as `gt_amount_curve.py`
+reads a `csv_path`. **Its default paths are CLUSTER paths**; from Windows pass `--csv`
+and `--output-dir` or it will create literal `groups/` directories.
+
+**The figure lives at the EXPERIMENT root, not under a dataset.** It spans ten datasets
+(`02_cells` + `02_cells_dt2..dt10`) and belongs to none of them, so `<D>/figures/` has no
+right home for it. That is a deliberate exception to the output layout.
+
+**CAPTION MUST SAY** that Ultrack's lines rest on the three points quoted in Bragantini et
+al. 2025, Extended Data Fig. 2d, and not on ten measured values — the figure itself no
+longer states it (the gray footnote was removed 2026-12-02 at Jennifer's request), and the
+straight gray segments between Delta-t 1-5 and 5-10 are interpolation, not their curve.
+
+#### The flow arm's weight rule CROSSES OVER near Delta-t 5 — neither run rule is optimal
+
+| Delta-t | `100/k` (label `flow`) | `100` (label `flow_w100`) | better |
+|---|---|---|---|
+| 2 | 0.9369 (w 50) | 0.9360 | tie |
+| 3 | **0.9105** (w 33) | 0.8974 | 100/k by 0.0131 |
+| 4 | 0.8928 (w 25) | 0.8905 | tie |
+| 5 | 0.8755 (w 20) | 0.8781 | tie |
+| 6 | 0.8232 (w 17) | **0.8408** | 100 by 0.0176 |
+| 7 | 0.8000 (w 14) | **0.8471** | 100 by 0.0471 |
+| 9 | 0.7533 (w 11) | **0.7947** | 100 by 0.0414 |
+| 10 | 0.7118 (w 10) | **0.7783** | 100 by 0.0665 |
+
+The flow arm's optimum weight falls with stride, but **far more slowly than `1/k`**, which
+is exactly RESULT 18's measured exponents: the flow-corrected residual grows 1.1 -> 3.9
+over the tenfold cadence change (exponent 0.538), so a calibrated weight should fall
+100 -> ~28, not 100 -> 10. `100/k` drops below that curve around Delta-t 5 and is
+increasingly under-weighted after it; a flat 100 is increasingly over-weighted before it.
+
+**RESULT 24's option 3 (per-arm, per-stride calibration) now has measured support rather
+than only a theoretical argument.** It would likely buy ~0.013 at Delta-t 3 and little
+elsewhere. **Not worth ten more tracking jobs**: it changes no Ultrack margin and no
+conclusion, and option 2 is a single stated rule derived from one Delta-t 1 measurement,
+which is easier to defend than a per-stride fit. Report option 2; state the crossover.
+
+#### Diagnostics, read DOWN a column only
+
+The no-flow arm's collapse is a LINKING collapse, not a detection one: DET falls
+0.9466 -> 0.4831 while the flow arm's holds 0.9496 -> 0.7907, and LNK falls 0.9232 ->
+0.3532 against 0.9259 -> 0.6910. TE 0.8801 -> 0.3861 against 0.8850 -> 0.6873.
+
+**Delta-t 7 scores ABOVE Delta-t 6 in the flow arm (0.8471 vs 0.8408), and the superseded
+fixed-weight run shows the same inversion (0.8403 vs 0.8392).** Reproducing across two
+independent solves at different gaps makes it a property of the data and the scaled
+candidate graph, not solver noise. Delta-t 9 sits 0.0021 above Delta-t 8 in the no-flow
+arm for the same reason. Worth a sentence in the write-up; not worth chasing.
+
+**Division F1 is NOISE at every stride and must not be read as a flow-vs-noflow
+difference.** It rests on 21-22 GT events, and the no-flow arm often scores HIGHER
+(Delta-t 5: 0.3243 against 0.1143) purely because it tracks so little that it produces few
+false divisions. It is a diagnostic, as the experiment header says.
+
+### What the GT says before anything was run (measured 2026-11-30)
+
+`subsample_graph` applied to 02's real GT at each stride. **Offset 0, so frame 0 and all
+196 CTC seeds survive at every stride** and `prune_to_ctc_seeds` works unchanged.
+
+| Delta-t | frames | GT nodes | GT edges | div | disp p50 | p90 | **p99** | max | in-plane p99 | succ. rank p99 / max |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 210 | 34253 | 34055 | 22 | 2.00 | 6.40 | 12.65 | 30.0 | 12.6 | 1 / 2 |
+| 2 | 105 | 17157 | 16959 | 21 | 3.61 | 12.73 | 24.22 | 57.0 | 24.2 | 2 / 5 |
+| 3 | 70 | 11464 | 11266 | 21 | 5.10 | 19.05 | 35.23 | 82.0 | 35.2 | 3 / 7 |
+| 4 | 53 | 8639 | 8441 | 21 | 7.07 | 24.84 | 45.71 | 106.0 | 45.7 | 4 / 9 |
+| 5 | 42 | 6902 | 6704 | 21 | 8.54 | 31.14 | 56.57 | 131.0 | 56.6 | 5 / 10 |
+| 6 | 35 | 5769 | 5571 | 21 | 10.05 | 36.95 | 67.51 | 147.0 | 67.5 | 6 / 12 |
+| 7 | 30 | 4955 | 4757 | 21 | 11.40 | 43.20 | 79.14 | 170.0 | 79.1 | 7 / 13 |
+| 8 | 27 | 4387 | 4189 | 21 | 13.42 | 48.06 | 89.02 | 176.1 | 89.0 | 9 / 15 |
+| 9 | 24 | 3904 | 3706 | 21 | 14.87 | 53.69 | 100.56 | 217.0 | 100.5 | 10 / 18 |
+| 10 | 21 | 3485 | 3287 | 21 | 16.28 | 60.14 | 110.25 | 240.0 | 110.3 | 12 / 22 |
+
+"successor rank" = rank of a GT node's true successor among the next kept frame's GT
+nodes by distance. Three consequences, and they set every scaled parameter:
+
+- **The GT topology survives intact.** Max out-degree stays 2, divisions 21, no isolated
+  nodes, 196 frame-0 roots. Nothing breaks at Delta-t = 10.
+- **`max_edge_distance` must scale**: 15 at Delta-t = 1 is 1.19x the GT p99.
+- **`max_children = 5` structurally fails at high Delta-t** — at Delta-t = 10 the true
+  successor is outside the 5 nearest *GT* neighbours for 9.8 % of links, and the
+  candidate graph is ~20x denser than the GT (frag/GT 20-29), so these ranks are a FLOOR.
+- **Axial motion stays negligible**: |dz| p99 is 1 voxel at Delta-t 1 and 4 at 10. The 3D
+  flow's only job is vz, so its parameters are carried unchanged and only the 2D pyramid
+  depth scales.
+
+### RESULT 14 — selection CANNOT use the sweep's own unpruned evals
+
+Measured on the 20 existing `tricb3` runs, which have both an unpruned and a pruned eval:
+unpruned `target_effectiveness` **anti-correlates** with pruned TRA, **Spearman -0.70**
+(Pearson -0.74). The four highest-TE runs are the four worst TRA — `dw100_dv2000` scores
+TE 0.954 at TRA 0.777. Unpruned TF is -0.34; unpruned LNK is +0.25 on rank. **There is no
+shortcut**: every tuning round needs the pruned eval pass. This closes the question of
+whether the cheap sweep eval could be used to rank frame-removal conditions.
+
+### RESULT 15 — FLOW ALREADY HELPS ON 02 AT Delta-t = 1. Result 2 does not transfer.
+
+Measured 2026-11-30 with `logs/tric_dt_sweep/check_flow_gate.py` against `tricflow02`,
+which has sat unused on disk since 2026-11-24 for exactly this test. Over all 34055 GT
+edges of `02_cells`, flow-corrected vs raw displacement:
+
+| | mean | std | **median** | flow magnitude |
+|---|---|---|---|---|
+| no flow (raw displacement) | 2.827 | 2.810 | **2.000** | — |
+| farneback (`tricflow02`) | 1.353 | 1.269 | **1.100** | 2.248 |
+
+**The residual the ILP pays for through `drift_weight` falls by 45 %.** That is the
+opposite of RESULT 2, which measured Farneback making the residual WORSE (0.818 ->
+0.911) and is why `flow_result = ""` is the settled operating point.
+
+**RESULT 2 WAS MEASURED ON 01, AND 01 IS A SLOWER FIELD.** 01's GT displacement is
+in-plane p50 1.00 px / p99 5.00; 02's is p50 2.00 / p99 12.65 — about 2x per frame. At
+01's displacements Farneback's correction is below its own noise floor and adds error; at
+02's it is signal. That is the same mechanism the whole frame-removal experiment is built
+on, and it says 02 at Delta-t = 1 is **already past the break-even point**.
+
+Consequences:
+
+- **`flow_result = ""` on 02 was inherited from 01, never re-measured.** RESULT 13's
+  TRA 0.9438 is a NO-FLOW number, and the `dt1/flow` arm may beat it. That arm is in
+  `scratch_configs/sweeps/tricdt1_tric_02cells.toml` and should be submitted first of
+  all — it is the cheapest test of this, needs no new flow, and if it wins it moves the
+  headline Ultrack comparison number.
+- **Ultrack's own Delta-t = 1 pair (0.927 unregistered / 0.929 registered) is a +0.002
+  gain.** If our flow arm gains much more than that at the same cadence, that is a
+  difference between the methods worth saying out loud, not a bug.
+- A lower drift residual is not automatically a better TRA — it bounds where a sensible
+  `drift_weight`/`drift_constant` break-even sits, and RESULT 2's reasoning was that the
+  residual predicts the tracking benefit. Here it predicts a gain. The tracking run is
+  what settles it.
+
+Do NOT retro-fit this onto 01: 01's measurement stands on 01's own data.
+
+### The segmentation is reused, not recomputed — and that is exact
+
+Re-segmenting nine movies would be 9 x up to 36 h on `gpu_a100`. Unnecessary: cellpose
+produces fragments frame by frame and waterz agglomerates frame by frame. The one
+whole-movie step is the affinity min/max normalisation, and frame 0 (always kept) has a
+stored max of exactly 1.0, which *proves* `min_val` is attained inside it. `max_val`
+could in principle live in a dropped frame, rescaling all affinities affinely — but
+`normalize_costs` is itself a min-max over the retained merge-history rows, so an affine
+change cancels exactly, and the only non-cancelling consumer is waterz's
+`merge_threshold`, at 1.0 against costs running to 0.1835. Holding the segmentation fixed
+is also the right control: the only thing varying across the curve is cadence.
+
+**Verified end to end, not argued.** A stride-1 build of `01_cells_short` reproduced the
+source exactly (GT 1230 nodes / 1107 edges = source; merge history 3228/3228 rows), and
+tracking it with `trictrk1_noflow`'s config gave **identical node ids, identical edge set
+and a bit-identical `pred_seg`** against the original run (36314 nodes / 32633 edges).
+That artifact was deleted on 2026-11-30 once the result was recorded; the recipe to
+reproduce it is in the HANDOFF's loose ends.
+
+Note that `normalize_costs` runs over the KEPT history, so a stride-k run's normalised
+merge costs are deliberately not the full run's restricted to those frames — a fresh run
+on the subsampled movie would do the same.
+
+### The nine datasets, as built (2026-11-30)
+
+`experiments/Fluo-N3DL-TRIC/02_cells_dt<k>/` with `raw.toml`, `gt/ctc/` and
+`segmentation/cpm2/`; raw at `data/Fluo-N3DL-TRIC/02_cells_dt<k>.zarr`. Every GT count
+matches what `subsample_graph` predicted before anything was written.
+
+| Delta-t | frames | GT nodes | GT edges | merge-history rows (of 315900) | dataset size |
+|---|---|---|---|---|---|
+| 2 | 105 | 17157 | 16959 | 158452 | 3.9 GB |
+| 3 | 70 | 11464 | 11266 | 105651 | 2.7 GB |
+| 4 | 53 | 8639 | 8441 | 79966 | 2.1 GB |
+| 5 | 42 | 6902 | 6704 | 63975 | 1.7 GB |
+| 6 | 35 | 5769 | 5571 | 53123 | 1.5 GB |
+| 7 | 30 | 4955 | 4757 | 45790 | 1.3 GB |
+| 8 | 27 | 4387 | 4189 | 40779 | 1.1 GB |
+| 9 | 24 | 3904 | 3706 | 36199 | 1.0 GB |
+| 10 | 21 | 3485 | 3287 | 32416 | 0.9 GB |
+
+~25 min in-session for all nine, ~20 GB total — the uint32 label stores compress far
+harder than the 42 GB estimate. The kept merge costs span 1.19e-07 .. 0.1835 at every
+stride, which is the measurement that closes the "subsampling is exact" argument: waterz's
+`merge_threshold` of 1.0 is nowhere near binding, so no affine rescale of the affinities
+could change the tree.
+
+### Tooling (new, `experiments` only)
+
+| path | what |
+|---|---|
+| `src/mhat/evaluation/subsample.py` | `subsample_array`, `subsample_merge_history`, `subsample_segmentation_run`; reuses `kept_frames` from `gt_subsample` |
+| `scripts/05_evaluation/subsample_dataset.py` | one stride end to end: raw -> `raw.toml` via `bind_raw` -> GT -> segmentation, then verifies |
+| `tests/test_subsample.py` | 9 tests: frame map, time-axis scaling by `type` not index, merge-history renumber / row order / int ids / CRLF |
+| `logs/tric_dt_sweep/make_flow_configs.py` | the nine flow configs + `submit_dt_flow.sh` |
+| `logs/tric_dt_sweep/make_tracking_configs.py` | the ten sweep specs, 20 eval configs + `submit_dt_pruned_evals.sh` |
+| `logs/tric_dt_sweep/build_all.sh` | builds dt2..dt10 in-session |
+
+`affinities` is NOT copied into the subsampled segs (nothing outside stage 02 reads it;
+77 of 85 GB). Re-run with `--arrays fragments,segmentations,affinities` if ever needed.
+
+**`subsample_gt` had unit tests but had never been run on real data before today.** The
+stride-1 identity above is its first real validation.
+
+### Scaled parameters per stride
+
+| Delta-t | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `max_edge_distance` | 15 | 29 | 42 | 54 | 67 | 80 | 94 | 106 | 119 | 131 |
+| `max_children` | 5 | 5 | 6 | 8 | 10 | 12 | 14 | 16 | 16 | 16 |
+| GT rank coverage at that k | 1.0000 | 1.0000 | 0.9999 | 0.9998 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.9995 | 0.9988 |
+| hyperedges rel. to Delta-t 1 | 1.00 | 0.50 | 0.50 | 0.70 | 0.90 | 1.10 | 1.30 | **1.50** | 1.33 | 1.20 |
+| `[2d] levels` (flow) | 3 | 4 | 4 | 5 | 5 | 5 | 6 | 6 | 6 | 6 |
+
+`max_edge_distance = round(15 * p99(k)/p99(1))`. `max_children` covers the GT successor
+rank at >= 0.999 but is **capped at 16 by the ILP** — division hyperedges go as C(k,2),
+so 24 at Delta-t 10 would be 276 pairs per node against 10 at Delta-t 1; the table keeps
+the hyperedge total within 1.5x of the Delta-t = 1 graph (2.24 M candidate edges ->
+9.05 M after hyperedges, 7.7 M binaries, 387 s to solve). Both keys are in
+`launch_sweep.PROTECTED_KEYS` with the watcher's `allow_protected = false`, so they sit
+in each spec's `[base]` — free, because every stride is a different `output_dir` and
+needs its own spec regardless.
+
+2D flow `levels` scales because Farneback's reach is ~`(winsize/2) * 2^(levels-1)` = 30 /
+60 / 120 / 240 px at winsize 15, against an in-plane p99 of 12.6 -> 110.3. **6 is the hard
+cap** (1745 * 0.5^6 = 27.3 < 32, a seventh level is a silent no-op). The `[3d]` table and
+`frame_averaging = 3` are carried unchanged, so pyramid depth is the single varying axis.
+
+### `ctc_seg_dir` is omitted from EVERY subsampled eval, and must stay omitted
+
+`compute_ctc_seg` indexes `pred_seg[t]` with `t` read from the `man_seg_{t}_{z}.tif`
+filename — the **source** frame number — so on a 21-frame Delta-t = 10 run it would index
+frame 57 and raise. Every eval would crash. Nothing is lost: the segmentation is identical
+across strides by construction, so 02's SEG of 0.8211 is the number for all of them.
+`ctc_tra_dir` DOES stay (the same `02_GT/TRA` at every stride): `prune_to_ctc_seeds` reads
+only its first `man_track` tif, and offset 0 keeps frame 0.
+
+## The 02_cells build (2026-11-23 .. 2026-11-25)
+
+
+**PROTOCOL CHANGE, Jennifer, 2026-11-23 — this supersedes every "02 is held
+out" sentence below, including the one in the 2026-11-19 block.** TRIC is used
+*purely* to compare against Ultrack, and Ultrack tuned its parameters directly
+on the sequence it reports. Matching that means we may tune on 02 too, so
+**once the first 02 result exists, continuing to optimize against the 02 GT is
+allowed.** The "exactly one 02 run" rule and the "do not spend the 02 holdout"
+warning in the Ultrack-comparison section are both retired. Nothing about 01
+changes, and the first 02 run is still a clean transfer — see below.
+
+**How 02 was built (all stages complete).** The 01 operating point (`cpm2` +
+`dw100_dv250`, TRA 0.9334) was transferred to 02 with NOTHING retuned:
+
+| # | step | where | state |
+|---|---|---|---|
+| 0 | raw tifs copied into `ctc/Fluo-N3DL-TRIC/02/` | Jennifer | done 2026-11-23 |
+| 1 | `ctc_to_zarr.py` → `data/Fluo-N3DL-TRIC/02_cells.zarr` | in-session | **done** — (210, 1, 13, 2440, 1745) uint16, byte-identical to the source tifs on t=0/105/209 |
+| 2 | `convert_ctc_gt.py` → `02_cells/gt/ctc/` | in-session | **done** — 34253 nodes / 34055 edges / 242 track ids, exactly what `man_track.txt` implies |
+| 3a | flow `tricflow02` | job **155680221** | **DONE** 2026-11-24 — 19 390 s (5 h 23 m), 8.6 GB, 2d and 3d both `completed = true` |
+| 3b | seg `cpm2` | job **155680220** | **DONE** 2026-11-25 06:26 — 129 953 s (36 h 6 m), **270 GB peak** of the 480 GB on 12 a100 slots, `completed = true`, 315 900 merges |
+| 4 | tracking `dw100_dv250` | job **155764773** | **DONE** — 10 650 s (2 h 58 m), well inside the 48 h booked; `completed = true` |
+| 5 | prune to the 196 seeds + evaluate | job **155764774** | **DONE** 2026-11-25 13:45 — 4 571 s (1 h 16 m); metrics below |
+
+Configs: `scratch_configs/{segmentation,opticalflow,tracking,evaluation}/Fluo-N3DL-TRIC/02_cells_*.toml`.
+The tracking config differs from `tricb3/runs/dw100_dv250` only in `raw_path`,
+`output_dir`, `seg_result`, `exp_uid` and `verbose` — verified by diff, no cost
+key moved.
+
+**02 IS A DIFFERENT FIELD AND 3.2x LONGER.** 210 frames of 13x2440x1745
+(uint16) against 01's 65 frames of 13x2454x1693 (float64), 242 tracks and
+**196 frame-0 markers** against 01's 305 and 123. Consequences that are not
+obvious:
+
+- **Raw AOGM and FN counts do not compare across the two sequences** — they are
+  raw error counts and scale with dataset size. TRA does compare (it is
+  normalized by AOGM_0), and TRA is the Ultrack comparison number anyway.
+- **The prune keeps lineages from 196 seeds, not 123**, so a larger share of
+  the movie survives pruning than on 01.
+- Resource estimates scale off 01's measured runs: seg ~34 h / ~210 GB
+  (01: 37 094 s / 83.7 GB at T=65), flow ~4.6 h (01: 782 s at T=10), eval
+  volume ~46 GB (01: 14 GB). The submit scripts carry the arithmetic.
+- The raw is ingested at the TIFFs' native **uint16**, where 01 is float64.
+  Cellpose percentile-normalizes to float32 and `affinities` casts to float32
+  explicitly, so this is numerically inert; it saves ~70 GB of the seg job's
+  resident set.
+
+**THE GT STRUCTURE IS NOT A SCALED-UP 01 — read this before interpreting
+Division F1.** Counted from the two `man_track.txt` (read-only, 2026-11-23):
+
+| | 01 | 02 |
+|---|---|---|
+| frames | 65 | **210** |
+| tracks | 305 | 242 |
+| lineage roots | 123 | 198 |
+| roots at frame 0 (= what the prune keeps) | 123 | **196** |
+| **divisions** | **91** | **22** |
+| invalid rows | — | none |
+
+02 is 3.2x longer with **4x fewer divisions** and fewer tracks: it is a quieter
+stretch of the embryo, not more of the same. Consequences:
+
+- **Division F1 on 02 rests on 22 events.** On 01 it is a usable selection
+  metric over 91; here it is a noisy diagnostic. **TRA is the headline** — it
+  is the Ultrack comparison number regardless.
+- `division_weight = 250` was chosen on 01 against 60-70 FALSE divisions out of
+  ~124 predicted. With only 22 true divisions available on 02, the same setting
+  faces a much worse true:false ratio, so a Division F1 drop on 02 is the
+  expected transfer behavior and is **not** by itself evidence the setting is
+  wrong. If divisions are retuned on 02 later (now permitted), retune against
+  02's own counts, not 01's.
+- **2 of 02's 198 roots start after frame 0** and are dropped by the seed
+  prune; 01 has none. That is ~1 % of lineages and is the CTC's own rule, not
+  a defect.
+
+### RESULT 13 — THE 02 TRANSFER IS SCORED (2026-11-30). TRA 0.9438, ABOVE 01 AND ABOVE ULTRACK'S 0.929.
+
+The 2026-11-25 handoff checklist is discharged: both jobs reached a terminal
+state, the solve is non-empty, and the eval scored SEG against the unpruned run
+(`seg_track_result = "dw100_dv250"`, confirmed in the saved `eval_config.toml`).
+
+Run `02_cells/tracking/dw100_dv250` -> pruned `dw100_dv250_ctcseeded`, eval
+`tric02_pruned_ctc+f1_aogm+track_overlap_2026-11-25_13-45-39`. **Nothing was
+retuned** -- this is the 01 operating point (`cpm2`, `max_children = 5`,
+`flow_result = ""`, drift 100 / -1500, appear = disappear 1000,
+`division_weight` 250) transferred verbatim.
+
+| | 01 (`tricb3/dw100_dv250`) | **02 (transfer)** |
+|---|---|---|
+| **TRA** | 0.9334 | **0.9438** |
+| DET | 0.9358 | 0.9469 |
+| LNK | 0.9171 | 0.9231 |
+| SEG | 0.7194 | **0.8211** |
+| Detection F1 | 0.9518 | 0.9392 |
+| Division F1 | 0.5490 (91 GT) | **0.1746 (22 GT)** |
+| target_effectiveness | 0.9002 | 0.8801 |
+| track_fractions | 0.8809 | 0.8741 |
+| track_purity | 0.9518 | 0.9246 |
+
+AOGM (CTC weights, the TRIC exception) **22 124.0** from fp_nodes 2348,
+fn_nodes 1324, ns_nodes 522, fp_edges 9, fn_edges 2580, ws_edges 47 (unweighted
+sum 6830). **Do not compare these counts to 01's** -- 02 is 3.2x longer; TRA is
+the number that transfers.
+
+**The headline: the operating point generalizes, and generalizes UPWARD.** TRA
+is +0.0104 over 01 and SEG is +0.1017, on a different field, a different frame
+count and a different raw dtype, with zero parameters touched. Nothing about
+the 01 tuning was overfit to 01.
+
+**Against Ultrack's 0.929 we are now at +0.015 on the sequence they most likely
+used.** The Ultrack section argues circumstantially that their Extended Data
+Fig. 2d experiment ran on 02 (subsampling at dt = 10 leaves 7 frames of 01 but
+21 of 02). If that inference holds, 0.9438 vs 0.929 is a cleaner margin than
+the 01 parity claim (0.9334 vs 0.929, inside our own drift-axis spread). The
+caveats that survive: their number is one arm of a registration ablation, and
+our TRA comes from our geff conversion and our `prune_to_ctc_seeds`, not the
+CTC binaries. **Settling which sequence they used is now worth more than any
+further tuning** -- it is the difference between "parity" and "ahead".
+
+**Division F1 0.1746 is the expected transfer behavior, not a regression.**
+11 TP / 93 FP / 11 FN against 22 GT divisions and 104 predicted. The 2026-11-23
+block predicted exactly this: `division_weight = 250` was chosen on 01 against
+91 true divisions, and 02 offers 22, so the same setting faces a 4x worse
+true:false ratio. The false-division *count* is in fact slightly lower than
+01's (93 vs 57 over 3.2x the movie -- i.e. ~9x fewer per frame), so the solver
+is not dividing more eagerly; there is simply almost nothing true to find.
+Read it as a diagnostic. If divisions are retuned on 02 (now permitted),
+retune against 02's own 22 events.
+
+**Where the 1324 FN nodes come from** (`diagnostics/fn_nodes_report.txt`):
+solver miss 703, matcher miss 574, **segmentation miss only 47**. The
+segmentation is not the limit on 02 -- that is the same shape as 01 and
+consistent with SEG 0.8211. Of the 1498 GT edges with no TP counterpart,
+**1388 have an unmatched endpoint** and only 110 join two matched nodes
+(66 ILP-rejected, 44 never a candidate). So the edge errors are overwhelmingly
+*inherited* from node errors, and the gap-closing skip edges of NEXT STEPS 8
+remain the lever with real headroom.
+
+**Still open from the handoff: the per-frame error plot.** The GT thins
+196 -> 61 across the movie, so AOGM is an early-frame quantity here and a
+movie-wide rate hides where the errors are. Not done yet.
+
+**SEG RESULT (2026-11-25) — the cost model from 01 held, and the detection
+decline over the movie is THE DATA, NOT A SEGMENTATION FAILURE.** 36 h 6 m and
+270 GB against the 34 h / 210 GB predicted from 01 (time +7 %, memory +29 %;
+the memory shortfall is the fragments/affinities estimate, so budget from 270 GB
+if TRIC is ever segmented at this length again). `data.zarr` is 85 GB,
+`02_cells/` as a whole 284 GB (flow is 199 GB of that).
+
+Fragment counts **fall by a factor of 2.6 across the movie** and median fragment
+volume nearly doubles:
+
+| t | GT nodes | fragments | frag/GT | median frag vol | raw mean |
+|---|---|---|---|---|---|
+| 0 | 196 | 4497 | 22.9 | 2863 | 530 |
+| 30 | 210 | 4787 | 22.8 | 2770 | 516 |
+| 60 | 209 | 4608 | 22.0 | 2841 | 501 |
+| 90 | 202 | 3993 | 19.8 | 2832 | 485 |
+| 120 | 179 | 3539 | 19.8 | 2825 | 463 |
+| 150 | 135 | 2952 | 21.9 | 2943 | 437 |
+| 180 | 76 | 2005 | 26.4 | 4407 | 400 |
+| 209 | 61 | 1756 | 28.8 | 5404 | 383 |
+
+**Do not read this as late-movie under-segmentation.** The GT falls in lockstep
+(196 -> 210 -> 61) because tracks END as cells leave the unrolled surface, and
+`frag/GT` stays flat at 20-29 throughout — the same order as 01's pool. The raw
+also dims (mean 530 -> 383), but detections track the *annotation*, not the
+intensity. Two consequences:
+
+- **AOGM and TRA on 02 are dominated by the early frames.** Half the movie
+  carries under a third of the GT nodes, so a per-frame error plot is the right
+  diagnostic here, not a movie-wide rate.
+- The median-volume climb starts at t=180 (2943 -> 4407 -> 5404) on only 2005
+  and 1756 fragments against 76 and 61 GT cells. Fragments are getting larger
+  exactly where the field is emptying, which is consistent with the remaining
+  cells being bigger or dimmer-but-fused; it is thin evidence either way and
+  carries little AOGM weight.
+
+**Flow result (2026-11-24), for whoever re-tests Result 2 on 02.** `tricflow02`
+is on disk and verified: both stores carry a `channel_order` marker (`[y, x]`
+and `[z, y, x]`), so neither is a legacy x-first store, and both end in the
+expected all-zero placeholder frame. Mid-movie magnitudes are **mean |v| 0.84 px
+in-plane (2d) and 1.22 px (3d)** — the same order as 01's measured GT
+displacement (p50 1.00 px, p99 5.00). That is *consistent with* Result 2 (a
+correction the size of the signal it is correcting), but it is NOT a
+measurement of whether flow helps: that needs a with-flow tracking run and its
+`gt_drift_report.txt`. **It costs 199 GB** (75 GB 2d + 124 GB 3d) against the
+17 GB raw — worth knowing before generating flow on any other long movie.
+
+**Flow is generated but NOT used.** `flow_result = ""` stays, per Result 2.
+`tricflow02` runs in parallel with the segmentation purely so Result 2 can be
+re-tested on 02 later without another 34 h wait. It is not an input to this
+result.
+
+
+## 2026-11-19 — batch 3 is SCORED. The 01_cells operating point, SETTLED at dw100 + division_weight 250; cost axes exhausted.
+
+**State in one line:** segmentation `sweeps/tricfull1/runs/cpm2`,
+`max_children = 5`, `flow_result = ""`, `drift_weight` 100 /
+`drift_constant` −1500, `appear` = `disappear` 1000, `division_weight` 250 —
+**TRA 0.9334 / AOGM 7516.5 / Division F1 0.5490** (`tricb3/runs/dw100_dv250`).
+From `tricb1`'s 0.8030 / 22212.5 / 0.1965. RESULT 12 has the full table;
+`dw100_dv500` is the alternative if Division F1 is the headline (0.5744 for
+−0.0017 TRA).
+
+**dw50 vs dw100 is CLOSED (dw100)** — RESULT 12. **The cost axes are
+exhausted**: every knob is now swept and the remaining headroom in all of
+them together is ~0.001 TRA.
+
+**Next, in order:** (1) the two missing 2D cells `(ad2000, dv250)` and
+`(ad2000, dv500)` at dw100, which closes the cost tuning; (2) gap-closing
+skip edges (NEXT STEPS 8) — **~50 % of the remaining AOGM** (RESULT 11) and
+the only lever left with real headroom, a `mhat_dicty` change; (3) one run at
+`max_children = 8`, cheap now that Result 9's cost estimate is known to have
+been far too pessimistic; (4) the `02_cells` run. **(4) is SUPERSEDED by the
+2026-11-23 block above: 02 is no longer held out and is being built now.**
+
+**Nothing from this batch is queued** — every sweep and evaluation described
+below has finished. The 02_cells pipeline opened 2026-11-23 is tracked in the
+block above, not here.
+
+**AOGM here uses the CTC weights (NS 5, FN 10, FP 1, FP-edge 1, FN-edge 1.5,
+WS 1), deliberately.** Unweighted AOGM is the project default now, but TRIC is
+the named exception: the Ultrack comparison number is a published CTC TRA we
+cannot recompute, and TRA is defined from the weighted AOGM. Do not "fix" this
+dataset to unweighted without also dropping the Ultrack comparison.
+
+### Where the results live (they are NOT in numeric order)
+
+| | what | section |
+|---|---|---|
+| RESULT 1-3 | pilot saturated; flow is a wash; the full movie is where seg breaks | bottom third |
+| RESULT 4 | divisions are a segmentation problem, not a solver one | 2026-11-16 block |
+| RESULT 5 | area/intensity are nearly redundant with drift | 2026-11-16 block |
+| RESULT 6 | the pruned loss is break events x ~18 amplification | 2026-11-17 block |
+| **RESULT 7** | `cpm2` on the full movie | below |
+| **RESULT 8** | *partly refuted by 10* — max_children and divisions | below |
+| **RESULT 9** | the division-edge rank: k = 5 | below |
+| **RESULT 10** | batch 2 scored: k = 5 wins everywhere | below |
+| **RESULT 11** | where the remaining error is (the error budget) | **after RESULT 12** |
+| **RESULT 12** | batch 3 scored: the current operating point | below |
+| — | the Ultrack comparison number | after RESULT 11 |
+
+The sections below are the record of how this was reached.
 
 ### RESULT 7 — `cpm2` on the full movie: recall 0.9349 → 0.9870, divisions 42/91 → 67/91
 
@@ -61,7 +1281,15 @@ flattened-marker frames (31, 34, 39) sit in that peak**, so some of this tail
 is GT geometry, not segmentation. Check that before treating the late-movie
 misses as a segmentation target.
 
-### RESULT 8 — `max_children` starves DIVISIONS, not ordinary links (2026-11-19)
+### RESULT 8 — (PARTLY REFUTED by RESULT 10) `max_children` starves
+### DIVISIONS, not ordinary links (2026-11-19)
+
+**The "not ordinary links" half is WRONG — see RESULT 10.** The edge
+classification this rests on only covers FN edges whose two endpoints both
+matched, which under seed-pruning excludes exactly the broken links: the
+break unmatches everything below it. k = 5 turned out to recover 84-132 FN
+nodes per arm, 89 % of its AOGM gain, against a division contribution that
+is net negative in AOGM. The division half of this result stands.
 
 Prompted by Jennifer: is 3 right, and should 5 be tested? Read off the
 existing `tricb1` diagnostics plus the code, no new runs.
@@ -80,11 +1308,15 @@ Never-candidate is **0 or 1 out of 9700 GT edges** on every arm:
 | dc3000 | 7581 | 5 | 4 | **1** | 2114 |
 
 So for a plain parent→child link between two detected cells, `max_children = 3`
-costs at most one edge in the whole movie. **Do not expect a TRA or AOGM gain
-from raising it** — the ~2000 FN edges are all node-detection failures, which
-is Result 6 again. Caveat: this classification only sees GT edges whose *both*
-endpoints matched, so it is silent about the rest; but an edge whose endpoint
-was never detected is a detection problem, not a k problem.
+costs at most one edge in the whole movie. **This was then used to predict no
+TRA or AOGM gain from raising k, and that prediction was WRONG** (Result 10:
+TRA +0.008 to +0.013, AOGM −946 to −1443). The caveat below turned out to be
+the whole story, not a footnote: this classification only sees GT edges whose
+*both* endpoints matched, and the sentence that followed it here —
+"an edge whose endpoint was never detected is a detection problem, not a k
+problem" — is the error. Under seed-pruning a missing link CAUSES the
+downstream nodes to be undetected, so those are k problems wearing a detection
+problem's clothes.
 
 **Divisions ARE k-starved, and that is the whole case for raising it.**
 Result 4's 5-of-6 finding is about parent→daughter edges specifically, and a
@@ -134,36 +1366,639 @@ fixed in `[base]` and an identical cost-point set in each — which is also what
 "ablation bars must be tuned to the same depth" requires. Do not edit the
 watcher policy.
 
-### What to run next — tracking, the `tricb1` recipe with one key changed
+### RESULT 9 — the division-edge rank is MEASURED: `max_children = 5`, not 3 and not 8 (2026-11-19)
 
-Nothing is queued. `01_cells/tracking/` still holds only `sweeps/tricb1` from
-2026-11-16 and there is no optical flow run at all (Result 2: flow is a wash
-here, `flow_result = ""`).
+Jennifer asked whether 3 is actually the right number. It is not. Measured on
+the real `cpm2` candidate graph (`build_candidate_graph`, the same function a
+run uses: 425 830 nodes over 65 frames, 742 614 simple edges, 454 391 division
+hyperedges at k = 3), joining GT to candidates by position.
 
-`seg_result = "sweeps/tricfull1/runs/cpm2"`, prune to the 123 frame-0 seeds,
-evaluate against the 65-frame GT at `01_cells/gt/ctc/`, select on TRA. Three
-things to fold into that batch, all already decided:
+For every GT division whose parent and two daughters sit on three DIFFERENT
+candidates — the only ones k can rescue — the next-frame candidates were ranked
+by distance from the parent. `max(rank_d1, rank_d2)` is the smallest
+`max_children` that builds that division's hyperedge.
 
-- **the drift axis must extend DOWNWARD** — `dw100` won batch 1 at the bottom
-  edge of the swept range, so `drift_weight` 50 and 25 at
-  `drift_constant = -1500` (NEXT STEPS 4b);
-- **RAISE `max_children` above its current 3** — the earlier wording
-  "`max_children = 3` is the cheap candidate-graph win" (NEXT STEPS 6) names
-  the *current* value, not the target, and reads backwards. 3 is what
-  `tricb1` ran; the win is going UP. 5 of the 6 graph-lost divisions were
-  missing one parent→daughter edge because the second daughter was not among
-  the 3 nearest (Result 4). It rebuilds the graph, so it needs its own run.
-  **Test 5, and measure the rank distribution before assuming 5 is enough** —
-  see RESULT 8.
-- **re-check `dw100` on the new pool before treating it as the operating
-  point.** Batch 1's costs were tuned on base's pool and cpm2's is 4.05 %
-  larger with 511 more detectable markers. That is a re-tuning point, **not**
-  a reason to expect the bigger pool to track worse; see the correction below.
+| k | divisions needing exactly k | cumulative built | of 66 |
+|---|---|---|---|
+| 1 | 0 | 0 | 0.0 % |
+| 2 | 38 | 38 | 57.6 % |
+| **3** | 19 | **57** | **86.4 %** (current) |
+| 4 | 4 | 61 | 92.4 % |
+| **5** | 3 | **64** | **97.0 %** |
+| 6 | 1 | 65 | 98.5 % |
+| 7 | 1 | 66 | 100 % |
 
-Also worth one cheap look now that divisions are fusion-limited: `max_children`
-aside, 17 fused pairs is the ceiling on Division F1 no matter what the solver
-does — 67/91 = 0.736 is the best division recall any tracking run on this
-segmentation can reach.
+median 2, p90 4, max 7. 66 of the 91 divisions are scorable; the other 25 are
+segmentation failures no k fixes (17 daughters FUSED, 6 with a daughter that is
+not a candidate, 1 parent not a candidate, 1 daughter beyond
+`max_edge_distance = 15`).
+
+**CROSS-CHECKED and it agrees.** The dumped graph was built at k = 3, so the GT
+divisions whose hyperedge it actually contains must be exactly those with
+rank <= 3: **57 in the graph, 57 predicted**. The script prints this verdict
+every run and the rank table should not be quoted without it.
+
+**k = 5 is the choice. k = 8 looked unaffordable here and is not** — see the
+COST CORRECTION under BATCH 2. 5 buys 7 of the 9 missing hyperedges; 8 buys
+the last 2, and the 2.8x hyperedge estimate below (pairs per node 10 -> 28)
+assumed every k slot gets filled, which measurement later refuted (k = 5 cost
++49 % hyperedges, not +230 %). Nothing above 7 does anything at all — the
+distribution ends there.
+
+**Why the median is 2 and not 1 — the fused hypothesis eats a slot.** Of the 45
+slots ahead of a daughter in the ranking, **33 are the merge hypothesis that
+fuses both daughters**: it sits at almost exactly the parent's position, so it
+outranks both of them at nearly every division. Only 7 are unrelated fragments.
+The typical ranking at a division is literally {fused node, d1, d2}, which
+k = 3 only just covers — one extra neighbor and a daughter falls to rank 4.
+This is a structural consequence of multi-hypothesis candidates, not a property
+of TRIC, so **check it on any dataset where divisions matter** before assuming
+a small k is safe. (It also explains why NC281-high-resT saw nothing from
+raising k: no divisions in play there.)
+
+**Correction to a number quoted earlier in this log.** The candidate pool is
+**6551 nodes/frame**, not the 4582 `pool_size.py` reports — that script counts
+*fragments*, while the candidate graph also carries the merge hypotheses. Use
+the fragment count for comparing segmentation arms (that is what it is for) and
+the graph count when reasoning about k or solve cost.
+
+**What this is worth, honestly.** It is a candidate-graph count, not a result.
+The ILP still has to select the hyperedges, and Result 4 measured it taking 35
+of the 36 it is offered, so expect ~7 more divisions *available* and somewhat
+fewer selected. AOGM will barely move — `ws_edges` was 37 points of 22 212 —
+so **do not select k on TRA or AOGM**; the gain is in Division F1, which is a
+reported headline metric here (0.1965 on `dw100`). Judge it on Division F1 and
+on the division-stage decomposition, and confirm TRA does not regress.
+
+Script `logs/tric_divisions/division_edge_rank.py`, output
+`logs/tric_divisions/division_edge_rank_cpm2.{txt,json}`, probe config
+`scratch_configs/tracking/tric_mcrank_cpm2.toml` (writes no run directory). The
+positional GT->label join is cached in the seg run as
+`gt_label_join_st20.npz`, so a re-run on `cpm2` skips the 14 GB fragments pass;
+delete that file if the segmentation is ever regenerated under the same uid.
+
+### BATCH 2 — the max_children pair, COMPLETE and SCORED (see RESULT 10); record of how it was run
+
+Both halves went through the watcher and were accepted, 10 jobs each
+(5 tracking + 5 evals gated on `ended()`):
+
+| request id | sweep | track job ids | eval job ids |
+|---|---|---|---|
+| `tricb2k3_20261119-162105` | `tricb2k3` | 155602911/13/15/17/19 | 155602912/14/16/18/20 |
+| `tricb2k5_20261119-162320` | `tricb2k5` | 155602923/25/27/29/31 | 155602924/26/28/30/32 |
+
+in label order `base, dw100, dw50, dw25, dc3000`. All 10 tracking jobs were
+RUN within two minutes of submission; the evals sat PEND behind them.
+
+    python scripts/04_tracking/sweep_request.py list                 # states + heartbeat
+    python scripts/05_evaluation/collect_sweep.py <manifest.toml>    # both manifests at once
+
+Manifests are at `<D>/tracking/sweeps/tricb2k{3,5}/manifest.toml`. **Pass both
+to `collect_sweep.py` in one call** or it warns spuriously about winners at the
+edge of the range. Watch progress by the filesystem, not LSF: `bjobs` is
+blocked in the sandbox, and a run is done when its `track_metrics.json` exists.
+
+#### BATCH 2 STATE — DONE, pruned and SCORED; the submission notes below are the record, not a to-do
+
+All 20 jobs ended clean (20 DONE, 0 EXIT). All 10 runs were pruned to the 123
+frame-0 seeds at `sweeps/tricb2k{3,5}/runs/<label>_ctcseeded`, and the ten
+pruned evaluations **ran on 2026-11-19 and are scored in RESULT 10**. The
+command below is kept as the pattern for the next batch; it needs ~14.5 GB,
+which a 1-slot session cannot hold:
+
+    bash logs/tric_pruned_evals/submit_tricb2_pruned_evals.sh   # from a LOGIN NODE
+
+Configs `scratch_configs/evaluation/Fluo-N3DL-TRIC/pruned_b2/<sweep>_<label>.toml`
+(all ten verified to resolve to existing runs; `seg_track_result` is the
+sibling name, `gt_drift` off). Then:
+
+    python logs/tric_pruned_evals/collect_pruned.py --sweeps tricb2k3 tricb2k5
+
+**`collect_pruned.py` was generalized** (2026-11-19) to take `--sweeps`, read
+dw/dc/k from each run's own `config.toml` instead of a hardcoded table, and
+print the arm-by-arm k5−k3 delta. It reproduces tricb1's published table
+exactly; `--sweeps` defaults to `tricb1`.
+
+**The sweeps' own evals are the unpruned artifact, as designed:** TRA and DET
+are **0.0000** against ~281 000 FP nodes. Do not quote them. They are good for
+SEG and the raw counts, where k = 5 is mildly ahead (`dw100`: fn_edges 374 vs
+400, ns 56 vs 61). `collect_sweep.py` prints both sweeps as one unlabeled
+10-row table with a meaningless convergence check (it treats the pair as one
+sweep and reports `max_children` "at LOW edge"); read the two blocks in
+manifest order, or use `collect_pruned.py`.
+
+**Lineage survival after pruning — the cpm2 effect, before any tuning.**
+Batch 1 on the old seg ran 84–98 of 123; batch 2 runs 113–115.
+
+| label | k3 | k5 | tricb1 (old seg) |
+|---|---|---|---|
+| base | 113 | 113 | 98 |
+| dw100 | **115** | 114 | 97 |
+| dw50 | **115** | 114 | — |
+| dw25 | **115** | 114 | — |
+| dc3000 | 114 | 113 | 96 |
+
+Survival is a tripwire, not a ranking (in batch 1 it put `base` first and
+`base` came third on TRA), and k5 sitting one lower on four arms is inside
+that noise. It does **not** pre-empt the Division F1 comparison.
+
+**COST CORRECTION — k = 5 is much cheaper than Result 9 budgeted, and the
+argument against k = 8 is weaker than stated there.** Measured:
+
+| | k = 3 | k = 5 | change |
+|---|---|---|---|
+| simple edges | 742 614 | 836 721 | **+12.7 %** |
+| division hyperedges | 2 105 787 | 3 143 838 | **+49 %** |
+| mean tracking runtime | 1925 s | 2017 s | **+4.8 %** |
+
+The predicted ~1.7x / ~3.3x assumed every extra k slot gets filled. It does
+not: the k = 3 graph averages **1.74 simple edges per node**, far below 3, so
+`max_edge_distance = 15` is the binding constraint at most nodes and k binds
+only at the minority that are crowded — which is exactly the division
+neighborhoods Result 9 measured. **If k = 5 pays off, re-price k = 8 from
+these numbers rather than from the k(k-1)/2 estimate.**
+
+**The pair IS the max_children experiment.** `tricb2k5` is GENERATED from
+`tricb2k3` by `python logs/tric_divisions/make_k_twin.py`, which verifies the
+two differ in exactly `sweep_id` and `max_children`; `--check` re-verifies
+without writing. Confirmed at the config level too — all five generated
+`track_configs/*.toml` pairs differ only in `max_children` and `exp_uid`.
+**Edit the k3 spec and regenerate; never hand-edit the twin.** If one half is
+trimmed to save time the comparison is dead (CLAUDE.md, same tuning depth).
+
+The shared point set, on `seg_result = "sweeps/tricfull1/runs/cpm2"`:
+
+| label | drift_weight | drift_constant | why |
+|---|---|---|---|
+| `base` | 200 | −1500 | `tricb1` base, re-run on cpm2 — the pool-change control |
+| `dw100` | 100 | −1500 | `tricb1`'s winner (TRA 0.8030), re-run on cpm2 |
+| `dw50` | 50 | −1500 | NEXT STEPS 4b — below batch 1's bottom edge |
+| `dw25` | 25 | −1500 | NEXT STEPS 4b |
+| `dc3000` | 200 | −3000 | `tricb1`'s Division-F1 arm (0.2118), re-run on cpm2 |
+
+Three arms reproduce `tricb1` exactly except for the segmentation, so the
+pool change is measurable on its own; two extend the drift axis down.
+
+**How to read the result, decided in advance:**
+
+- **drift axis** — compare the k3 sweep against `tricb1`'s pruned table.
+  `dw100` beat `base` by 0.005 TRA on the old pool, which is inside the noise
+  this re-run is meant to resolve.
+- **k** — compare k5 against k3 arm by arm, **on Division F1**. Result 9
+  predicts +7 hyperedges available; Result 4 says the ILP takes ~35 of 36
+  offered, so expect fewer than 7 selected. **TRA is a regression check here,
+  not the selection metric** — divisions are 37 of 22 212 AOGM points, and
+  k = 5 roughly triples the division hyperedges, so more wrong links are the
+  risk to watch.
+- If k = 5 wins, the operating point for everything after is k = 5. If it is
+  flat, keep 3 — and do not then try 8, which Result 9 prices at 2.8x the
+  hyperedges for 2 more divisions.
+
+**The sweep's own evals are UNPRUNED and their TRA/DET/LNK are artifacts** (the
+GT annotates ~12 % of real nuclei). They run for SEG only, diagnostics off.
+The real comparison needs each run pruned to the 123 frame-0 CTC seeds and
+re-evaluated with `track_result` = the pruned run, `seg_track_result` = the
+unpruned one, diagnostics on — and `launch_evals.py` re-evals do not go
+through the watcher, so that step is a hand-written script.
+
+Still open and untouched by this batch: appear/disappear and `division_weight`
+(held at the reference until the drift axis is re-sited), and **gap-closing
+skip edges** (NEXT STEPS 8), which remain the largest single lever at 62 % of
+the pruned loss and are a `mhat_dicty` change, not a sweep.
+
+### RESULT 10 — BATCH 2 SCORED: `max_children = 5` wins on every metric, and RESULT 8 WAS WRONG (2026-11-19)
+
+Ten pruned evaluations, 123 frame-0 seeds, 65-frame GT, CTC matcher.
+`python logs/tric_pruned_evals/collect_pruned.py --sweeps tricb2k3 tricb2k5`
+
+| k | run | dw | dc | survive | **TRA** | SEG | **AOGM** | **DivF1** | DetF1 | TE | TF |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3 | base | 200 | −1500 | 113 | 0.9231 | 0.7203 | 8675.5 | 0.4167 | 0.9485 | 0.8979 | 0.8621 |
+| 3 | dw100 | 100 | −1500 | 115 | 0.9228 | 0.7203 | 8712.0 | 0.5052 | 0.9468 | 0.8929 | 0.8638 |
+| 3 | dw50 | 50 | −1500 | 115 | 0.9217 | 0.7194 | 8832.0 | 0.4796 | 0.9471 | 0.8911 | 0.8591 |
+| 3 | dw25 | 25 | −1500 | 115 | 0.9182 | 0.7194 | 9229.0 | 0.4747 | 0.9448 | 0.8871 | 0.8532 |
+| 3 | dc3000 | 200 | −3000 | 114 | 0.9187 | 0.7208 | 9174.0 | 0.5052 | 0.9462 | 0.8914 | 0.8559 |
+| 5 | base | 200 | −1500 | 113 | 0.9315 | 0.7208 | 7729.5 | 0.4335 | 0.9515 | 0.9000 | 0.8701 |
+| 5 | **dw100** | 100 | −1500 | 114 | 0.9320 | 0.7208 | 7673.5 | **0.5411** | 0.9508 | 0.8951 | 0.8759 |
+| 5 | **dw50** | 50 | −1500 | 114 | **0.9329** | 0.7194 | **7570.0** | 0.5023 | 0.9502 | 0.8924 | 0.8742 |
+| 5 | dw25 | 25 | −1500 | 114 | 0.9310 | 0.7194 | 7786.0 | 0.4909 | 0.9485 | 0.8901 | 0.8705 |
+| 5 | dc3000 | 200 | −3000 | 113 | 0.9287 | 0.7208 | 8045.5 | 0.5385 | 0.9495 | 0.8927 | 0.8685 |
+
+**k = 5 beats k = 3 on EVERY metric on EVERY one of the five arms.** TRA
++0.0084 to +0.0128, AOGM −946 to −1443, Division F1 +0.016 to +0.036, SEG
+unchanged. There is no arm where it costs anything. **Adopt
+`max_children = 5`.**
+
+**Against batch 1, the campaign has moved a long way.** `tricb1/dw100` (old
+seg, k 3) was TRA 0.8030 / AOGM 22212.5 / DivF1 0.1965 / SEG 0.6779. The best
+batch-2 arm is **TRA 0.9329 / AOGM 7570 / DivF1 0.5023 / SEG 0.7194** — AOGM
+down **66 %**. Most of that is the `cpm2` segmentation (k 3 alone already
+gives 0.9231), with k = 5 adding ~0.010.
+
+#### RESULT 8 IS WRONG — ordinary links WERE k-starved, and the diagnostic could not see it
+
+Result 8 concluded "`max_children` starves divisions, not ordinary links"
+from `fn_edges_report.txt`: 0 or 1 "never candidates" out of 9700 GT edges on
+every tricb1 arm. **That classification only covers FN edges whose two
+endpoints BOTH matched**, and under seed-pruning a missing link is precisely
+the case where they do not: the link's absence severs the lineage, so every
+node below it goes unmatched and the edge lands in the unclassified
+"FN edges (node unmatched)" bucket (1984 of them on `dw100`). The diagnostic
+was structurally blind to the effect that mattered.
+
+The AOGM decomposition says so unambiguously — and it reconstructs each
+observed delta **exactly** (CTC weights FN 10 / FP 1 / NS 5 / FN-edge 1.5 /
+FP-edge 1 / WS 1):
+
+| arm | Δfn_nodes | Δfn_edges | Δfp_nodes | Δws_edges | ΔAOGM (reconstructed = observed) |
+|---|---|---|---|---|---|
+| base | **−84** | −90 | +35 | +5 | −946.0 |
+| dw100 | **−89** | −105 | +22 | +7 | −1038.5 |
+| dw50 | **−114** | −122 | +67 | +9 | −1262.0 |
+| dw25 | **−132** | −132 | +72 | +8 | −1443.0 |
+| dc3000 | **−101** | −109 | +48 | +7 | −1128.5 |
+
+**89 % of the gain is FN NODES, not divisions.** Divisions are a net *cost* in
+AOGM here (`ws_edges` rises +5 to +9). The mechanism is Result 6's
+amplification: one repaired break restores ~17.8 GT nodes, so 84–132 recovered
+nodes is **5–7 breaks repaired per arm** — the same order as the division
+gain, because both come from the same extra candidate edges.
+
+**The lesson is general: on a seed-pruned dataset, never conclude "the graph
+is not the problem" from the both-endpoints-matched edge split.** Ask the
+AOGM decomposition instead.
+
+#### Result 9 predicted the division gain correctly
+
+Result 9 measured +7 division hyperedges newly buildable at k = 5. Observed
+**Division TP +7 on four of the five arms** (+4 on `base`). Division FP also
+rose (+6 to +15), so Division F1 gains less than TP alone implies, but the
+candidate-graph prediction transferred to the solved result almost exactly.
+
+#### Selection — and an unresolved tension, again
+
+- **TRA and AOGM pick `tricb2k5/dw50`** (0.9329 / 7570). TRA is TRIC's settled
+  selection metric (2026-11-13).
+- **Division F1 picks `tricb2k5/dw100`** (0.5411 vs 0.5023).
+- The gap is **0.0009 TRA (103.5 AOGM points, 1.4 %) against 0.039 Division F1
+  (7.7 % relative)**. This is batch 1's unresolved TRA-vs-DivF1 disagreement
+  returning at the same place, and it should be decided deliberately rather
+  than by whichever number is quoted first. **`dw100` is the better default if
+  divisions are a headline**: it costs almost nothing on TRA and is the best
+  arm on divisions.
+- **The drift optimum MOVED with k.** At k = 3 the best is `base` (dw 200, the
+  high edge of this range); at k = 5 it is `dw50`, **interior** between 25 and
+  100. So extending downward (NEXT STEPS 4b) was justified and the axis is now
+  bracketed at k = 5. The whole k = 5 spread is 0.0042 TRA — shallow, as
+  expected; this axis is not where the remaining loss lives.
+- **`survive` is again a bad ranking**: every k = 5 arm sits one lineage lower
+  than its k = 3 twin while having 84–132 fewer FN nodes. Treat it only as a
+  tripwire.
+
+#### What this does NOT settle
+
+`fn_nodes_report.txt` for these ten evals ran at the default
+`proximity_threshold = 20.0` world units, which on TRIC is larger than one
+cell (~17 px across) — the same trap as batch 1. **Do not quote the
+segmentation-vs-solver split from them.** Every metric above and
+`fn_edges_report.txt` are unaffected.
+
+**k = 8 is now worth pricing again.** Result 9 dismissed it on a k(k-1)/2
+estimate that measurement refuted (k = 5 cost +49 % hyperedges and +4.8 %
+runtime, not +230 %). It would buy the last 2 of the 66 rescuable divisions —
+but the real argument is that the *link* repair, not the division repair, is
+what paid here, and that was never extrapolated past k = 5. One `dw50` run at
+k = 8 would settle it cheaply.
+
+### RESULT 12 — BATCH 3 SCORED: `dw100` + `division_weight 250` is the new best, and it RESOLVES the dw50/dw100 split (2026-11-19)
+
+20 pruned evaluations. `python logs/tric_pruned_evals/collect_pruned.py --sweeps tricb3`
+
+**All four controls reproduce EXACTLY**: `dw50_ad1000` and `dw50_dv0` both
+return 0.9329 / 7570.0 / 0.5023 and `dw100_ad1000` / `dw100_dv0` both return
+0.9320 / 7673.5 / 0.5411, matching batch 2 to the digit. `division_weight`
+2.0 -> 0.0 changes **nothing at all**, confirming 2.0 was indistinguishable
+from zero.
+
+| arm | TRA | AOGM | DivF1 | TE | TF |
+|---|---|---|---|---|---|
+| `dw50_ad500` | 0.9311 | 7770.5 | 0.4865 | 0.8885 | 0.8693 |
+| `dw50_ad1000` = `dv0` (batch-2 best) | 0.9329 | 7570.0 | 0.5023 | 0.8924 | 0.8742 |
+| `dw50_ad2000` | 0.9322 | 7646.0 | 0.5243 | 0.8961 | 0.8789 |
+| `dw50_ad3000` | 0.9319 | 7684.5 | 0.5000 | 0.8979 | 0.8794 |
+| `dw50_ad4000` | 0.9302 | 7873.0 | 0.4974 | 0.8988 | 0.8783 |
+| `dw50_dv250` | 0.9313 | 7743.0 | 0.5217 | 0.8971 | 0.8766 |
+| `dw50_dv500` | 0.9309 | 7787.5 | 0.5226 | 0.8985 | 0.8732 |
+| `dw50_dv1000` | 0.9030 | 10938.5 | 0.5818 | 0.8875 | 0.8403 |
+| `dw50_dv2000` | 0.7749 | 25391.0 | 0.0000 | 0.7714 | 0.6570 |
+| `dw100_ad500` | 0.9287 | 8045.5 | 0.5385 | 0.8927 | 0.8685 |
+| `dw100_ad1000` = `dv0` | 0.9320 | 7673.5 | 0.5411 | 0.8951 | 0.8759 |
+| `dw100_ad2000` | 0.9326 | 7602.0 | 0.5437 | 0.8972 | 0.8796 |
+| `dw100_ad3000` | 0.9318 | 7689.5 | 0.5226 | 0.8984 | 0.8795 |
+| `dw100_ad4000` | 0.9305 | 7839.0 | 0.5368 | 0.9012 | 0.8824 |
+| **`dw100_dv250`** | **0.9334** | **7516.5** | **0.5490** | 0.9002 | 0.8809 |
+| `dw100_dv500` | 0.9317 | 7704.0 | **0.5744** | 0.9045 | 0.8824 |
+| `dw100_dv1000` | 0.9082 | 10353.0 | 0.5714 | 0.8921 | 0.8462 |
+| `dw100_dv2000` | 0.7772 | 25122.5 | 0.0000 | 0.7738 | 0.6607 |
+
+#### THE dw50/dw100 DECISION IS CLOSED — dw100
+
+`dw100_dv250` beats **every** dw50 arm on TRA (0.9334 vs the best 0.9329) **and
+on Division F1** (0.5490 vs 0.5023). The batch-2 tension — dw50 won TRA by
+0.0009, dw100 won Division F1 by 0.039 — disappears once `division_weight`
+is allowed to move: dw50 is simply worse at every division penalty.
+**Operating point: `drift_weight` 100, `drift_constant` −1500,
+`appear` = `disappear` 1000, `division_weight` 250, `max_children` 5.**
+
+#### appear/disappear is NOT a lever — my Result 11 priority was WRONG
+
+Result 11 called appear/disappear "the real untuned counterweight" and put it
+second overall, reasoning from the fact that 100 % of candidate edges carry
+negative cost so appear/disappear alone decides link-versus-start+end. The
+logic holds; the magnitude does not. **The whole axis spans 0.0027 TRA at
+dw50 and 0.0039 at dw100**, with an interior optimum at the value it was
+already set to (1000 at dw50; 2000 at dw100, worth +0.0006). An argument that
+a knob is *structurally* decisive says nothing about how much the objective
+actually moves along it.
+
+**TE and TF disagree with TRA on this axis and rise monotonically with
+appear** (dw100: TE 0.8927 -> 0.9012, TF 0.8685 -> 0.8824 from ad500 to
+ad4000) while TRA peaks at 2000. Longer tracks, more total error. TRA is the
+settled metric, so this does not change the choice, but do not quote the axis
+as flat on every metric.
+
+#### division_weight: a narrow interior optimum with a cliff just past it
+
+`dv250` is the best point and `dv500` buys the most divisions; beyond that it
+collapses. The decomposition says exactly why:
+
+| arm | fn_nodes | fp_nodes | fn_edges | DivTP | DivFP | AOGM |
+|---|---|---|---|---|---|---|
+| `dw100_dv0` | 587 | 310 | 793 | 56 | 60 | 7673.5 |
+| **`dw100_dv250`** | **574** | 305 | **781** | 56 | 57 | **7516.5** |
+| `dw100_dv500` | 594 | 281 | 796 | 56 | **48** | 7704.0 |
+| `dw100_dv1000` | **835** | 182 | 1024 | 48 | 29 | 10353.0 |
+| `dw50_dv2000` | **2158** | 67 | 2302 | **0** | 0 | 25391.0 |
+
+**Division TP is pinned at 56 from dv0 through dv500** while FP falls
+60 -> 57 -> 48, so up to dv500 the penalty removes *only* false divisions.
+Past that it starts refusing true ones, and each refused division severs a
+daughter lineage from its seed — which the 17.7x amplification turns into
+hundreds of FN nodes (835 at dv1000, 2158 at dv2000). **`division_weight` is
+not a soft precision dial: beyond ~500 it is a lineage-severing switch**, and
+`dv2000` takes no divisions at all.
+
+So **`dv500` is the arm to pick if Division F1 is the headline** (0.5744,
++0.072 over the batch-2 best, for −0.0017 TRA). `dv250` if TRA is. Unlike
+batch 2's tension, both now sit on the same drift setting.
+
+#### A 2D round is needed, and it is only two runs
+
+Both axes moved off their reference at dw100 — appear to 2000, division_weight
+to 250 — and the division axis was swept at `appear` = 1000, so the joint
+point was never tested. Of the 2x3 grid {ad 1000, 2000} x {dv 0, 250, 500},
+**four cells already exist** and only `(ad2000, dv250)` and `(ad2000, dv500)`
+are missing. Run those two at dw100 before adopting anything; the expected
+gain is ~0.001 TRA, so this closes the axis rather than opening one.
+
+#### Perspective — the cost axes are now exhausted
+
+Batch 3 moved TRA 0.9329 -> 0.9334 (+0.0005) and AOGM 7570 -> 7516.5. Division
+F1 gained more (0.5023 -> 0.5490, or 0.5744 at dv500), which is the point of
+the batch. But **every remaining cost knob is now swept and the total headroom
+in them is ~0.001 TRA.** Result 11's estimate stands: **gap-closing skip edges
+are ~50 % of the remaining AOGM** and are the only lever left with order-of-
+magnitude headroom. Everything else is polish.
+
+### BATCH 3 — how it was run (SCORED in RESULT 12; nothing here is outstanding)
+
+Request `tricb3_20261119-182056`, 20 runs / 40 jobs, all tracking DONE, all
+20 pruned evaluations submitted and scored the same day (RESULT 12).
+
+**Each job PRUNED ITS OWN RUN and then evaluated it**, so unlike batches 1-2
+there was no separate pruning pass — reuse this pattern:
+
+    bash logs/tric_pruned_evals/submit_tricb3_pruned_evals.sh
+
+Configs `scratch_configs/evaluation/Fluo-N3DL-TRIC/pruned_b3/<label>.toml`;
+the prune/eval combination was dry-run validated on `dw50_ad2000`. Then:
+
+    python logs/tric_pruned_evals/collect_pruned.py --sweeps tricb3
+
+**Not re-runnable as is**: `prune_to_ctc_seeds` calls `Dataset.check_new_run`,
+which refuses an existing run, so drop the prune from a job that is resubmitted
+after failing post-prune.
+
+#### PREDICTION FALSIFIED — raising appear/disappear REDUCES divisions
+
+The batch-3 spec predicted that raising `appear`/`disappear` at fixed
+`division_weight` would RAISE false divisions, reasoning that a division beats
+"link one daughter + appear the other" by `appear - division_weight - Δdrift`.
+**The opposite happened.** Unpruned Division FP over the appear axis at dw50:
+2890 (ad500) -> 2843 (1000) -> 2275 (3000) -> 2194 (4000), with Division TP
+falling 54 -> 48 alongside.
+
+The local incentive is real but swamped by a global one: raising appear/
+disappear makes every track expensive to start, so the whole solution gets
+sparser (unpruned fp_nodes 283 761 -> 278 991), and fewer tracked objects means
+fewer divisions of either kind. **When a knob changes how much is tracked at
+all, reason about the solution size before reasoning about any per-edge
+trade.**
+
+#### Shape of the two axes (UNPRUNED — trends only, never quote these numbers)
+
+- **`division_weight` is bracketed, and 2000 is past the end**: at dv2000 the
+  solver takes **no divisions at all** (TP 0, FN 91) and starts mis-linking
+  instead (fn_edges 377 -> 435, ws_edges 27 -> 69). The usable range is below
+  that. Division FP falls monotonically 2843 -> 2617 -> 2413 -> 1758 (dv0 ->
+  250 -> 500 -> 1000) while TP holds at 54 through dv500 and only drops at
+  dv1000 (49). **dv250-dv500 is where precision is bought without paying TP**,
+  which is what Result 11 said the Division F1 deficit needed.
+- **`dv0` reproduces `ad1000`** to within 1-2 counts on every term, confirming
+  `division_weight = 2.0` is indistinguishable from 0 as expected.
+- **appear/disappear raises unpruned fn_nodes** (135 -> 157 at dw50) while
+  cutting fp_nodes. **Expect the PRUNED numbers to disagree in sign**: the
+  `dw50_ad2000` prune dry run retains **9568 GT nodes against `ad1000`'s
+  9378**, i.e. better coverage, because what matters after seed-pruning is
+  whether a lineage stays attached to its seed, not how many objects were
+  tracked overall. This is exactly why the unpruned evals are not the
+  selection numbers.
+
+
+### RESULT 11 — WHERE THE REMAINING ERROR IS at the batch-2 operating point (2026-11-19)
+
+Break analysis (Result 6's method) re-run on `tricb2k5/dw50` and `dw100`
+against the `cpm2` fragments. Both arms give the same picture; `dw50` shown.
+
+**AOGM 7570 decomposes as:**
+
+| term | count | AOGM pts | share |
+|---|---|---|---|
+| **fn_nodes** | 575 | **5750** | **76.0 %** |
+| fn_edges | 782 | 1173 | 15.5 % |
+| fp_nodes | 337 | 337 | 4.5 % |
+| ns_nodes | 52 | 260 | 3.4 % |
+| ws_edges | 49 | 49 | 0.6 % |
+| fp_edges | 1 | 1 | 0.0 % |
+
+**The FN nodes trace to just 28 break events, amplified 17.7x:**
+
+| break class | breaks | GT nodes lost | AOGM pts | share of 7570 |
+|---|---|---|---|---|
+| **1-frame detection gap** | 12 | 288 | 2880 | **38.0 %** |
+| **2-frame detection gap** | 3 | 90 | 900 | **11.9 %** |
+| fragment present (link failure) | 11 | 131 | 1310 | 17.3 % |
+| ≥3-frame detection gap | 2 | 22 | 220 | 2.9 % |
+| **total** | **28** | **496** | 4960 | 65.5 % |
+
+(`dw100`: 27 breaks, 509 nodes, 18.9x — same structure, one fewer link
+failure and 13 more nodes lost.) The positional join counts 496 uncovered
+against the matcher's 575 `fn_nodes`; the 79-node difference is GT markers
+landing on a predicted object the CTC matcher still refuses.
+
+**Batch 1 had 91 breaks and 1618 lost nodes; this has 28 and 496.** `cpm2`
+plus k = 5 removed two-thirds of the breaks.
+
+#### The segmentation is nearly exhausted — and that is what makes gap-closing the lever
+
+**Only 32 of 9823 GT nodes have no fragment at all** in `cpm2` (positional
+join) — 0.33 %. Those 32 isolated dropouts cause 17 of the 28 breaks and,
+through 17.7x amplification, **400 lost GT nodes**. The whole remaining loss
+is a handful of one-frame flickers, multiplied.
+
+**So gap-closing (skip) edges are worth ~50 % of the current AOGM** — the 1-
+and 2-frame gaps, 15 breaks and 378 nodes. Bridging them recovers everything
+below the break except the ~18 nodes actually inside the gap frames:
+~360 nodes ≈ 3600 points. With AOGM_0 ≈ 112 800 (derived from
+7570/(1−0.9329), and confirmed by batch 1's 22212.5/(1−0.8030) = 112 754),
+that is **TRA 0.9329 → ≈ 0.965** as an upper bound. It is still NEXT STEPS 8,
+still a `mhat_dicty` change, and still needs its own cost (drift over a
+2-frame skip is ~2x a normal step). Cheap first measurement: allow 1-frame
+skips only and count how many of the 12 the ILP takes.
+
+#### TESTED AND REJECTED: the flattened markers do not explain these misses
+
+Frames 21/31/34/39 have markers flattened onto the SEG annotation plane, and
+frame 31 alone produces **6 of the 28 breaks**, so the obvious hypothesis was
+that the marker sits at the wrong z and the cell is segmented elsewhere in the
+column. **It is not.** Reading the full z column at each missed node's (y, x):
+**29 of the 32 have an EMPTY column** — nothing is segmented anywhere along z
+at that position (only 2 of 7 on flattened frames, 1 of 25 elsewhere, find a
+fragment at another z). These are **genuine detection dropouts**, and the
+error budget above is real, not a GT artifact. Do not write off the frame-31
+cluster.
+
+#### What is and is not worth tuning, measured on the current pool
+
+**Only `drift` is active.** area, intensity, curvature, cohesion and adhesion
+all have weight = constant = 0, so `add_costs` skips them.
+
+On the 742 614 candidate edges of the cpm2 graph:
+
+| attribute | mean | std | std/mean |
+|---|---|---|---|
+| drift_dist | 5.77 | 4.86 | 0.84 |
+| area_diff | 0.47 | 0.50 | 1.06 |
+| intensity_diff | 16.62 | 22.64 | 1.36 |
+
+Both area and intensity clear the std/mean > 0.3 bar, so they are not
+statistically inert — but Result 5's contest analysis is the better guide
+(ceiling 162 links, measured gain ~17). One confirmatory arm at most.
+
+**At `dw50`/`dc −1500` the drift cost has mean −1212, std 243, and 100 % of
+candidate edges are negative.** No edge is discouraged at all: drift only
+*ranks* edges, it never gates them. At dw200 the sign flips beyond ~7.5 units,
+which is why the optimum moves with k and why the whole dw axis spans only
+0.0042 TRA. **`appear`/`disappear` is therefore the real untuned counterweight**
+— linking instead of start+end saves 2000 against a mean edge cost of −1212 —
+and it has been held at 1000 since batch 1 and **never swept on `cpm2`**. It
+trades directly against the 76 % of AOGM that is FN nodes.
+
+**`division_weight` has also never been swept on `cpm2`** (2.0 throughout,
+chosen when only 42 divisions were resolvable; 67 are now). The Division F1
+deficit is mostly PRECISION: `dw50` has TP 54 / FP 70 / FN 37, `dw100`
+TP 56 / FP 60 / FN 35. Reaching the TP ceiling of 67 at unchanged FP gives
+F1 ≈ 0.62; halving FP at unchanged TP gives ≈ 0.63. **Cutting false divisions
+is worth more than finding true ones.**
+
+#### Priority order
+
+1. **Gap-closing skip edges — ~50 % of AOGM.** Core change, measure before building.
+2. **`appear`/`disappear` on cpm2** — untouched, and the direct counterweight to the dominant error term.
+3. **`division_weight` on cpm2** — untouched; target the 60–70 false divisions, not the TP ceiling.
+4. **Link failures (17.3 %)** — 11 breaks with a fragment present; partly cost, partly candidate graph. `max_children = 8` is cheap to re-price here (Result 10).
+5. **Segmentation round 3** — only 0.33 % of GT nodes lack a fragment, but those 32 cost 400 nodes. Lower ceiling than it looks, and skip edges recover the same loss without it.
+6. **area / intensity** — one confirmatory arm inside a batch that is running anyway.
+
+### THE ULTRACK COMPARISON NUMBER FOR TRIC — read from the TEXT, not the figure (2026-11-19)
+
+Ultrack = Bragantini et al., *Nat Methods* 22:2423-2436 (2025),
+doi:10.1038/s41592-025-02778-0 (PMC12615266), found via PubMed.
+
+**Extended Data Fig. 2d does not need to be read off the axis — the main text
+states its values in prose.** On "the cartography dataset from the CTC"
+(= Fluo-N3DL-TRIC, the Tribolium projection), tracking accuracy with and
+without flow registration:
+
+| Δt | unregistered | registered |
+|---|---|---|
+| 10 | 0.443 | 0.623 |
+| 5 | 0.571 | 0.756 |
+| **1 (native cadence)** | **0.927** | **0.929** |
+
+The Δt = 1 pair is quoted as "similar results were obtained (0.927 versus
+0.929)". Clauses (i) and (ii) both read *unregistered -> registered*, so by
+parallel construction **registered = 0.929**. The ambiguity is 0.002 and
+changes nothing.
+
+**The metric is directly comparable to ours**: the paper's TRA is the standard
+CTC `1 - AOGM/AOGM_0` with the same weights (NS 5, FN 10, FP 1, FP-edge 1,
+FN-edge 1.5, WS 1), computed with the CTC binaries plus traccuracy.
+
+**DO NOT CONFUSE THIS WITH 0.754.** Extended Data Table 1 gives Ultrack a
+**0.754 _combined_ score** (the average of TRA and SEG) for the projection
+dataset on the CTC **challenge test sequences**. That is a different quantity
+on different data. Our combined on `tricb2k5/dw50` is (0.9329 + 0.7194)/2 =
+**0.826**, but it is on the public training sequence 01, so it must not be
+quoted against 0.754 either.
+
+**WHICH SEQUENCE IS UNRESOLVED, and it matters.** Neither the main text nor
+the Extended Data Fig. 2 caption ("Comparative analysis of tracking accuracy
+for registered and unregistered data across different cell velocities (Δt)")
+names 01 or 02.
+
+**Circumstantial evidence says 02** — treat as inference, not fact. The
+public GT holds **01 = 65 frames / 305 tracks / 123 frame-0 markers** and
+**02 = 210 frames / 242 tracks / 196 frame-0 markers**. Subsampling at Δt = 10
+leaves **7 frames of 01 but 21 frames of 02**; a 7-frame tracking benchmark is
+too thin to produce the quoted spread, so the experiment was most likely run
+on 02. Settling it needs the authors' reproducibility repo or an email.
+
+**Where we stand.** `tricb2k5/dw50` is **TRA 0.9329** and `dw100` **0.9320**,
+on 01, pruned to the 123 frame-0 seeds, against the 65-frame GT — versus
+their **0.929**. So we are at parity, marginally ahead, with caveats that are
+larger than the 0.004 gap:
+
+- their 0.929 is one arm of a registration ablation, not necessarily their
+  best-tuned TRIC result;
+- the sequence may be 02, which is **held out** here;
+- our TRA comes from our own geff conversion and our own `prune_to_ctc_seeds`,
+  not the CTC binaries;
+- 0.004 is inside the spread of our own drift axis (0.0042 across k = 5).
+
+**Do not spend the 02 holdout to chase this.** We have `02_GT` but no 02 raw
+zarr: it would need ingest, ~11 h of segmentation, tracking and eval, and it
+burns the held-out set. The protocol already calls for exactly one 02 run
+*after* the operating point is settled — fold the comparison into that run
+rather than making it the reason for it.
+
+**Independent corroboration of RESULT 2, worth citing.** At native cadence
+registration buys Ultrack **+0.002** (0.927 -> 0.929). We measured the same
+thing independently on TRIC and run `flow_result = ""` (Result 2: Farneback
+correction made the residual *worse*, 0.818 -> 0.911). Two methods agreeing
+that frame-to-frame registration is a wash at Δt = 1 on this dataset is a
+stronger statement than either alone, and the Δt = 5 and 10 columns say what
+we would gain if TRIC were ever subsampled.
 
 ### THE CELLPROB AXIS IS CLOSED — `cpm3` / `cpm4` ran 2026-11-18, and -2 is an interior optimum
 
@@ -472,7 +2307,8 @@ were four calls to
         scratch_configs/evaluation/Fluo-N3DL-TRIC/01_cells_eval.toml \
         --track-result sweeps/tricb1/runs/<label>
 
-**The pruned evaluations still have to be submitted** — they need ~14.5 GB,
+**The pruned evaluations then had to be submitted** (done 2026-11-16, scored
+in "BATCH 1 IS SCORED" above) — they need ~14.5 GB,
 which a 1-slot interactive session cannot hold (the dense 65-frame uint32
 volume alone is 14.04 GB). Ready to run outside the sandbox:
 

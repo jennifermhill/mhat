@@ -1,3333 +1,247 @@
 # NC281-high-resT Tracking Optimization Log
 
-## HANDOFF — 2026-11-18 16:05. **`spot_sigma` closed at 0.6. Curvature helps, but
-mostly as a continuation bonus, not as a smoothness signal.**
-
-Read this first. Everything below the horizontal rule after this block is the
-chronological campaign log, oldest first; `01_train_t10` starts at
-"2026-11-13 — `01_train_t10` opens", the seg campaign at "2026-11-16 — `01_train_t10`
-winner recorded", and the batch this block summarizes at "Results — `spot_sigma` SSVM reg
-sweeps (2026-11-17)".
-
-### State of the two datasets
-
-| | `01_train_t30` (30 s) | `01_train_t10` (10 s) |
-|---|---|---|
-| seg | **`sweeps/t30seg1/runs/ss0.6_os1.0`** (new 2026-11-17) | **`otsu_ss0.6_os1.0`** regenerated 2026-11-19 and matched to t30; `otsu_ss1.0_os1.0` is what every t10 RESULT still stands on, pending the refit |
-| flow | `flow_l4w25` | `flow_l4w25` (independently re-screened) |
-| `max_children` | 15 | 5 (k = 8 measured to buy nothing) |
-| operating point | SSVM **`sweeps/t30seg_ss06_k15/runs/regsweep_r09`** — TE 0.5329 / AOGM 5408.0 / Det FN 313. **`t30ft1/r1_curv_neutral` now beats it on every metric** (0.5417 / 5157.5 / 298) but has NOT been adopted — Jennifer's call | `sweeps/t10regsweep_k05/runs/regsweep_r07` — TE 0.56148 / AOGM 16 393 / Det FN 1276 |
-| figure bar | **still `r18` hi — NOT moved, see below** | n/a |
-
-**The t30 operating point moved from `t30regsweep/regsweep_r18` to
-`t30seg_ss06_k15/regsweep_r09` on 2026-11-17** (Jennifer): +0.0327 TE, −981 AOGM and −74
-detection misses simultaneously, on a finer segmentation. `r18` and every number in this
-log attached to it are superseded as the operating point but remain valid as the ss1.0
-record.
-
-**The `mhat_vs_competitor_nc281_hrt_t30` figure bar has NOT been moved to `r09`.** It is
-still SSVM `r18` hi, chosen by Jennifer on 2026-11-13 with an explicit "do not upgrade
-unprompted", and the competitor comparison against HOCT `b5_k10` (+0.031 TE, −354.5 AOGM)
-was computed against `r18`. Adopting a new operating point does not by itself authorize
-re-cutting the figure: moving the bar means re-reading the whole MHAT-vs-HOCT comparison,
-and the seg change makes MHAT's bar stand on a segmentation the HOCT arm does not.
-**Jennifer's call, not a follow-on.**
-
-**`01_train_t10` is now on a different segmentation from t30, so the two cadences are not
-comparable until it is regenerated on `ss0.6_os1.0` and `r07` refit.** Nothing in the t10
-section is wrong, but every t30-vs-t10 statement in this log predates the seg change.
-This is the top follow-on item.
-
-### The `spot_sigma` campaign — CLOSED (detail at the two "Results" sections below)
-
-Five arms in total, 13 quarter-decade `ssvm_reg` points each. **2026-11-17:** `ss08_k15`
-and `ss06_k15` finished, both `ss0.4` arms stalled at 8 of 13 and were stopped —
-**1.0 → 0.8 → 0.6 improves TE, AOGM, Detection FN and `fn_edges` all at once at matched
-effective reg, and 0.4 collapses**; all 5 non-dominated points of 73 were `ss0.6`.
-**2026-11-18:** `ss05_k15` scored 10 of 13 and is **worse than 0.6** — worse AOGM and
-Det FN at every matched point, and it peaks lower on TE (0.52953 vs 0.53652). Its TE had
-already turned over at r08, so the missing tail changes nothing.
-
-**The optimum is therefore bracketed on both sides at 0.6**, not merely "better than 0.8
-and 0.4". Only 0.7 is unmeasured, between two worse points.
-
-- **Do not retry the `ss0.4` tail.** It is not flakiness: fit time grows ~2.5× per grid
-  step there and each job parked inside **one** loss-augmented ILP for 9-14 h (bundle
-  iteration 7 and 10 of the 32-38 a converged fit needs). A resubmit stalls identically;
-  the only lever is an optimality-gap tolerance, which means patching SHA-pinned
-  `structsvm` *and* changing the fitting procedure. It also cannot change the verdict —
-  `ss0.4`'s deficit is ~1100 detections, and detections are flat across two decades of
-  regularization while only edges respond.
-- **`ss04_k26` falsified the k-starvation hypothesis** (identical to k15 at matched
-  effective reg). So `max_children` does **not** need re-opening per segmentation, and
-  `spot_sigma` < 0.4 is not worth bracketing — the axis turned over well above it.
-- **OPEN, and the real mechanism:** `ss0.4` has the *best* pool (marker recall 0.9953)
-  and the fit loses **1008** detections beyond its floor, where ss1.0/0.8/0.6 lose a flat
-  64-72. A 15× break, with selected nodes pinned near 3500 across the whole grid. That is
-  a candidate-graph question (exclusion sets, `iogt_threshold` annotation, fragments
-  competing with merge-tree roots), not a regularizer one. Not needed to adopt `ss0.6`;
-  needed before the axis is written up as closed.
-
-### State of the batches (2026-11-18 16:05; `t30ft1`/`t30ft2` status refreshed 2026-11-19 10:30)
-
-**`spot_sigma` is CLOSED at 0.6**, bracketed on both sides: 1.0 → 0.8 → 0.6 improves TE,
-AOGM, Det FN and `fn_edges` together; **0.5 is worse** (worse AOGM and Det FN at every
-matched effective-reg point, peaks lower on TE); 0.4 collapses. Only 0.7 is unmeasured and
-it sits between two worse points. Detectability has now ranked the wrong arm first **three
-times** on this dataset — treat that table as a record, not a ranking.
-
-**`t30ft1` — 4 of 6 read. `r1_curv_neutral` is the best point anywhere on this dataset.**
-
-| run | TE | AOGM | Det FN | fn_edges | purity |
-|---|---|---|---|---|---|
-| `r0_repro` = `r09` | 0.53291 | 5408.0 | 313 | 1046 | 0.6090 |
-| **`r1_curv_neutral`** (curv w 0.10 / c −1.857) | **0.54170** | **5157.5** | **298** | **997** | 0.6152 |
-| `r4_appdis_x2` | 0.54306 | 6278.0 | 397 | 1056 | 0.5547 |
-| `r5_edgec_m2` | 0.52480 | 5164.0 | 278 | 1058 | 0.5681 |
-
-`r2_curv_encourage` and `r3_curv_strong` have been solving **41 h** (48 h walltime, to
-11-19 15:47), both still at the root node. **2026-11-19 10:35**, from `bhist -l 155487282` (RUN, no
-exit record; `RUNLIMIT` 2880 min confirmed, Gurobi's clock runs only 127 s behind LSF's
-so the two are interchangeable): `r2` reached 0.02 % at Gurobi 146,903 s and the walltime
-leaves it **25,770 s** from that mark, against the **26,409 s** `r1` needed from its own
-— short by ~10 min, i.e. a coin flip unless extended (`bmod -W 60:00 155487282`). `r3` is at
-a 6.60 % gap and will not land; do not extend it.
-
-**`t30ft2` — 4 of 7 read**, the curvature factorial. `c0_repro` reproduces `r09` exactly.
-
-| run | TE | AOGM | Det FN | fn_edges | purity |
-|---|---|---|---|---|---|
-| `c1_appdis_half` | 0.49842 | 5066.5 | 268 | 1139 | 0.6673 |
-| `c2_w010_be045` (discrimination, no bonus) | 0.53539 | 5593.0 | 339 | 1040 | 0.6447 |
-| `c3_w020_be045` (2× discrimination, no bonus) | 0.53021 | 5602.5 | 346 | 1033 | 0.6761 |
-
-**Updated 2026-11-19 10:30 — `c4_w020_be186`, `c5_dw050_curv`, `c6_dw075_curv` did NOT
-land overnight.** At 20 h they are still at the root node, at gaps 0.08 / 0.04 / 0.02 %.
-The 2026-11-18 reading of them as "on schedule for r1-like arms" was wrong: they are in
-r1's endgame, which is the expensive part of it (see the break-even section). Walltime
-runs to **11-20 14:09**, ~4x the endgame r1 needed, so no extension is required and they
-are expected to land. `r2` / `r3` are at 41 h and expire **11-19 15:47**; `r2` is at
-0.02 % and within ~10 % of landing, `r3` is at 6.60 % and will not.
-
-### What the curvature result actually is — read before acting on it
-
-**r1's gain is mostly its CONSTANT, not its weight.** Measured 2026-11-18: the pairs
-`r0_repro` already selects have curvature mean **4.59**, against the GT's 4.53 and a
-candidate-pair mean of 18.57 — **the solver was already picking smooth continuations.**
-r1 moved that to 4.48 and *added 32 pairs*; it did not straighten a crooked solution. At
-w 0.10 / c −1.857 a typical selected pair costs **−1.40**, i.e. r1 is a per-interior-node
-continuation bonus conditioned on a weak smoothness signal.
-
-`c2`/`c3` confirm it from the other side: **discrimination with the bonus removed is worth
-only +0.0025 TE at w 0.10 and −0.0027 at w 0.20**, with Det FN rising and purity rising —
-it trades detections for cleaner links.
-
-The comparison that answers the mechanism is **r1 vs r4**, both already in hand: both
-raise TE by ~0.01, but the blanket bonus (r4) pays **84 extra detection misses and
-+1120 AOGM** while the smoothness-conditioned one pays nothing and improves both. So the
-conditioning is what is worth having, not the smoothness signal on its own.
-
-**`c1_appdis_half` was designed on a backwards premise** — halving appear/disappear makes
-breaks *cheaper*, so it rewards fragmentation, not continuation. Its numbers are that
-signature exactly. It still earns its place: the appear/disappear axis is monotone in TE,
-half 0.498 → base 0.533 → double 0.543.
-
-### Break-even sets curvature solve time — use it to budget
-
-Break-even curvature is `−c/w`; the fraction of the 1.06 M EdgePairs binaries carrying
-negative cost follows, and it **orders the observed solve times exactly**.
-
-**Refined 2026-11-19 with the presolve column counts, which are the proximate cause.**
-Every curvature arm builds the *identical* raw model — 2,237,000 rows / 1,155,739 columns
-(93,859 node+edge binaries plus ~1.06 M EdgePairs) on 16 threads under the same license.
-What break-even changes is how much of the EdgePair block Gurobi can fix and discard:
-
-| run | w / c | break-even | neg. fraction | presolved columns | wall |
-|---|---|---|---|---|---|
-| `r0`/`c0` (no curvature) | 0 / 0 | — | — | 61,154 | ~1 min |
-| `c1`, `r4`, `r5` (no curvature) | 0 / 0 | — | — | 30–81 k | ~1 min |
-| `c2` | 0.10 / −0.45 | 4.50 | 2.9 % | **611,503** | ~2 min |
-| `c3` | 0.20 / −0.90 | 4.50 | 2.9 % | **611,503** | ~2 min |
-| `r1` | 0.10 / −1.857 | 18.573 | 58.5 % | **1,042,235** | 13.3 h ✔ |
-| `c4` | 0.20 / −3.7146 | 18.573 | 58.5 % | 1,042,283 | 20 h, running |
-| `c5` | 0.10 / −1.857, drift ½ | 18.573 | 58.5 % | 1,043,587 | 20 h, running |
-| `c6` | 0.10 / −1.857, drift ¾ | 18.573 | 58.5 % | 1,042,385 | 20 h, running |
-| `r3` | 0.25 / −6.643 | 26.57 | ~80 % | 1,131,927 | 41 h, 6.60 % gap |
-| `r2` | 0.10 / −3.857 | 38.57 | 95.0 % | **1,153,709** (99.8 %) | 41 h, 0.02 % gap |
-
-Surviving columns are monotone in break-even and order the runtimes exactly. `c2`/`c3`
-have *identical* presolve, which confirms break-even is the variable and the weight
-magnitude is not.
-
-**The 13 h figure for break-even 18.573 was a floor, not a budget — these solves are
-root-node-only and the endgame dominates.** `r1` never left the root (1 node explored,
-5.5 M simplex iterations): it reached 0.02 % at 6 h and then spent **7.3 of its 13.3
-hours** closing that last 0.02 % to Gurobi's default 1e-4 relative tolerance, finishing
-at a 0.0084 % gap. `c4`/`c5`/`c6` are at the same break-even and the same presolve size
-and reached that endgame ~3x slower.
-
-**Why the same break-even can still differ ~3x: the tolerance is RELATIVE, so the
-absolute target scales with the objective.** `r1` had to close to 3.0 cost units
-(objective −30,424). `c5`'s positive `drift_constant` (+2.50) removes the blanket
-negative edge offset and shrinks the objective to −18,827, so it must close to **1.9**
-over a sea of near-zero-cost edges; `c6` (−24,580 → 2.5) sits between, and the three order
-by exactly that quantity. **So budget a curvature arm from break-even AND from the
-expected objective magnitude** — an arm that makes edges less attractive is *harder*, not
-easier.
-
-**Do not push the break-even above the candidate mean again.** r2/r3 cover that region and
-may never land.
-
-### Next, in order
-
-0. **CURVATURE IS PARKED** (Jennifer, 2026-11-19). It is to be tested **only in a final
-   fine-tuning pass**, not carried as an open axis. Read `c4` / `c5` / `c6` when they
-   land and record them — `c4` tests doubling both discrimination and bonus, `c5`/`c6`
-   test whether turning drift down gives curvature room — but do not launch further
-   curvature arms, and do not let `r1`'s result reopen cost tuning. The operating point
-   stays `t30seg_ss06_k15/runs/regsweep_r09` until Jennifer moves it. `r2`/`r3` finish
-   or die on their own (`r2` was extended to 60 h on 2026-11-19).
-1. **Refit t10 on the new segmentation.** The seg half is DONE (2026-11-19,
-   `segmentation/otsu_ss0.6_os1.0`, 218 s, parameter-identical to t30's adopted winner —
-   `diff` shows only `raw_path` / `output_dir` / `exp_uid`; pool numbers in the Results
-   entry at the end of this log). **What remains is the SSVM reg sweep against it**, and
-   until it exists t10 has no result on this segmentation: `regsweep_r07` stands on
-   `otsu_ss1.0_os1.0` and its weights do not transfer, because merge-cost normalization
-   moves with the merge tree. **The sweep is written and waiting to be submitted**
-   (2026-11-19, not yet run):
-   `bash scratch_configs/submit_ssvm_regsweep_ss06_nc281_hrt_01_train_t10.sh` from a
-   login node. Config
-   `scratch_configs/ssvm/NC281-high-resT/01_train_t10/ssvm_regsweep_ss06_k05.toml`,
-   id `t10seg_ss06_k05`; it differs from the ss1.0 sweep in exactly `seg_result` and
-   `regsweep_id` (verified by diff), so the two are read at matched EFFECTIVE reg.
-   Pre-flight run on the compute node: OK, k=5, seg `otsu_ss0.6_os1.0`,
-   flow `flow_l4w25`, 13 grid points. **Not watcher-submittable** — the watcher takes
-   only `launch_sweep.py` specs and `sweep_ssvm_reg.py` is one job by design. The script
-   splits the evals into a second job gated on `ended()` of the fits, which is the
-   `t30seg_ss05_k15` lesson applied. `max_children` stays 5: `ss04_k26` falsified
-   k-starvation, though on t30 at k15/k26 rather than on t10 at k5. The flow is NOT
-   regenerated and does not need to be — flow reads only the raw array, so `flow_l4w25`
-   is unaffected. Budget from the ss1.0 sweep: 13 fits + 13 evals + collect in 6930 s
-   at 3.9 GB.
-2. **Decide whether to move the figure bar.** `r1` now beats the `r09` operating point on
-   every metric, and `r09` already beat the `r18` the figure uses. Moving it means
-   re-reading the whole MHAT-vs-HOCT comparison — **Jennifer's call, not a follow-on.**
-3. The `ss0.4` detection anomaly, if the `spot_sigma` axis is going in the paper.
-4. Then the standing gaps below.
-
-### Infrastructure state (2026-11-18)
-
-- **The sweep watcher is DOWN** and needs restarting **on a compute node** — it was moved
-  to a submit host and the admins terminated it (no Python there, however lightweight).
-  Two script fixes are staged in `scripts/cluster_watcher/` and **take effect only after
-  `deploy.sh`**: `start_watcher.sh` now refuses to start outside an LSF job, and
-  `acquire_pidfile`'s refusal no longer tells you to delete `watcher.pid`. When restarting,
-  **leave `watcher.pid` alone** — deleting it is what produced two concurrent watchers,
-  which answered requests with different `launch_sweep.py` snapshots and made a redeploy
-  look like it had not taken effect.
-- **A sweep job must submit its evals as a SEPARATE job** gated on `ended(<fit job>)`.
-  `t30seg_ss05_k15` chained `fits && evals && --collect`, so the walltime kill landed in
-  the fit step and 10 finished fits sat unscored for a day. Pattern to copy:
-  `scratch_configs/submit_ss05_evals_nc281_hrt_01_train_t30.sh`.
-
-### A trap that silently returns the wrong baseline
-
-`ssvm_sweep_table.py` and `compare_k.py` pick a run's eval with `max(name)`, which is
-**alphabetical, not chronological**. The `ss1.0` runs carry both a `t30regsweep_ctc+…`
-and a `manual_point5_…` eval, and `t` sorts after `m`, so a default call returns **CTC**
-numbers for the baseline while every other arm returns point numbers. **Pass
-`--eval=point5` for anything touching `t30regsweep` / `t30regsweep_lo`.** With the filter
-`r18` reproduces this log exactly (TE 0.50023 / AOGM 6389 / Det FN 387).
-
-### What is NOT done
-
-- **No hand-tuned t10 arm exists**, so "SSVM beats hand-tuning" is *untested at 10 s* —
-  it is only established on t30. If that claim is going in the paper for t10, a
-  hand-tuned control has to be run.
-- **No `01_test_t10` exists at all** (only `01_test_t10_green` / `_red` and
-  `01_test_t30`). This cadence has nothing held out.
-- **Only `spot_sigma` 0.7 is unmeasured.** 0.5 was measured 2026-11-18 and is worse than
-  0.6 on AOGM and detections everywhere, so the optimum is bracketed to [0.5, 0.8] with
-  0.6 best. 0.7 sits between two worse points, so the expected gain is small.
-- **The `ss0.4` detection anomaly is unexplained** — best pool, 1008 detections lost by
-  the fit beyond its floor against a flat 64-72 on the other three arms. Candidate-graph
-  question; see the Results entry.
-
-### Settled, do not redo
-
-- **`spot_sigma` is closed at 0.6, bracketed on both sides** (0.8 worse, 0.5 worse, 0.4
-  collapses). Only 0.7 is unmeasured and it lies between two worse points.
-- **Detectability does not rank segmentations on this dataset.** It put `ss0.4` first and
-  `ss0.5` above `ss0.6`; tracking reversed it all three times. The table is a record.
-- **`drift_weight` is closed at this operating point.** The correct missed edge is worse
-  than its substitute on drift, area AND intensity simultaneously (6.49 vs 4.97; 0.469 vs
-  0.366; 32.9 vs 27.7 over the 540 ILP-rejected both-matched FN edges), and
-  `w · drift_dist + c` is monotone in `drift_dist`, so **no scaling of the weight reorders
-  the typical competing pair**. A drift-ladder batch was written and dropped for this
-  reason; only the drift × curvature interaction arms survived.
-- **`max_children` = 15 is not the binding constraint.** Of the 557 both-matched FN edges,
-  **540 were candidates the ILP rejected** and only 17 were never candidates. Costs are
-  the lever here, not graph construction.
-- **Curvature discrimination on its own is close to a wash** (+0.0025 TE at w 0.10,
-  −0.0027 at w 0.20, with the bonus removed). What r1 buys is a continuation bonus that
-  is conditioned on smoothness, and the conditioning is what makes it free of the
-  detection cost a blanket appear/disappear bonus charges.
-- **A curvature arm's solve time is set by its negative-binary fraction, not its weight**
-  — break-even 4.50 → 2.9 % → ~2 min; 18.573 → 58.5 % → **13–20 h+**; ~26.6 → ~80 % → does
-  not land. These are root-node-only solves whose endgame (last 0.02 % to the 1e-4
-  relative tolerance) is most of the wall time, so the 13 h is a floor; a smaller
-  objective magnitude makes the absolute target tighter and the solve slower at matched
-  break-even. Budget from the break-even and the objective magnitude.
-- **`outline_sigma` is closed at 1.0.** 1.5 bloats the masks (batch 4), 0.5 loses at
-  `spot_sigma` 1.0 (batch 5) and again at 0.6 (`t30seg1`: recall 0.9893 vs 0.9921, offset
-  median 0.29 vs 0.09 µm, roots/frame 95.3 vs 86.1 — it splits rather than contains).
-  **`ss0.6_os0.5`'s over-merge rate of 0.0117 is an artifact** — its masks are tiny (tight
-  median 86 voxels against a 140-voxel cell), so almost nothing can exceed the 280-voxel
-  cutoff.
-- **`spot_sigma` has an interior optimum at 0.6** (2026-11-17, SSVM reg sweeps on four
-  segmentations). 1.5 fuses (batch 5); 1.0 → 0.8 → 0.6 improves TE, AOGM, Detection FN
-  and `fn_edges` together at matched effective reg; **0.4 collapses** (TE 0.417 vs 0.505
-  at effective 260). Superseded: the pre-2026-11-17 reading that "the axis only goes
-  down", which came from pool detectability alone — detectability ranks 0.4 first and is
-  blind to this.
-- **`spot_sigma` < 0.4 is NOT worth bracketing**, and `max_children` does **not** need
-  re-opening per segmentation: the `ss04_k26` control matched `ss04_k15` exactly at
-  matched effective reg, so the collapse is intrinsic to the pool, not k-starvation.
-- **t10 `max_children` = 5.** k = 8 weakly dominates at matched effective reg by ~0.2 % TE
-  / ~0.3 % AOGM for 47 % more labeled variables — nothing.
-- **Do NOT extend a t10 reg grid downward** even though TE's argmax is edge-adjacent. Past
-  effective ~130 every metric except TE degrades monotonically; the plateau is a property
-  of the objective, not of grid resolution. This overrides the usual "argmax at an edge →
-  extend" rule, and the reason must be re-checked before the rule is reapplied.
-- **t10's TE edge over t30 is not a track-length artifact** (2026-11-16). Both cover the
-  same 20 minutes; TE is an edge fraction ≈ a *duration* fraction. Re-scoring the t10
-  solution at stride 3 gives 0.5458 against t30's 0.5002, so +0.0455 is cadence and the
-  remaining +0.0157 is the finer sampling being mildly forgiving. Raw AOGM and raw FN
-  counts never compare across cadences — use `1 − AOGM/(10·nodes + 1.5·edges)`.
-  Tool: `logs/nc281_hrt_t10/te_vs_cadence.py`.
-
-### Things that will bite a fresh agent
-
-- **Most "t10" numbers in this log before 2026-11-11 are the SPLIT channel datasets**
-  (`01_train_t10_green` / `_red`), not the combined one. Check the suffix.
-- **t10 flow uids are NOT t30's.** t10 has `flow_base`, `flow_l4w09`, `flow_l4w15`,
-  `flow_l4w25`, `flow_l4w35`, with `[3d]` winsize following `[2d]`. t30's `flow_w15` /
-  `flow_w9` are *different settings* (they pinned `[3d]` at `[5,25,25]`).
-  `flow_base` / `flow_l4w25` / `flow_l4w35` do mean the same on both.
-- **A submit script must contain no compute outside its `bsub` string.** The first
-  version of the t10 SSVM submit script ran its config pre-flight locally; on the login
-  node that import chain (motile/ilpy, no `module load gurobi`) **hung and then
-  segfaulted**. A cluster agent session is itself inside an LSF allocation, so this class
-  of bug passes the agent's own testing.
-- **`sweep_ssvm_reg.py` never calls `validate_tracking_config`**, and
-  `check_gt_amount_config` only rejects old-layout key names — a misspelled key runs a
-  different experiment in silence. Use `logs/nc281_hrt_t10/preflight_ssvm_config.py`.
-- **Re-running an existing `regsweep_id` RESUMES it**, silently skipping grid points whose
-  run directory exists — actively dangerous if the grid changed. Use a fresh id.
-  Likewise **append to a grid, never reorder or insert**: the token index defines the run
-  directory.
-- **`flow_result = ""` is invalid in the fit path** (unlike `run_tracking.py`, which
-  normalizes it to `None`). Omit the key to run without flow.
-- **Never `rm -rf` a sweep directory.** Dry-run a launcher under a throwaway `sweep_id`
-  instead.
-- **`over_merge_rate` needs `cell_volume` and is meaningless without it.** For this
-  dataset it is **140 voxels**, measured on `gt/manual/correct_seg.zarr` (median label
-  volume over frames 0/10/20/30, n = 454) and corroborated by the geometry (5.4 µm
-  nucleus / 0.587 µm³ voxel) and the green channel's `ss1.0_os1.0` fragment median (146).
-  Unlike a CTC marker GT, these masks are hand-painted whole nuclei.
-
-### Files (all git-ignored except this log and CLAUDE.md)
-
-Paths are relative to the **`mhat-cluster` worktree**
-(`/groups/sgro/sgrolab/jennifer/mhat-cluster`). `scratch_configs/` and `logs/` are
-git-ignored, so they exist only there — they are NOT in `Y:\jennifer\mhat`, even though
-this log file is. **The approved t10 plan is frozen at `logs/nc281_hrt_t10/PLAN.md`.**
-
-| path | what |
-|---|---|
-| `scratch_configs/sweeps/t30seg1_nc281_hrt_01_train_t30.toml` | the seg sweep (done) |
-| `scratch_configs/submit_t30seg1_nc281_hrt_01_train_t30.sh` | its submit script |
-| `scratch_configs/ssvm/NC281-high-resT/01_train_t30/ssvm_regsweep_ss0*.toml` | the four `spot_sigma` sweeps (done / stopped) |
-| `scratch_configs/submit_ssvm_segsweep_nc281_hrt_01_train_t30.sh` | their submit script |
-| `scratch_configs/sweeps/t30ft1_nc281_hrt_01_train_t30.toml` | batch 1 fine-tune of `r09` (curvature, appear/disappear, edge constant) |
-| `scratch_configs/sweeps/t30ft2_nc281_hrt_01_train_t30.toml` | batch 2, the curvature factorial — **not yet submitted** |
-| `scratch_configs/submit_t30ft{1,2}_nc281_hrt_01_train_t30.sh` | their submit scripts (both bypass the watcher) |
-| `scratch_configs/submit_ss05_evals_nc281_hrt_01_train_t30.sh` | recovers the 10 unscored `t30seg_ss05_k15` fits |
-| `logs/nc281_hrt_t10/preflight_ssvm_config.py` | config validation, runs inside the job |
-| `logs/nc281_hrt_t10/ssvm_sweep_table.py` | **the SSVM results table — use this** |
-| `logs/nc281_hrt_t10/compare_k.py` | matched-effective-reg comparison of two sweeps |
-| `logs/nc281_hrt_t10/te_vs_cadence.py` | re-scores a solution at another frame interval |
-| `logs/nc281_hrt_t10/seg_compare_t10_t30.py` | seg equivalence check |
-| `logs/nc281_hrt_t10/run_flow_screen.sh`, `flow_paired_test.py`, `flow_screen.txt` | flow screen + its McNemar test + recorded output |
-| `logs/nc281_hrt_t30/{flow_rank_by_density,score_flows_rank}.py` | screens; take `--dataset=` (default t30, output unchanged) |
-| `logs/nc281_hrt_t30/graph_stats.py` | attribute-statistics table for a tracking config, **writing no run** (this is where 12.818 came from) |
-| `logs/nc281_hrt_t30/curv_cand.py` | curvature percentiles over all candidate edge pairs (the break-even table) |
-| `logs/nc281_hrt_t30/curv_sol.py` | curvature of the pairs a SOLUTION selects — says whether an arm changed which pairs or only how many |
-
-### Uncommitted
-
-Tracked files changed for this work: **`nc281_high_rest_optimization_log.md`** only.
-`mhat/CLAUDE.md` is untracked by design. Everything else is under git-ignored
-`scratch_configs/` or `logs/`.
-
-```
-git add nc281_high_rest_optimization_log.md
-```
-
-**Never commit.** Note that `git status` currently also shows a large unrelated batch from
-the 2026-11-18 memory-consolidation pass — `dro_*`, `nc281_sparse_*`,
-`gt_amount_experiment_plan.md` and the new `huh7_optimization_log.md`,
-`tric_optimization_log.md`, `nc281_3color_log.md` — plus Jennifer's own
-`seg_detectability.py` work. Those are separate; do not sweep them into a commit for this
-campaign.
-
----
-
-## Setup
-
-**Dataset**: NC281-high-resT / `00_train_t10_green` (green channel of the two-color movie; red and the artificially merged
-`00_train_t10` / `00_test_t10` follow once the split channels give GT). 60 frames at **10 s** (sparse-label: 30 s),
-(20, 512, 512) voxels at 2.8 / 0.458 / 0.458 um (sparse-label: 25 slices, 2.1 / 0.65 / 0.65), uint16, not denoised.
-Seg `baseline` (otsu, `spot_sigma = outline_sigma = 0.5`, merge threshold 1.0), flow `2026-10-23_14-41-59`
-(same Farneback params as sparse-label `favgfix`). **No GT yet**, so no `evaluate_tracks.py`; runs are compared on
-GT-free proxies (script `<D>/logs/compare_runs.py`, galleries from `<D>/logs/marginal_merges.py`).
-
-**Proxies**: nodes/frame, tracks, mean/median track length, full-length (60-frame) tracks, tracks <= 3 frames,
-mid-movie starts/ends, merged nodes selected (`num_leaves > 1`), `area_jump` (fraction of selected edges whose area
-ratio exceeds 1.5), within-track area CV, and **`n_gt200`** (selected nodes > 200 voxels, ~2.5x a nucleus) as the
-fused-two-nuclei proxy. A single nucleus is ~77 voxels (median selected area).
-
-**Reference frame counts**: 72.6 fragments/frame, 56.9 merge-tree roots/frame (otsu mask components). 39 % of
-fragments touch a neighbor (sparse-label: 13 %), so about 16 fragment pairs per frame are merge candidates.
-
-**Baseline (`2026-10-23_15-34-05`, sparse-label `full_dw100_cw500` params; reproduced bit-identically as `b1_base_repro`)**:
-68.0 nodes/frame, 287 tracks, mean length 14.2 (median 8), 12 full-length, 75 tracks <= 3 frames, 224 mid-movie
-starts, 96 merged nodes (2 %), area_jump 0.304, n_gt200 20.
-
-### Why the baseline fragments
-
-Per selected node the ILP pays `num_leaves x (w x attr + c)`, so a k-fragment merged node and its k fragments pay
-the same cohesion/adhesion cost per leaf unless the attributes differ. The edge reward does differ: every selected
-edge earns about `100 x drift_dist - 2000` ~ -1850, so k fragments tracked separately earn k edges' reward against
-the merged node's one. With adhesion at -100 / 50 a fragment pays only ~ +45 per leaf more than a top-level node,
-so fragments win whenever each can find its own edge. The fix is a per-leaf fragment penalty of the order of the
-edge reward: `adhesion_weight = -W`, `adhesion_constant = W` makes a top-level node pay 0 and a fragment pay
-`W x (1 - next_merge_cost)`.
-
-Flow: foreground mean |flow| is 2.49 px = 1.33 um/frame vs 4.15 px = 2.93 um/frame on sparse-label (ratio 0.45, i.e.
-8.0 vs 5.9 um/min); background noise floor 0.42 vs 0.86 px. Warping frame t by the flow raises its NCC with frame
-t+1 from 0.42 to 0.61 (sparse-label 0.31 -> 0.56). Flow residual on selected edges 1.45 um, of which z 0.68
-(2.8 um slices; z jitter is uncorrectable by flow). Flow params left unchanged.
-
----
-
-## Batch 1 (2026-10-23) — on this node (h05u08), Gurobi, ~27 s per run
-
-### B1R1: adhesion -1000 / 1000  (`b1_adh1000`)
-Hypothesis: "a per-leaf fragment penalty of ~1000 lets merged nodes beat fragment chains"
-62.8 nodes/fr, 155 tracks, len 24.3 (med 16), full 25, <=3: 21, mid-starts 95, merged 444, area_jump 0.186, n_gt200 27
-Verdict: supported — 4.6x more merged nodes, tracks halved; gallery of 12 added merges: all reunite one nucleus.
-
-### B1R2: adhesion -1000 / 1000 + drift_constant -1000  (`b1_adh1000_dc1000`)
-Hypothesis: "halving the per-edge reward removes the remaining incentive to track fragments separately"
-58.6 nodes/fr, 139 tracks, len 25.3, merged 615, leaves>=3 86, area_jump 0.145, n_gt200 50
-Verdict: over-shoots — lands on the merge-tree roots (56.9/frame); n_gt200 doubles; gallery: ~5/12 added merges fuse two nuclei.
-
-### B1R3: appear = disappear = 500  (`b1_app500`)
-Hypothesis: "cheap track ends (50) let fragments start/stop freely; 500 lengthens tracks"
-66.7 nodes/fr, 206 tracks, len 19.4 (med 13), <=3: 38, mid-starts 143, merged 106
-Verdict: supported for continuity, no effect on merging (orthogonal to adhesion).
-
-### B1R4: adhesion -1000 / 1000 + appear = disappear = 500  (`b1_adh1000_app500`)  **<- recommended operating point**
-61.4 nodes/fr, 117 tracks, len 31.5 (med 27), full 29, <=3: 8, mid-starts 57, merged 477, area_jump 0.181, n_gt200 27
-Verdict: supported — both effects add; fused-object proxy unchanged vs B1R1.
-
-### B1R5: size_threshold = 30  (`b1_size30`)
-55.8 nodes/fr, 223 tracks, len 15.0, <=3: 54, merged 211, area_cv 0.290
-Verdict: drops nodes without fixing continuity; not pursued (adhesion absorbs the small fragments instead).
-
-## Batch 2 — around B1R4
-
-| run | nodes/fr | tracks | len mean/med | full | <=3 | mid-starts | merged | area_jump | n_gt200 |
-|---|---|---|---|---|---|---|---|---|---|
-| `b2_combo` (+ drift_constant -1000) | 58.3 | 108 | 32.4 / 27 | 30 | 2 | 51 | 594 | 0.143 | **50** (over-merged) |
-| `b2_coh1000` (cohesion -1000 / 1000) | 62.2 | 123 | 30.3 / 25 | 27 | 9 | 64 | 393 | 0.208 | 22 |
-| `b2_app1000` (appear = disappear 1000) | 60.9 | 102 | 35.8 / 35 | 33 | 3 | 43 | 484 | 0.180 | 27 |
-| `b2_dw200` (drift_weight 200) | 60.5 | 125 | 29.0 / 22 | 24 | 7 | 66 | 521 | 0.161 | 28 |
-| `b2_adh2000` (adhesion -2000 / 2000) | 58.5 | 115 | 30.5 / 24 | 28 | 7 | 57 | 612 | 0.145 | **55** (over-merged) |
-| `b2_med15` (max_edge_distance 15) | 61.4 | 118 | 31.2 / 26 | 29 | 8 | 58 | 479 | 0.179 | 27 |
-
-- Cohesion as a brake doesn't work: fused-nuclei merges can have a *low* last-merge cost (one at 0.07), so stronger
-  cohesion mostly blocks legitimate merges (477 -> 393).
-- `max_edge_distance` 15 um changes almost nothing (15 of 3794 baseline edges exceeded 15 um; p99 raw displacement
-  11 um). Safe to lower for the 10 s cadence, but inconsequential.
-- `appear = disappear = 1000` lengthens tracks further (median 35) by dropping 65 small (median 31 voxels), dimmer
-  nodes and adding 32; can't tell without GT whether those were noise. Kept 500 as the conservative choice.
-- `drift_weight` 200: more merges, shorter tracks; ambiguous, not adopted.
-- `max_children` is ignored at solve time: `solve_with_motile.py` adds `MaxChildren(1)` (no divisions anywhere).
-
-## Batch 3 — adhesion bracket, all with appear = disappear = 500
-
-| adhesion W | nodes/fr | tracks | len mean | <=3 | merged | area_jump | n_gt160 | n_gt200 |
-|---|---|---|---|---|---|---|---|---|
-| 750 | 63.2 | 134 | 28.3 | 13 | 386 | 0.216 | 81 | 25 |
-| **1000** | 61.4 | 117 | 31.5 | 8 | 477 | 0.181 | 83 | 27 |
-| 1250 | 60.4 | 115 | 31.5 | 6 | 532 | 0.159 | 92 | 29 |
-| 1500 | 59.5 | 113 | 31.6 | 6 | 567 | 0.149 | 94 | 29 |
-| 2000 | 58.5 | 115 | 30.5 | 7 | 612 | 0.145 | 123 | 55 |
-
-Gallery of the 90 merges 1500 adds over 1000: ~4 of 12 sampled are two-nuclei dumbbells (areas 150-200), so the
-knee sits between 1000 and 1500. **Operating point: `b1_adh1000_app500`** (config
-`scratch_configs/tracking/NC281-high-resT/00_train_t10_green/b1_adh1000_app500.toml`); 1250 is defensible once GT
-can arbitrate. The ratio adhesion W : |drift_constant| is what matters (1000 : 2000 fine, 1000 : 1000 and
-2000 : 2000 both over-merge).
-
-## Open — segmentation, not solver
-
-- Otsu threshold on frame 0 is 1004 against a background of 797 +/- 2.8 (robust sigma); foreground is 0.09 % of
-  voxels. Dim nuclei visible in the MIP get no fragment at all, and 39 % of fragments are < 50 voxels (p10 = 14).
-  A lower / `mad`-style threshold or a larger `outline_sigma` would give whole nuclei and fewer, better-connected
-  fragments. Every proxy above is bounded by this.
-- Flow residual is dominated by z (0.68 of 1.50 um) because of the 2.8 um slices; nothing in the flow config fixes that.
-- Re-check the operating point on the red channel and on the merged two-color data before trusting it there.
-
-## Batch 4 (2026-10-23) — segmentation `outline_sigma` 0.5 -> 1.0 / 1.5, spot_sigma 0.5 unchanged
-
-Segs `otsu_os1.0`, `otsu_os1.5` (configs `scratch_configs/segmentation/NC281-high-resT/00_train_t10_green/seg_otsu_os*.toml`,
-~3 min each on the CPU node). The larger blur lowers the otsu threshold and grows the masks; the seed count is set by
-`spot_sigma`, so fragments per frame don't change and more of them touch:
-
-| seg | otsu th | fg frac | frags/fr | roots/fr | touching | size med / p10 / p90 | <50 vox |
-|---|---|---|---|---|---|---|---|
-| `baseline` (0.5) | 1004 | 0.0009 | 72.6 | 56.9 | 0.39 | 65 / 14 / 125 | 39 % |
-| `otsu_os1.0` | 919 | 0.0016 | 73.3 | 54.2 | 0.44 | 117 / 29 / 219 | 19 % |
-| `otsu_os1.5` | 873 | 0.0027 | 75.2 | 51.9 | 0.50 | 192 / 46 / 358 | 11 % |
-
-Tracking (`b4_os<σ>_<params>`; `n_big` = nodes > 2.5x the run's median area, the fused-nuclei proxy now that areas differ between segs):
-
-| run | nodes/fr | tracks | len mean / med | full | <=3 | mid-starts | merged | area_jump | n_big |
-|---|---|---|---|---|---|---|---|---|---|
-| baseline seg, sparse-label params | 68.0 | 287 | 14.2 / 8 | 12 | 75 | 224 | 96 | 0.304 | 52 |
-| baseline seg, adh1000_app500 | 61.4 | 117 | 31.5 / 27 | 29 | 8 | 57 | 477 | 0.181 | 29 |
-| os1.0, sparse-label params | 68.4 | 293 | 14.0 / 9 | 14 | 71 | 229 | 114 | 0.282 | 35 |
-| os1.0, adh750_app500 | 63.1 | 136 | 27.8 / 21 | 27 | 12 | 75 | 403 | 0.188 | 22 |
-| **os1.0, adh1000_app500** | 61.2 | **111** | **33.1 / 32** | 28 | **4** | **52** | 488 | 0.163 | 23 |
-| os1.0, adh1250_app500 | 60.0 | 106 | 34.0 / 32 | 33 | 4 | 47 | 538 | 0.143 | 23 |
-| os1.5, sparse-label params | 70.0 | 324 | 13.0 / 7 | 12 | 92 | 260 | 74 | 0.297 | 25 |
-| os1.5, adh1000_app500 | 62.9 | 128 | 29.5 / 21 | 25 | 9 | 67 | 410 | 0.181 | 20 |
-| os1.5, adh1250_app500 | 61.5 | 117 | 31.5 / 29 | 28 | 7 | 57 | 465 | 0.162 | 20 |
-
-- The seg change alone does nothing under the sparse-label params (the solver still tracks fragments); it only pays
-  off together with the adhesion penalty.
-- **`otsu_os1.0` + `adh1000_app500` is the new operating point** (`tracking/b4_os1.0_adh1000_app500`): fewer tracks,
-  median length 27 -> 32, tracks <= 3 frames 8 -> 4, area_jump 0.181 -> 0.163, fused proxy 29 -> 23. Gallery of the
-  merges it adds over the fragment solution: 12/12 single nuclei. Gallery of 1250 over 1000: ~3/12 two-nuclei
-  dumbbells, so the knee is still at 1000.
-- `otsu_os1.5` bloats the masks (median 192 voxels, roots/frame 51.9: more neighbors share one mask) and tracks
-  less continuously than 1.0 at the same params. Not adopted.
-- Fragments per nucleus went *up* with the bigger masks (same seeds, more area to flood); the adhesion penalty
-  absorbs them. A larger `spot_sigma` (fewer seeds per nucleus) is the untried seg lever.
-
-## Batch 5 (2026-10-23) — `spot_sigma` 0.5 -> 1.0 / 1.5, each with `outline_sigma` 0.5 / 1.0
-
-Segs `otsu_ss{1.0,1.5}_os{0.5,1.0}` (configs `seg_otsu_ss*_os*.toml`). The seed blur sets the fragment count:
-
-| seg | frags/fr | roots/fr | merges/fr | touching | size med / p10 / p90 | <50 vox | frags > 2x median |
-|---|---|---|---|---|---|---|---|
-| `baseline` (0.5 / 0.5) | 72.6 | 56.9 | 15.7 | 0.39 | 65 / 14 / 125 | 39 % | 7.1 % |
-| `otsu_os1.0` (0.5 / 1.0) | 73.3 | 54.2 | 19.1 | 0.44 | 117 / 29 / 219 | 19 % | 6.1 % |
-| `otsu_ss1.0_os0.5` | 58.6 | 55.9 | 2.8 | 0.09 | 81 / 28 / 132 | 23 % | 3.2 % |
-| **`otsu_ss1.0_os1.0`** | 59.3 | 54.3 | 5.0 | 0.16 | 146 / 49 / 233 | 10 % | 3.0 % |
-| `otsu_ss1.5_os0.5` | 57.6 | 55.5 | 2.1 | 0.07 | 81 / 29 / 133 | 22 % | — |
-| `otsu_ss1.5_os1.0` | 58.3 | 54.2 | 4.1 | 0.13 | 147 / 50 / 236 | 10 % | — |
-
-With `spot_sigma` 1.0 almost every nucleus is one fragment (58.6 fragments vs 55.9 roots per frame), so the merge tree
-is nearly trivial and adhesion becomes almost inert (19-29 merged nodes selected); `appear = disappear = 500` is what
-still matters. The 12 largest fragments of `ss1.0_os1.0` (442-589 voxels) are all single, partly elongated nuclei —
-no two-nuclei fusions among them.
-
-| run (`b5_<seg>_<params>`) | nodes/fr | tracks | len mean / med | full | <=3 | mid-starts | merged | area_jump | area_cv | n_big |
-|---|---|---|---|---|---|---|---|---|---|---|
-| os1.0 (spot 0.5), adh1000_app500 (B4 best) | 61.2 | 111 | 33.1 / 32 | 28 | 4 | 52 | 488 | 0.163 | 0.335 | 23 |
-| ss1.0_os0.5, sparse-label params | 58.5 | 142 | 24.7 / 17 | 26 | 26 | 85 | 4 | 0.119 | 0.347 | 56 |
-| ss1.0_os0.5, app500 | 58.1 | 120 | 29.1 / 22 | 28 | 9 | 64 | 4 | 0.119 | 0.346 | 56 |
-| ss1.0_os0.5, adh1000_app500 | 57.9 | 113 | 30.7 / 24 | 29 | 6 | 57 | 19 | 0.119 | 0.339 | 61 |
-| ss1.0_os1.0, sparse-label params | 59.2 | 134 | 26.5 / 18 | 25 | 17 | 76 | 1 | 0.111 | 0.313 | 49 |
-| ss1.0_os1.0, app500 | 59.0 | 120 | 29.5 / 22 | 27 | 10 | 63 | 1 | 0.113 | 0.313 | 49 |
-| **ss1.0_os1.0, adh1000_app500** | 58.5 | 111 | 31.6 / 27 | 27 | 7 | 54 | 29 | **0.110** | **0.319** | 53 |
-| ss1.5_os0.5, adh1000_app500 | 57.0 | 119 | 28.7 / 23 | 26 | 11 | 63 | 19 | 0.117 | 0.333 | 73 |
-| ss1.5_os1.0, adh1000_app500 | 57.6 | 112 | 30.8 / 26 | 27 | 7 | 56 | 28 | 0.111 | 0.335 | 72 |
-
-(`n_big` is not comparable across segs here: with spot 1.0 the median object is a whole nucleus, so large single
-nuclei exceed 2.5x the median; the fragment-size tail in the first table is the better fusion check.)
-
-- `ss1.0_os1.0 + adh1000_app500` vs the B4 best: same 111 tracks, size-jump rate 0.163 -> 0.110, 2.7 fewer nodes
-  per frame. The two solutions cover the same objects (13 / 24 nodes with no counterpart out of ~3500); the
-  difference is 159 regions (2.6/frame) where the spot-1.0 run has one object over two spot-0.5 objects. Gallery of
-  14: 13 are one nucleus the spot-0.5 solution still splits despite the adhesion penalty, 1 ambiguous (elongated).
-  **New operating point: seg `otsu_ss1.0_os1.0`, tracking `b5_ss1.0_os1.0_adh1000_app500`.**
-- `spot_sigma` 1.5 removes ~1 more fragment per frame but tracks less continuously and its large-object tail grows
-  (n_big 72 vs 53 at the same mask size) — the first sign of fusing. Not adopted.
-- `outline_sigma` 1.0 vs 0.5 at spot 1.0: slightly longer tracks (median 27 vs 24), lower area CV, whole-nucleus
-  masks; keep 1.0.
-- Caveat for the merged two-color dataset: with nuclei of two colors overlapping, the merge tree will matter again
-  and the adhesion knee has to be re-found there; on the green channel alone adhesion is now almost inert.
-
-## Red channel `00_train_t10_red` (2026-10-23) — same seg and params as the green operating point
-
-Seg `otsu_ss1.0_os1.0` (config `scratch_configs/segmentation/NC281-high-resT/00_train_t10_red/seg_otsu_ss1.0_os1.0.toml`),
-flow `2026-10-23_15-27-55` (Jennifer's run), tracking configs `scratch_configs/tracking/NC281-high-resT/00_train_t10_red/red_*.toml`,
-logs in `<D>/logs/`. Red has slightly fewer nuclei and its `baseline` seg was already less fragmented than green's
-(64.7 fragments vs 53.2 roots per frame; green 72.6 vs 56.9).
-
-| seg | frags/fr | roots/fr | merges/fr | size med / p10 / p90 | <50 vox | frags > 2x median |
-|---|---|---|---|---|---|---|
-| `baseline` | 64.7 | 53.2 | 11.5 | 74 / 22 / 122 | 28 % | 2.5 % |
-| `otsu_ss1.0_os1.0` | 56.0 | 51.0 | 5.0 | 149 / 64 / 231 | 7 % | 2.3 % |
-
-| run | nodes/fr | tracks | len mean / med | full | <=3 | mid-starts | merged | area_jump | area_cv |
-|---|---|---|---|---|---|---|---|---|---|
-| `red_base_sparseparams` (baseline seg, sparse-label params) | 61.2 | 226 | 16.2 / 10 | 13 | 57 | 168 | 54 | 0.271 | 0.407 |
-| `red_ss10_sparseparams` | 56.0 | 139 | 24.2 / 15 | 19 | 20 | 84 | 1 | 0.124 | 0.321 |
-| `red_ss10_app500` | 55.8 | 129 | 25.9 / 19 | 19 | 14 | 76 | 1 | 0.125 | 0.321 |
-| **`red_ss10_adh1000_app500`** | 55.4 | 117 | 28.4 / 24 | 18 | 8 | 65 | 22 | 0.121 | 0.315 |
-
-Same picture as green (111 tracks, 31.6 / 27, area_jump 0.110): the seg removes the fragmentation, `appear = disappear
-= 500` and the adhesion penalty each take ~10 more tracks off. Red tracks are a little shorter (median 24 vs 27) and
-have more mid-movie starts (65 vs 54), with ~3 fewer nuclei per frame. No red-specific tuning done.
-
----
-
-## Test datasets — tuned separately, and sealed (2026-10-26)
-
-`00_test_t10_green` and `00_test_t10_red` were given their own tracking parameters, chosen
-**on the test data itself**, for the single purpose of seeding hand-generated ground
-truth. The resulting runs are `tracking/gt_seed_green_v1` and `tracking/gt_seed_red_v1`;
-the uids are deliberately opaque so GT provenance can cite them without restating
-parameters.
-
-**That round is quarantined and nothing from it belongs in this log.** The values chosen,
-how they relate to the train operating point above, the direction each knob moved, and
-every observation about how the test data differs from the train data are all sealed in
-`experiments/NC281-high-resT/00_test_t10_green/logs/QUARANTINE/`. Both test dataset roots
-carry a `DO_NOT_USE_FOR_TRAIN_OPTIMIZATION.md` tripwire, and the test tracking configs
-were moved out of `scratch_configs/tracking/NC281-high-resT/` (pointer stub left behind).
-
-Optimization for the method remains **train-only**. Do not open the quarantine, or any
-test run's `config.toml`, to inform tuning on the train datasets or on the merged
-two-color datasets that derive from them. Reading it is legitimate only when the task is
-the test-side GT seed itself.
-
-One methodological question was raised there that bears on *this* log and has deliberately
-**not** been acted on: whether the GT-free proxies used throughout the batches above
-(track count, mean/median track length, tracks <= 3 frames) are the right thing to rank
-on, or whether a candidate's marginal links should also be graded before a setting is
-adopted. It is a statement about the method rather than about any dataset, but it was
-found on test, so applying it here is Jennifer's call to make deliberately.
-
----
-
-## Batch 6-7 (2026-10-26) — re-selecting on link quality, and tuning red on its own
-
-Acting on the methodological question flagged at the end of the previous section. The
-criterion it concerns is adopted here and the operating points are re-derived from train
-data only; both channels got the identical grid and the same rule, fixed before any run
-was inspected.
-
-**The problem with the batch 1-5 criterion.** Track count, mean/median length and
-`tracks <= 3` all improve monotonically as the solver is pushed to link more, whether or
-not the links are right. Ranking on them selects the most over-linked solution available.
-`appear = disappear` sweeps to 3200 on both channels without ever plateauing, which looks
-like headroom and is not.
-
-**The criterion used instead.** Grade the edges a setting *buys* relative to the most
-conservative solution, rather than counting tracks. An edge is defensible if its
-displacement is <= 5 um (~3.5x the median selected-edge displacement) and either its
-`num_leaves` changed — a genuine fragment <-> merge transition, where area is expected to
-move — or its area ratio is <= 1.5. Errors are then counted as *interior* mid-movie track
-ends (a break the solver should not have made) plus implausible new edges. Ends within
-5 um of a z face or 10 um of an xy face are excluded: the volume is only 20 slices deep,
-cells genuinely leave it, and a track that ends because its cell left is correct.
-Tooling: `<D>/logs/{sweep_check,marginal_edges,marginal_leaves,trade_table}.py`.
-
-### B6: appear = disappear, both channels, {0, 25, 50, 100, 200, 300, 500, 800, 1200, 1600, 2000, 2400, 3200}
-
-`appear = disappear` 0, 25 and 50 produce a **bit-identical edge set** on green; 0 and 25
-differ from 50 only by 6-7 isolated single-node tracks that are free at zero cost. So 50
-is the floor of the lever, and an `app0` floor flatters every higher setting by handing it
-those isolated nodes as trivially-fixable "breaks" — the first version of this analysis
-fell into exactly that and is corrected here.
-
-Errors from the floor (interior ends + implausible new edges):
-
-| appear = disappear | 50 | 100 | 200 | 300 | 500 | 800 | 1200 | 1600 | 2000 | 3200 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| green | **30** | 34 | 35 | 35 | 37 | 41 | 41 | 50 | 58 | 64 |
-| red | **43** | — | 47 | 51 | 52 | 61 | 62 | 64 | 68 | 83 |
-
-`bad per break fixed` never drops below 1.3 on either channel: every spurious break the
-higher cost repairs costs more than one questionable link. Both channels therefore select
-the **floor, 50** — below the 500 used in batches 1-5, which is over-linked on both.
-
-This also answers whether the two channels need different values here: they do not, so
-reusing green's `appear = disappear` on red was not itself the error. The value was.
-
-### B7: adhesion, both channels, {0, 500, 750, 1000, 1250, 1500} at appear = disappear = 50
-
-Red's adhesion had never been tuned — batch 5's value was carried over from green.
-
-| adhesion | 0 | 500 | 750 | 1000 | 1250 | 1500 |
-|---|---|---|---|---|---|---|
-| green errors | 38 | 39 | 39 | **37** | 38 | 42 |
-| red errors | **49** | 51 | 51 | 52 | 61 | 63 |
-
-Adhesion behaves unlike `appear = disappear`: the edges it buys are mostly *defensible*
-(green at 1000: 27 good vs 7 bad), because it acts on node selection and the links it
-enables are fragment <-> merge reassemblies rather than forced long-range links.
-
-- **Green: 1000 confirmed**, and clearly better than 0. 1250 is within noise, 1500 is not.
-- **Red: flat from 0 to 1000 (49-52, inside the classifier's resolution) and sharply worse
-  above it** — 1250 costs 2.2 bad links per break fixed and 1500 costs 2.6, while
-  `n_big` climbs 30 -> 38 and selected merged nodes 0 -> 65. Red's seg is already the less
-  fragmented of the two (56.0 fragments vs 51.0 roots per frame, against green's 58.6 vs
-  55.9), so adhesion has less legitimate reassembly to do and reaches over-merging sooner.
-
-So there is **no evidence red needs 1000 specifically, and clear evidence it must not go
-higher**. Keeping 1000 is the minimal change and is now verified rather than assumed; 0 is
-the metric's nominal pick but turns the merge mechanism off entirely (`merged` = 0) on a
-3-error difference, which is not worth it.
-
-### Operating points after B6-B7
-
-| | seg | flow | adhesion | appear = disappear | run |
-|---|---|---|---|---|---|
-| `00_train_t10_green` | `otsu_ss1.0_os1.0` | `2026-10-23_14-41-59` | -1000 / 1000 | **50** | `tracking/b6_app50` |
-| `00_train_t10_red` | `otsu_ss1.0_os1.0` | `2026-10-23_15-27-55` | -1000 / 1000 | **50** | `tracking/redb6_app50` |
-
-Everything else unchanged (`drift` 100 / -2000, `cohesion` -500 / 450,
-`max_edge_distance` 35, `size_threshold` 0). Superseded:
-`b5_ss1.0_os1.0_adh1000_app500` and `red_ss10_adh1000_app500`.
-
-**Caveat.** The defensibility rule is a heuristic, not ground truth. What is robust is the
-*direction* — `appear = disappear` buys more bad links than good at every level on both
-channels — and the sharp degradation of red's adhesion above 1000. Differences of ~3
-errors (red's adhesion 0 vs 1000) are inside its resolution and should not be read as
-real. Once GT exists, re-check the rule itself before trusting any of these margins.
-
----
-
-## 01 datasets — Batch 1 (2026-11-02) — does the 00 operating point transfer?
-
-First batch on the new `01` set. `01_train_t10_green` is the same imaging as
-`00_train_t10_green` at the same 10 s interval, but **120 frames instead of 60**, so the
-distance and cost scales were expected to carry and only the frame-count-dependent
-quantities to move. Seg `otsu_ss1.0_os1.0` and flow `flow_base`, both regenerated for
-this dataset with the 00 parameters verbatim. Still **no GT**, so the batch 6-7 GT-free
-rule is the criterion, with the same tooling (`00_train_t10_green/logs/{sweep_check,
-trade_table,marginal_edges}.py`, which apply unchanged: they hardcode this family's
-voxel scale and a (20, 512, 512) extent, both shared, and take T from the data).
-
-The median selected-edge displacement is **1.45 um**, so `trade_table.py`'s fixed
-`DISP_OK = 5.0 um` is 3.45x the median — the ratio it was calibrated at on 00. The rule's
-constants therefore transfer without rederiving.
-
-**One forced parameter change.** `b6_app50` carried `z_flow_conf_threshold = 1e-7`, which
-is retired and now raises: it gated on a raw residual and so kept the *least* confident
-voxels. Its values explicitly do not carry over. The baseline here is **ungated**, spelled
-`z_flow_min_confidence = 0.0` / `z_flow_min_pass_pixels = 1` so the run log prints the
-reliability line and proves it. Everything else is `b6_app50` verbatim.
-
-Runs `tracking/t01_{base,app0,app200,adh0,adh1500,zconf050}`; configs
-`scratch_configs/tracking/NC281-high-resT/01_train_t10_green/`.
-
-| arm | interior ends | new edges (good/bad) vs base | merged | isolated 1-node tracks |
-|---|---|---|---|---|
-| `t01_base` (app 50, adh -1000/1000, ungated) | **68** | — | 46 | 3 |
-| `t01_app0` | 72 | 14 (11/3) | 46 | **16** |
-| `t01_app200` | 64 | 18 (13/5) | 55 | 0 |
-| `t01_adh0` | 84 | 104 (55/49) | **5** | 3 |
-| `t01_adh1500` | 63 | 224 (196/28) | 182 | 3 |
-| `t01_zconf050` | 68 | 4 (2/2) | 46 | 3 |
-
-### Verdict: the operating point transfers. `t01_base` is the 01 green operating point.
-
-**`appear = disappear` 50 — holds, but the separation is gone.** `app0` is not a usable
-floor here. Unlike on 00, where 0/25/50 were bit-identical, `app0` carries **16** isolated
-single-node tracks against 3 everywhere else — the free-at-zero-cost artifact B6 flagged —
-which is why it shows *more* interior ends, not fewer. Scored against `base` as floor,
-`app200` reaches 64 + 5 = 69 errors against base's 68: a tie. The tiebreak comes from
-outside the classifier: `app200`'s 18 new edges have median displacement **2.96 um**
-against the baseline's 1.45, 50 % with an area ratio over 1.5 and 22 % non-nearest. Those
-are the marginal links the lever is known to buy. On 00 this axis separated 30 vs 35; here
-it is 1 error, inside the rule's resolution. **50 is kept on continuity, not on evidence.**
-
-**Adhesion 1000 — holds, for B7's reason rather than on the count.** On B7's convention
-(floor = adhesion off) `adh0` scores 84 against base's 68 + 23 = 91, so the raw count
-mildly favors 0, exactly as it did on 00. But `adh0` collapses selected merged nodes from
-46 to **5**: that is the "turns the merge mechanism off entirely on a small error
-difference" B7 rejected, reproduced on a second dataset. `adh1500` is worse on the count
-(108) and quadruples merged nodes to 182. `n_big` (> 3 leaves) is 0 in every arm, so
-nothing over-merges outright at any setting tested.
-
-**Z-flow gate — stays off, now measured rather than inherited.** `zconf050` matches base
-in interior ends (68) and merged nodes (46) and buys 4 edges, 2 of them bad. That
-independently reproduces the NC281-sparse `zconf` result (`sweeps/zconf`: ungated TE
-0.8101 > 0.806 at 0.1-0.5 > 0.800 at 0.65) on a second dataset, with the gate direction
-fixed. The retired key is settled by measurement, not by translating its old value.
-
-**Caveat, inherited from B6-B7 and now binding harder.** ~3 errors were inside the rule's
-resolution on a 60-frame movie, so ~6 here. That covers both the appear 50-vs-200 tie and
-the adhesion 0-vs-1000 gap. What is robust is the *direction* and the merged-node collapse
-at `adh0`; the margins are not. Re-check the rule itself once 01 GT exists.
-
-### Infrastructure note
-
-The whole batch failed on first submission with
-`NameError: normalized_merge_history_csv_path` in `build_candidate_graph`. Merge
-`9f07b26` had kept both trunk's inline merge-history write and the branch's
-`write_merge_history_csv` call, so **every** tracking run on `experiments` was broken
-until 2026-11-02. Fixed by deleting the stale block;
-`ruff check --select F821` over the tree is now step 5.4 of the post-merge-check skill.
-
-### Red channel `01_train_t10_red` (2026-11-02) — identical grid, same rule
-
-Seg `otsu_ss1.0_os1.0` and flow `flow_base`, 00 parameters verbatim. The 00 operating
-points `b6_app50` and `redb6_app50` are identical apart from paths, so red got the **same
-six arms as green**, as in B6-B7. Runs `tracking/r01_*`.
-
-| arm | interior ends | new edges (good/bad) vs base | merged | isolated 1-node tracks |
-|---|---|---|---|---|
-| `r01_base` (app 50, adh -1000/1000, ungated) | **87** | — | 25 | 0 |
-| `r01_app0` | 93 | 10 (5/5) | 25 | **13** |
-| `r01_app200` | 83 | 26 (8/18) | 30 | 1 |
-| `r01_adh0` | 103 | 80 (28/52) | **1** | 3 |
-| `r01_adh1500` | 83 | 168 (134/34) | 108 | 1 |
-| `r01_zconf050` | 88 | 6 (**0/6**) | 25 | 0 |
-
-**Verdict: `r01_base` is the 01 red operating point — the same values as green.** Both
-channels again take the same parameters, reproducing B6-B7 on the new data.
-
-**`appear = disappear` 50 — red gives the separation green lost.** `app200` costs
-83 + 18 = **101** errors against base's 87, where on green the same comparison was a tie
-(69 vs 68). `app200`'s new edges are correspondingly worse: median displacement **4.45 um**
-against the baseline's 1.73 (2.6x), 58 % with an area ratio over 1.5, 39 % non-nearest.
-`app0` is the artifact floor on this channel too — 13 isolated single-node tracks against
-0-3 everywhere else, so it shows *more* interior ends.
-
-**Adhesion 1000 — same pattern as green and as B7.** The raw count again mildly favors
-adhesion off (`adh0` 103 vs base 87 + 24 = 111), and `adh0` again collapses the merge
-mechanism: selected merged nodes **25 -> 1** (green: 46 -> 5). `adh1500` is worse on the
-count (130) and takes merged nodes to 108. Red reaching over-merge sooner than green is
-consistent with B7's observation that red's seg is the less fragmented of the two — here
-636 merge rows against green's 692, and 25 selected merged nodes against 46.
-
-**Z-flow gate — red settles it.** On green `zconf050` was a wash (2 good / 2 bad). On red
-it buys 6 edges, **none** defensible: median displacement 5.42 um, p90 21.18, **100 %**
-with an area ratio over 1.5, 33 % non-nearest, while costing one interior end. So the gate
-is not merely useless here, it is harmful, on top of the NC281-sparse `zconf` result.
-Leave `z_flow_min_confidence` ungated on this dataset family.
-
-**Threshold-calibration check.** Red's median selected-edge displacement is 1.73 um, so
-`trade_table.py`'s fixed `DISP_OK = 5.0 um` is 2.9x the median rather than the ~3.5x it
-was calibrated at on 00 — stricter than intended, which inflates red's `bad` counts.
-Recomputing every comparison at red's own 3.5x (6.05 um) changes no conclusion:
-`app200` 97 vs base 87, `adh1500` 118 vs base 108, `zconf050` 94 vs base 87. The
-directions are threshold-robust; as on green, the margins are not, and ~6 errors remain
-inside the rule's resolution on a 120-frame movie.
-
-### 01 train operating points
-
-| | seg | flow | adhesion | appear = disappear | Z gate | run |
-|---|---|---|---|---|---|---|
-| `01_train_t10_green` | `otsu_ss1.0_os1.0` | `flow_base` | -1000 / 1000 | 50 | off | `tracking/t01_base` |
-| `01_train_t10_red` | `otsu_ss1.0_os1.0` | `flow_base` | -1000 / 1000 | 50 | off | `tracking/r01_base` |
-
-Unchanged from 00 except that the Z-flow gate is now explicitly off rather than set to a
-retired key's value. `drift` 100 / -2000, `cohesion` -500 / 450, `max_edge_distance` 35,
-`size_threshold` 0 throughout.
-
-## 01 datasets — Batch 2 (2026-11-02) — drift weight, shape separated from offset
-
-`drift_weight` was the one axis from batches 1-5 never retested after the seg changed, and
-`b2_dw200` ("more merges, shorter tracks; ambiguous, not adopted") was judged on the
-batch 1-5 proxies that B6 showed select the most over-linked solution. Retested here under
-the B6-B7 rule, on `01_train_t10_green`, floor `t01_base`.
-
-**Why B2 was ambiguous.** From the cached graph, `drift_dist` has mean 7.161 and std 7.211,
-so at the operating point the edge cost mean is -1283.9 and its std 721.1 (against
-cohesion 91.8 and adhesion 337.5 -- drift dominates). Weight and the edge constant are
-therefore coupled: raising the weight to 200 with `drift_constant` pinned at -2000 moves
-the cost mean from -1284 to **-568**, making every edge much more expensive at the same
-time as changing the drift response. Past weight ~279 the mean goes positive and linking
-collapses. B2 changed both things at once.
-
-This batch separates them. Four arms hold the cost mean at the baseline -1284 by absorbing
-the weight change into `drift_constant` (legitimate: the three edge constants are
-degenerate, only their sum reaches the solver), which sweeps drift *shape* alone. Two
-controls isolate the offset. All six key to the same graph as `t01_base`
-(`drift_*` are not cache keys), so every arm is a cache hit and the solutions differ only
-in cost parameters.
-
-| arm | w | c | cost mean | cost std | interior ends | new vs base (good/bad) | new-edge disp med / p90 | non-nearest |
-|---|---|---|---|---|---|---|---|---|
-| `t01_base` | 100 | -2000 | -1284 | 721 | **68** | — | (all: 1.45 / 3.65) | 1.7 % |
-| `t01_dw050` | 50 | -1642 | -1284 | 361 | 62 | 73 (41/32) | **3.51 / 11.20** | **32.9 %** |
-| `t01_dw150` | 150 | -2358 | -1284 | 1082 | 75 | 52 (36/16) | 2.02 / 3.85 | 3.8 % |
-| `t01_dw200` | 200 | -2716 | -1284 | 1442 | 80 | 53 (36/17) | 1.99 / 3.85 | 3.8 % |
-| `t01_dw300` | 300 | -3432 | -1284 | 2163 | 86 | 68 (43/25) | 1.94 / 3.98 | 2.9 % |
-| `t01_dw200c2000` | 200 | -2000 | -568 | 1442 | 77 | 48 (39/9) | 1.99 / 3.84 | 4.2 % |
-| `t01_dw100c2358` | 100 | -2358 | -1642 | 721 | 70 | 37 (20/17) | 3.34 / 6.85 | 13.5 % |
-
-### Verdict: `drift_weight = 100 / drift_constant = -2000` is an interior optimum. Unchanged.
-
-**Raising the weight is monotonically worse.** Interior ends climb 68 -> 75 -> 80 -> 86
-across weight 100/150/200/300 at fixed cost mean, with no compensating gain: every one of
-those arms only *adds* breaks against the floor. The weight does what it should mechanically
--- maximum selected displacement falls 16.78 -> 14.39 -> 12.34 and non-nearest falls
-1.7 % -> 1.5 % -> 1.4 % -- but past 100 the tracks it breaks cost more than the long links
-it suppresses.
-
-**Lowering it to 50 is the over-link, and needed a symmetric check to see.** `dw050` has
-*fewer* interior ends than base (62 vs 68), and the floor-based error count is biased
-(the floor scores 0 bad by construction) while `base` is mid-range here rather than the
-most conservative arm. Scored both ways the two come out **dead even at 94 errors**, so
-the rule cannot separate them. The tiebreak is classifier-independent and decisive:
-
-- the 73 edges `dw050` gains over base have median displacement **3.51 um**, p90 **11.20**,
-  60 % with an area ratio over 1.5 and **33 % non-nearest**;
-- the 88 edges base gains over `dw050` have median **1.79 um**, p90 **3.79**, 27 % and
-  **4.5 %**.
-
-Against a baseline population of median 1.45 / p90 3.65 / 1.7 % non-nearest, `dw050`'s
-additions sit far outside the distribution and base's sit inside it. Good:bad ratios agree
-(2.4:1 for base's direction, 1.3:1 for `dw050`'s).
-
-**The offset is also already right.** `dw100c2358` pushes the cost mean to -1642 at the
-baseline shape and gets *more* interior ends (70 vs 68) plus 37 poor edges (median 3.34 um,
-13.5 % non-nearest). Nothing to gain by linking harder at fixed shape.
-
-**B2 re-read.** At weight 200 both the mean-matched arm (80 interior ends) and B2's own
-confounded setting (`dw200c2000`, 77) are clearly worse than base's 68. So B2 was right not
-to adopt `dw200`; it read as "ambiguous" only because shape and offset moved together.
-That axis is now closed.
-
----
-
-## 2026-11-04 — hand GT lands on `01_train_t10_green`; objective switches to GT seeding
-
-`<D>/gt/manual/correct_tracks.zarr` (7235 nodes, 7116 edges, 120 frames, ~60 cells/frame,
-every node flagged `correct`, segmentation labeled by node id). This is the first real
-score this dataset family has had; everything in batches 1–7 above was selected on GT-free
-proxies.
-
-**The objective is not tracking accuracy.** These runs seed hand annotation on the other
-datasets, so the error costs are asymmetric: a predicted label spanning two cells has to be
-hand-painted apart (expensive), two labels inside one cell just get merged (cheap), a
-spurious label gets deleted (cheap). So the thing to minimize is under-segmentation, and
-over-segmentation is to be *preferred*, not merely tolerated.
-
-Tooling, both new, in `<D>/logs/`:
-
-- `seg_ceiling.py <D> <seg uid>` — rebuilds the candidate pool (fragments plus one new node
-  per merge-history row, the way `create_multihypo_graph` does) and asks, per GT cell, what
-  the segmentation could possibly deliver. `frag_overmerged` is the number with no fragment
-  of their own: unreachable by any ILP setting.
-- `gt_effort.py <D> <run uid> ...` — classifies every GT cell against a run's `pred_seg`
-  as clean / merged / split / partial / missed, splitting `merged` by the covering label's
-  `num_leaves` into `merged_leaf` (a single fragment, so the segmentation's fault) and
-  `merged_node` (a merge-tree node the solver could have gone below). `--stride N` surveys.
-
-### The segmentation is the binding constraint
-
-`seg_ceiling.py` on `otsu_ss1.0_os1.0`, all 120 frames:
-
-| | count | % of 7235 GT cells |
-|---|---|---|
-| waterz fragments | 7009 | |
-| recoverable one-to-one by some candidate | 6712 | 92.77 |
-| **fused into a fragment with another cell** | **499** (243 fragments) | **6.90** |
-| covered by no candidate at all | 21 | 0.29 |
-
-### Tracking is already on that floor
-
-`gt_effort.py --stride 3` (40 frames, 2409 GT cells). `=leaf` is the floor, `+node` is what
-the solver could still fix:
-
-| run | clean | merged | =leaf | +node | split | missed | spurious |
-|---|---|---|---|---|---|---|---|
-| `sweeps/gtseed1/runs/app0` | **2229** | **172** | 172 | **0** | 0 | **6** | 14 |
-| `sweeps/gtseed1/runs/app0_ccm500` | 2229 | 172 | 172 | 0 | 0 | 6 | 14 |
-| `sweeps/gtseed1/runs/cc150` = `ccm150` = `ccm500` = `ccm1000` | 2227 | 174 | 172 | 2 | 0 | 6 | 13 |
-| `sweeps/gtseed1/runs/dw050` | 2225 | 172 | 172 | 0 | 0 | 11 | 11 |
-| `t01_adh0` = `sweeps/gtseed1/runs/adh0` = `dw200` | 2223 | 174 | 172 | 2 | 0 | 11 | 11 |
-| `t01_dw300` | 2218 | 180 | 172 | 8 | 0 | 10 | 12 |
-| `t01_dw150`, `t01_dw200` | 2214 | 184 | 172 | 12 | 0 | 10 | 11 |
-| `t01_base` | 2199 | 198 | 172 | 26 | 0 | 11 | 11 |
-| `t01_app200` | 2193 | 202 | 172 | 30 | 0 | 13 | 10 |
-| `t01_dw050` | 2182 | 215 | 170 | 45 | 0 | 11 | 11 |
-| `t01_adh1500` | 2107 | 288 | 168 | 120 | 0 | 13 | 11 |
-
-### Operating point for GT seeding: `t01_base` with adhesion 0 and `appear = disappear = 0`
-
-(`sweeps/gtseed1/runs/app0`: drift 100 / −2000, cohesion −500 / 450, adhesion 0 / 0,
-`appear = disappear = 0`, `max_children` 3, `max_edge_distance` 35, `size_threshold` 0.)
-Its `merged` equals `merged_leaf` exactly — **no over-merge left that any cost could undo**.
-
-- **Adhesion is the whole story.** The `-W / +W` form pushes selection toward merge-tree
-  roots, which is precisely backwards here: 2 solver-addressable over-merges at 0, 26 at
-  −1000/1000, 120 at −1500/1500. CTC agrees (`t01_adh0` TRA 0.9662 / AOGM 2810 / ns 247 vs
-  `t01_base` 0.9628 / 3088 / 281).
-- **The flat node cost is saturated.** `cohesion_constant` 150, −150, −500 and −1000 give
-  bit-identical results. It cancels out of the fragment-vs-merged-node comparison (the gap
-  is always `500 x n_leaves x (1 - cohesion)`), so it is a pure "select more" knob and it
-  has already selected everything it can.
-- **`appear = disappear = 0` is right here, and this reverses batch 6.** B6 read 0 as
-  flattering a setting by handing it free isolated single-node tracks. Against real GT those
-  isolated nodes are genuine detections: 0 cuts missed cells 11 → 6 and removes the last 2
-  over-merges. The B6 rule was sound for tracking quality and wrong for this objective.
-- **Drift is confirmed at 100 / −2000** by GT, re-checked at adhesion 0 (`dw050`, `dw200`).
-  B8's GT-free conclusion stands.
-- **`split` is 0 in every run** — the solver never over-splits, so nothing has yet been
-  spent on the side we are willing to pay.
-
-What is left for the solver is 6 missed cells and 2 partial out of 2409 (0.33 %), and the
-ceiling says ~7 per 40 frames are cells with no candidate at all. Tracking is closed.
-
-### Next: `spot_sigma` below 1.0
-
-The 00_train seg sweep only went *up* from 1.0 (1.0, 1.5). `spot_sigma` is the
-seed-detection blur in `threshold_labeling`, so lowering it finds more local maxima, seeds
-more watershed basins and should break up the 243 fused fragments; cells it over-splits
-stay cheap to annotate and the merge tree can still rejoin them for tracking. Submit with
-`scratch_configs/submit_ss_sweep_nc281_hrt_01_train_green.sh` (0.4 / 0.6 / 0.8 at
-`outline_sigma` 1.0, each with a dependent `seg_ceiling.py`). Re-tune tracking on the
-winner before trusting it — merge-cost normalization moves with the merge history, so the
-solver knee moves too.
-
-`max_children = 5` (26 of `t01_base`'s missing GT links were never candidates at 3) was
-considered and left at 3: link errors are cheap to fix by hand next to painting.
-
-### 2026-11-04 (cont.) — `spot_sigma` sweep, and the cost of the finer segmentation
-
-Three otsu arms at `outline_sigma` 1.0, scored with `seg_ceiling.py` over all 120 frames
-(submit script `scratch_configs/submit_ss_sweep_nc281_hrt_01_train_green.sh`):
-
-| `spot_sigma` | fragments | fused fragments | cells fused | recoverable | uncovered |
-|---|---|---|---|---|---|
-| 1.0 (baseline) | 7009 | 243 | 499 (6.90 %) | 92.77 % | 21 (0.29 %) |
-| 0.8 | 7078 | 207 | 423 (5.85 %) | 93.79 % | 21 (0.29 %) |
-| 0.6 | 7608 | 150 | 305 (4.22 %) | 95.31 % | 27 (0.37 %) |
-| **0.4** | 10290 | **63** | **127 (1.76 %)** | **97.25 %** | 30 (0.41 %) |
-
-Monotone, and not bracketed — 0.4 was the lowest point run. The candidate pool nearly
-doubles with it (7701 -> 14279), which is what `gtseed2` was built to price.
-
-#### `gtseed2`: tracking on `otsu_ss0.4_os1.0`
-
-`paint` = merged + missed + partial, the hand-painting events, per 2409 GT cells (stride 3).
-`split` is the cheap side (merge two labels). The edge columns are full-movie counts from
-the eval, where `realFN` is a GT edge whose **both** endpoints matched but which the
-solution lacks — genuine link failure — and `unmFN` is one lost because an endpoint did not
-match, which on this segmentation is mostly split cells failing the CTC 50 % rule.
-
-| run | paint | paint % | merged | missed | partial | split | ILP-rej | realFN | unmFN | TP edges |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `a0_app0` | 60 | **2.49 %** | 48 | 9 | 3 | 162 | 1196 | 1351 | 957 | 4808 |
-| `cw1500_a0_app0` | 60 | 2.49 % | 48 | 9 | 3 | 162 | 1196 | 1351 | 973 | 4792 |
-| `a500_app0` | 106 | 4.40 % | 48 | 17 | 41 | 119 | 785 | 880 | 985 | 5251 |
-| `a250_app0` | 117 | 4.86 % | 48 | 13 | 56 | 126 | 893 | 1003 | 1064 | 5049 |
-| `a1000_app0` | 120 | 4.98 % | 48 | 20 | 52 | 65 | 354 | 438 | 779 | 5899 |
-| `a1000_app200` | 141 | 5.85 % | 48 | 24 | 69 | 52 | 314 | 379 | 810 | 5927 |
-| **ss1.0 `gtseed1/app0`** | 180 | 7.47 % | 172 | 6 | 2 | 0 | 199 | **234** | **41** | **6841** |
-| `a1500_app0` | 229 | 9.51 % | 122 | 27 | 80 | 13 | 92 | 169 | 682 | 6265 |
-| `a2000_app0` | 387 | 16.06 % | 285 | 42 | 60 | 2 | 80 | 190 | 6361 | 6361 |
-
-- **`merged_leaf` is 48 in every arm up to adhesion 1000** — the ss0.4 floor, down from 172
-  on ss1.0 — and `merged_node` stays 0 there. **Adhesion is free up to 1000 on this
-  segmentation**, where on ss1.0 even 1000 cost 26 node over-merges. More fragments means
-  the merge-tree root is more often the correct whole cell.
-- **Jennifer's instinct was right: the pool costs linking.** At adhesion 0, TP edges fall
-  6841 -> 4808 and genuine ILP-rejected link failures go 199 -> 1196. That is real
-  shattering, not CTC bookkeeping — these are edges whose both endpoints matched.
-- **Cohesion is inert again**: `cw1500_a0_app0` is identical to `a0_app0` on effort.
-  Adhesion remains the only merge-level lever.
-- **Adhesion trades `split` for `partial`**, and `partial` is on the expensive side:
-  0 -> 1000 takes split 162 -> 65 but partial 3 -> 52, so net paint rises 60 -> 120.
-- `a1500_app0` has **fewer** genuine link failures than the ss1.0 best (169 vs 234), but it
-  has started over-merging (76 node over-merges) and its paint is worse than baseline.
-
-#### Open: where on the frontier
-
-Nothing here is a clean win over ss1.0 — it is a trade, and the exchange rate between a
-hand-painted boundary and a re-link click is Jennifer's to set. Two things would sharpen it:
-
-1. **`spot_sigma` 0.6 with adhesion 500-1000.** 0.6 keeps 60 % of the over-merge gain
-   (150 vs 243 fused) at a far smaller pool (8909 vs 14279 candidates), so it should
-   shatter much less. This is the obvious next sweep and was skipped only because 0.4 won
-   the ceiling comparison outright.
-2. **How many `unmFN` edges survive the annotator's merge.** When two pieces of one cell
-   are merged by hand, their links may come back for free, in which case `unmFN` is not
-   real work and the frontier moves toward ss0.4. Not currently measurable — it needs a
-   simulated merge of the split pieces followed by a re-score.
-
-`max_children = 3` is now visibly limiting: "never candidates" rose 35 -> 84-155 as the
-fragment count grew. Still protected, still left at 3 by Jennifer's call.
-
-### 2026-11-04 (cont.) — the cost model that actually decides this
-
-Two corrections to how the trade was being scored, both from Jennifer:
-
-1. **Count painting *operations*, not affected GT cells.** A label fusing two
-   cells is one cut. `gt_effort.py`'s per-cell `paint %` therefore overstates a
-   fused segmentation's cost by about 2x, which is what made ss0.4 look like it
-   won on painting when on a per-cell basis it did not.
-2. **A partly-covering label is not work.** The GT is not being annotated to
-   that tolerance, so `extend` is zero cost even though every tracking metric
-   scores it as a miss. Only `cut` (boundary through a fused label) and `draw`
-   (cell with nothing there) are real.
-
-New tooling in `<D>/logs/`:
-
-- `paint_ops.py` — cuts and draws per run, with merge clicks reported separately.
-- `merge_recovery.py` — how many GT edges survive the annotator's merges. Merging
-  is a relabel, so each GT cell keeps one piece's identity and only that piece's
-  edges; a GT edge survives iff the prediction links the *kept* pieces of both
-  endpoints. GT has no divisions, so each track is a path and the best set of
-  choices is a DP along it. `conflict` is Jennifer's case: the in-edge on one
-  piece and the out-edge on another, where keeping either loses the other.
-  `recov%` assumes optimal choices, so it is an upper bound; `conflict` is the
-  floor of unavoidable losses.
-
-#### The frontier, all three segmentations, 120 frames
-
-| seg | run | cut | draw | **paint ops** | merges | **recov %** | conflict | unreal |
-|---|---|---|---|---|---|---|---|---|
-| ss0.4 | `a0_app0` | 63 | 31 | **94** | 997 | 86.50 | 641 | 320 |
-| ss0.4 | `a500_app0` | 65 | 56 | 121 | 445 | 90.71 | 359 | 302 |
-| **ss0.4** | **`a1000_app0`** | 68 | 66 | **134** | 257 | **93.87** | 148 | 288 |
-| ss0.4 | `a1000_app200` | 66 | 83 | 149 | 197 | 94.25 | 111 | 298 |
-| ss0.6 | `a0_app0` | 152 | 28 | 180 | 38 | 92.06 | 152 | 413 |
-| ss0.6 | `a500_app0` | 152 | 43 | 195 | 14 | 93.84 | 48 | 390 |
-| ss0.6 | `a1000_app0` | 175 | 44 | 219 | 7 | **94.27** | 15 | 393 |
-| ss1.0 | `gtseed1/app0` | 245 | 21 | 266 | 0 | 92.86 | 1 | 507 |
-| ss0.4 | `a1500_app0` | 173 | 92 | 265 | 66 | 93.68 | 34 | 416 |
-| ss0.6 | `a2000_app0` | 522 | 76 | 598 | 0 | 88.28 | — | — |
-
-- **`cut` tracks the segmentation's fused-fragment floor almost exactly** at low
-  adhesion: 245 vs 243 at ss1.0, 152 vs 150 at ss0.6, 63 vs 63 at ss0.4. So
-  painting is set by the segmentation, and tracking only decides how much the
-  solver adds back by over-merging. `paint ops ~= fused fragments + draws`, and
-  `draw` grows slowly (21 -> 28 -> 31), so lower `spot_sigma` keeps paying.
-- **ss1.0 is dominated.** ss0.6 `a1000_app0` beats it on every axis: 219 paint
-  ops vs 266, 7 merge clicks vs 0 (a wash), 94.27 % recovery vs 92.86 %.
-- **Recommended operating point: ss0.4 `a1000_app0`** (adhesion -1000 / 1000,
-  `appear = disappear = 0`). Half the painting of the ss1.0 baseline (134 vs
-  266) *and* better edge recovery (93.87 % vs 92.86 %), for 257 merge clicks.
-- The `unreal` column explains why the finer segmentation wins on edges too: a
-  fragment spanning two cells cannot carry either cell's track, so those links
-  do not exist in any form until the boundary is painted. ss1.0 has 507 such
-  edges, ss0.4 `a1000_app0` has 288.
-
-#### Open
-
-- **`spot_sigma` 0.2 and 0.3.** The axis was never bracketed and `cut` is still
-  falling with it. This is now the highest-value direction.
-- **ss0.4 adhesion 750 and 1250** — gtseed2 jumped 500 -> 1000 -> 1500, and
-  ss0.6's best sat at 750-1000, so the ss0.4 optimum may be off-grid.
-- `gt_effort.py`'s `paint %` should be retired in favor of `paint_ops.py`; it is
-  kept only because the earlier tables in this log quote it.
-
-### 2026-11-04 (cont.) — GT seed for `01_train_t10_red`
-
-`segmentation/otsu_ss0.4_os1.0` (434 s, 14992 MB) plus two tracking candidates,
-`tracking/gt_seed_a1000` and `tracking/gt_seed_a750`, from
-`scratch_configs/submit_gt_seed_nc281_hrt_01_train_red.sh`. Parameters are green's
-choice (drift 100 / -2000, cohesion -500 / 450, `appear = disappear = 0`) with
-adhesion as the only difference. Red has **no GT**, so these cannot be scored --
-the pick rests on the proxies below.
-
-| dataset / seg | frags/frame | roots/frame | frag/root |
+## HANDOFF — 2026-12-03. **The `01_test_t10` hand annotation is COMPLETE and verified.
+Train is settled at `hzdw3/runs/k100_sp200`. NOTHING has been evaluated on test yet, and
+the open question is which operating point transfers.**
+
+Optimization has been PAUSED since 2026-11-23 and the whole interval was the annotation:
+green finished 11-30, red 12-02, combined and curated 12-03.
+`01_test_t10/gt/manual/correct_tracks.zarr` holds **17 691 nodes / 17 353 edges over 120
+frames, 338 tracks, 0 divisions**; all 165 collision pairs are reviewed and the combine
+and curation arithmetic reconciles exactly. Full record in "TEST ANNOTATION COMPLETE" at
+the end of this file.
+
+**No test evaluation exists yet** — no eval config under
+`scratch_configs/evaluation/NC281-high-resT/01_test_t10*`, and no `evaluation/` directory
+under any of the three `01_test_t10*_highz` tracking runs. The first test number has not
+been taken, which is the moment to settle the items under "Before the first test number".
+
+For the optimization state read "Results — `hzdw3`" then "BASELINE ADOPTED"; for the
+annotation read the last section of this file.
+
+### Conventions (unchanged)
+
+1. **AOGM means the UNWEIGHTED one** — traccuracy's plain `AOGMMetrics`, every weight 1.
+   The CTC-weighted `f1_aogm` scalar is for ONE case, a published CTC result we cannot
+   recompute (TRIC vs Ultrack). No re-evaluation is ever needed to switch: the six counts
+   are weight-independent and unweighted AOGM is their sum.
+2. **Rank segmentation sweeps on `forced`** — the only pool column invariant to mask
+   size. `over_merge_rate` counts candidates above a FIXED volume cutoff, so anything
+   that shrinks masks lowers it without separating a single fused pair. Recall is a gate,
+   never a rank; `collect_seg_sweep.py` sorts on it and has ranked the wrong arm first
+   five times on this dataset.
+3. **And above both: rank a segmentation on a TRACKING result.** Vindicated in the
+   strongest terms yet by `hzt1`, and the refit `hzssvm1` then confirmed `hzt1`'s ordering
+   against its own stated confound.
+
+### State
+
+| | `01_train_t30` (30 s) | `01_train_t10` (10 s, sparse z) | `01_train_t10_highz` (10 s, dense z) |
 |---|---|---|---|
-| green `ss1.0` | 58.4 | 52.6 | 1.110 |
-| green `ss0.4` | 85.8 | 52.5 | 1.633 |
-| red `ss1.0` | 54.0 | 48.6 | 1.109 |
-| red `ss0.4` | 73.8 | 48.5 | **1.519** |
+| seg | `sweeps/t30seg1/runs/ss0.6_os1.0` | `otsu_ss0.6_os1.0` | **`sweeps/t10hz1/runs/ss0.6_os1.0`** |
+| flow | `flow_l4w25` | `flow_l4w25` | **`hzf_z31`** — screen winner, CONFIRMED on tracking by `hzt2` |
+| best | `t30ft2/c6_dw075_curv` TE 0.54779 / AOGMu 1989 — measured best, NOT adopted | `tracking/sweeps/t10ec1/runs/e4_minus0p6` TE 0.60513 / AOGMu 2984 / Det FN 841 — ADOPTED | **BASELINE `tracking/sweeps/hzdw3/runs/k100_sp200`** TE 0.70819 / AOGMu 1996 / TF 0.74871 / purity 0.8766 / fn_nodes 585 — edge constant +2.00, the best TE of 21 arms |
+| best REFIT | — | — | `ssvm/sweeps/hzssvm1/runs/s060_r10` TE 0.67529 / AOGMu 2952 / Det FN 1095 — **loses to the transferred vector on both** |
+| figure bar | still `r18` hi, NOT moved (standing instruction) | n/a | n/a |
 
-**Red is still the less fragmented channel at ss0.4**, so its merge tree is
-shallower and a given adhesion pushes it relatively closer to the roots -- the
-same mechanism the 00_train campaign recorded, still live.
+### Test set — chain built, GT finished, nothing scored
 
-Selected-node composition, with green's GT-validated points as the yardstick
-(green `a1000` = 68 cuts, essentially the segmentation floor of 63; green
-`a1500` = 173 cuts, i.e. ~105 fusions the solver added):
-
-| run | objs/frame | median area | p99/med | multi-leaf | mean leaves | merge depth used |
-|---|---|---|---|---|---|---|
-| green `a500` | 75.7 | 103 | 2.82 | 5.5 % | 1.06 | 9.5 % |
-| **green `a1000`** (good) | 67.7 | 121 | 2.45 | 16.4 % | 1.20 | **31.6 %** |
-| green `a1500` (over-merged) | 60.2 | 135 | 2.47 | 26.7 % | 1.33 | **52 %** |
-| red `a750` | 63.5 | 122 | 2.31 | 10.2 % | 1.11 | **21 %** |
-| red `a1000` | 59.4 | 132 | 2.16 | 16.9 % | 1.19 | **36.6 %** |
-
-"Merge depth used" is `(mean leaves - 1) / (frags per root - 1)`: the share of the
-available merging the solution actually took, which is the comparison that
-survives the two channels having different tree depths. Raw composition makes red
-`a1000` look like green's good point (16.9 % vs 16.4 % multi-leaf), but normalized
-it has gone further into its shallower tree, 36.6 % against green's 31.6 %.
-
-**Seed from `gt_seed_a750`.** It sits conservative (21 %), which under this cost
-model is the right side to err on -- it leaves cells over-split (cheap merges)
-rather than fused (expensive cuts). `gt_seed_a1000` is not wrong, just aggressive,
-and is on disk if the a750 result looks too fragmented in the viewer.
-
-Supporting estimate, weaker: green `ss1.0` fragments are 0.97x its GT cell count
-(58.4 vs 60.3), so if red scales the same its true count is ~55.7 cells/frame.
-Objects per true cell is then green `a1000` 1.12x (validated), red `a750` 1.14x,
-red `a1000` 1.07x -- again putting a750 at green's operating point and a1000 on
-the fused side. This rests on red and green having comparable
-fragments-per-cell at ss1.0, which is an inference, not a measurement.
-
----
-
-## 2026-11-11 — `01_train_t30` opens: GT by temporal subsampling, first tracking batch
-
-### The GT
-
-`01_train_t10`'s combined (green + red) hand GT was finalized 2026-11-09
-(`gt/manual`, 13996 nodes / 13769 edges over 120 frames, `FINALIZED_FROM.json`).
-`01_train_t30` is the same movie at 30 s/frame, so its GT is that one subsampled:
-
-```
-python scripts/05_evaluation/subsample_gt.py \
-    experiments/NC281-high-resT/01_train_t10/gt/manual \
-    experiments/NC281-high-resT/01_train_t30/gt/manual --stride 3
-```
-
-→ `01_train_t30/gt/manual`, **40 frames, 4660 nodes, 4436 edges, 224 tracks, no
-divisions**; provenance in `subsample.json` and in the store's `subsample` attr.
-
-Checks that had to pass first:
-
-- **The raw movies line up.** `01_train_t30.zarr[i]` equals
-  `01_train_t10.zarr[3i]` voxel for voxel up to a single LSB (mean absolute
-  difference 1.5e-4 of one count, max 1) — the two were merged from the green and
-  red channels in separate passes and round differently. Neighbouring frames are
-  nowhere near (mean absolute difference ~8 counts), so stride 3 / offset 0 is
-  unambiguous.
-- **The source seg is labeled by node id**, for all 13996 nodes, which is what
-  `subsample_gt` assumes when it rewrites `seg_id`. Per-frame label sets and node
-  id sets match exactly in the subsampled GT too, and its seg frames are
-  bit-identical to the source frames they came from.
-- Only cosmetic wart: the source GT declares `time` scale 1.0, so the subsampled
-  GT declares 3.0 rather than 30.0 s. Nothing reads the time scale for matching.
-
-4436 of ~4543 possible links survive, i.e. ~107 tracks break inside a skipped
-span. That is a real property of 30 s acquisition, not an artifact: a track that
-ends and a new one that starts within the skipped frames cannot be joined.
-
-### Segmentation and flow were already there
-
-`01_train_t30` already carries `segmentation/otsu_ss1.0_os1.0` and
-`opticalflow/{2d,3d}/flow_base`, both `completed = true`, and both configs diff
-**clean** against the `01_train_t10_green` ones apart from the dataset name. So
-the GT-seeding stack (otsu `spot_sigma` 1.0 / `outline_sigma` 1.0; Farneback 2d +
-3d, `frame_averaging` 3, EMA sigma 0.7) carries over with nothing to re-run — no
-GPU job needed. The flow's `frame_averaging = 3` now spans 90 s rather than 30 s,
-which is worth revisiting, but it is what "the same parameters" means.
-
-### What the 3x frame interval actually changes
-
-Measured on the GT itself (`logs/nc281_hrt_t30/`, script in the session scratchpad)
-and on the cached candidate graphs:
-
-| | t10 (10 s) | t30 (30 s) |
-|---|---|---|
-| GT displacement median / p99 / max (um) | 1.60 / 7.05 / 20.04 | 4.14 / 15.73 / 25.30 |
-| candidate `drift_dist` mean / std (um) | 7.161 / 7.211 (k=3) | 13.639 / 8.263 (k=15) |
-
-1. **`max_edge_distance = 35` needs no change.** The largest GT displacement at
-   30 s is 25.3 um; 100 % of GT edges are inside 30.
-2. **`max_children = 3` is the binding constraint and has to go up.** Rank of the
-   true successor among the *next frame's GT nodes* (a ceiling — the real
-   candidate pool is denser, so real ranks are worse):
-
-   | k | t10 | t30 |
-   |---|---|---|
-   | 3 | 99.83 % | **90.31 %** (430 of 4436 true links never candidates) |
-   | 5 | 99.99 % | 96.98 % |
-   | 8 | 100.00 % | 99.12 % |
-   | 15 | 100.00 % | 99.80 % |
-
-   k = 15 is what restores t10's k = 3 coverage, so that is the baseline value.
-   It only sets the candidate-edge KDTree k — `MaxChildren(1)` is hardcoded in
-   `solve_with_motile`, so raising it cannot create divisions.
-3. **The drift cost scale moves.** At t10 the operating point put the cost at the
-   mean `drift_dist` at `100 * 7.161 - 2000 = -1284`, cost std 721. The same
-   weight on t30 gives cost mean **-636**, std 826 — the mean is half as
-   negative, so edges are much less attractive against unchanged node costs.
-   Restoring both gives weight `100 * 7.211 / 8.263 = 87` and constant
-   `-1284 - 87 * 13.639 = -2471`.
-
-Node costs are carried over untouched (cohesion -500 / 450, adhesion 0,
-`appear = disappear = 0`, `size_threshold` 0). Candidate `cohesion` is
-mean 0.955 / std 0.115 here against 0.977 / 0.082 on t10_green, so the flat node
-cost that was saturated at t10 may well not be here — that is batch 2's question,
-not this one's.
-
-### B1 (`tracking/sweeps/t30base1`, request `t30base1_20261111-193812`)
-
-Spec `scratch_configs/sweeps/t30base1_nc281_hrt_01_train_t30.toml`. Five runs, all
-at `max_children = 15`; `dw*` hold the cost at the mean (`-1284 - w * 13.639`) and
-vary only the slope, the same convention as t10's `dw050` / `dw200`.
-
-| run | drift_weight | drift_constant | |
+| | `01_test_t10_highz` (merged) | `01_test_t10_green_highz` | `01_test_t10_red_highz` |
 |---|---|---|---|
-| `base` | 87 | -2471 | t10 cost distribution preserved |
-| `dw100c2000` | 100 | -2000 | literal uncorrected t10 carry-over (control) |
-| `dw050` | 50 | -1966 | |
-| `dw100` | 100 | -2648 | |
-| `dw150` | 150 | -3330 | |
-
-CTC matcher, `metrics = ["ctc", "f1_aogm", "track_overlap"]`. The GT has no
-divisions so Division F1 is NaN; targets are **AOGM** and **`track_fractions`**,
-with TRA/DET/LNK and ns/fp/fn/fn_edges reported alongside.
-
-Hypothesis: "`dw100c2000` under-links relative to `base` — fewer edges selected,
-more FN edges and more tracks — and the drift knee at t30 sits near weight 87
-with the cost mean held at -1284."
-
-Also on disk: `tracking/stats_mc15`, a `--stats-only` pass (`completed = false` by
-design) that built the `max_children = 15` graph cache and printed the attribute
-table the numbers above come from.
-
-#### B1 results — the drift scale is a non-issue, and linking is the whole problem
-
-| run | AOGM | TRA | DET | LNK | TF | fn_n | fp_n | ns | fn_edge | fp_edge |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `dw100c2000` | **5005.5** | 0.9060 | 0.9559 | 0.5563 | 0.5621 | 43 | 33 | 318 | 1573 | 593 |
-| `dw150` | 5011.5 | 0.9059 | 0.9559 | 0.5554 | **0.5651** | 43 | 33 | 318 | 1571 | 602 |
-| `dw100` | 5013.5 | 0.9059 | 0.9559 | 0.5551 | 0.5614 | 43 | 33 | 318 | 1565 | 613 |
-| `base` | 5016.5 | 0.9058 | 0.9559 | 0.5546 | 0.5606 | 43 | 33 | 318 | 1565 | 616 |
-| `dw050` | 5133.0 | 0.9036 | 0.9559 | 0.5371 | 0.5474 | 43 | 33 | 318 | 1604 | 674 |
-
-**Verdict: falsified.** The hypothesis was that the uncorrected carry-over would
-under-link. It did not: `dw100c2000` is marginally the *best* run, and weights 87
-through 150 are within 11 AOGM of each other (0.2 %) on identical node counts.
-Only `dw050` is clearly worse. The drift cost scale is flat over the whole range
-that matters, so the rescaling in change 3 was unnecessary — harmless, but it
-bought nothing. **Treat `base` as the baseline anyway** (it is the principled
-point and is inside the flat region); do not read the 11-AOGM ordering as signal.
-
-`max_children = 15` did do its job: the FN-edge diagnostic finds only **19 of
-4436 GT edges were never candidates**, against the ~430 that k = 3 would have
-excluded. That change was necessary and is now closed.
-
-**Detection is at the segmentation ceiling.** Of 43 FN nodes: 1 segmentation
-miss, **0 solver misses**, 42 CTC non-split matcher misses. The 318 `ns_nodes`
-are 6.82 % of the GT, which is the fragment-fusion floor measured on
-01_train_t10_green at this seg (6.90 %) — no ILP setting reaches it.
-
-**Everything else is linking.** LNK 0.555, and of the 961 FN edges with both
-endpoints matched, **942 were candidates the ILP rejected**. The rejected correct
-edges are the long ones and they lose to shorter wrong ones:
-
-| over GT edges | TP | FN (correct, rejected) | substitute actually picked |
-|---|---|---|---|
-| `drift_dist` mean (um) | 3.06 | 6.51 | 5.68 out / 5.40 in |
-| edge cost mean | | -1916 | -1977 out / -2001 in |
-
-So the cost is doing what it is told; the *feature* is wrong — after flow
-correction the wrong neighbour is closer than the right one. No reweighting fixes
-that, which is exactly why the weight sweep is flat.
-
-**The flow is the lever.** GT drift analysis, same flow for every run:
-
-| | 01_train_t10_green | 01_train_t30 |
-|---|---|---|
-| raw GT displacement, mean (um) | 1.788 | 4.713 |
-| flow-corrected residual, mean | 1.080 | 3.708 |
-| residual / raw | 0.604 | **0.787** |
-| flow magnitude, mean | 1.336 | 2.803 |
-
-`flow_base` removes 40 % of the displacement at 10 s and only 21 % at 30 s, and
-its magnitude undershoots the true displacement by ~40 % (2.80 vs 4.71 um). Two
-suspects, both consequences of the frame interval:
-
-- **`frame_averaging = 3`** is a centered 3-frame window over the flow field, so
-  it now smooths **90 s** of motion where t10 smoothed 30 s.
-- **`levels = 3` / `winsize = 15`** against a median GT displacement of 9.0 px in
-  xy (p99 34 px) here, versus 3.2 px (p99 11) at t10.
-
-### Next: GPU flow variants (handed to Jennifer — the sandbox cannot bsub)
-
-`bash scratch_configs/submit_flow_variants_nc281_hrt_01_train_t30.sh` submits
-three `gpu_a100` jobs, a 2x2 minus one corner over those two suspects:
-`flow_fa1` (`frame_averaging` 1), `flow_l4w25` (`levels` 4, `winsize` 25 /
-`[5, 25, 25]`), `flow_l4w25_fa1` (both). Configs
-`scratch_configs/opticalflow/NC281-high-resT/01_train_t30/flow_{fa1,l4w25,l4w25_fa1}.toml`.
-Then one tracking sweep over `flow_result` at `base`'s cost parameters
-(`flow_result` is not a protected key), scored the same way; each new flow is a
-new graph-cache key, so ~20 min of graph build per run against a ~30 s solve.
-
-Not yet touched, in rough priority order after the flow: the flat node cost
-(`cohesion_constant`, saturated at t10 but candidate `cohesion` here is
-0.955 / 0.115 against 0.977 / 0.082, so it may not be), and `spot_sigma` below
-1.0, which on t10_green cut fused fragments 243 -> 63 and would move the 6.8 %
-non-split floor that currently caps DET.
-
-#### Ranking for this dataset (Jennifer, 2026-11-11): TE, then AOGM, then FN nodes
-
-> **RULE 2026-11-12 (Jennifer): ALWAYS evaluate this dataset with the POINT matcher**
-> — every method, every run, MHAT and competitors alike: `matcher = "point"`,
-> `point_threshold = 5.0` (um), `gt_tracks` = `gt/manual`, **no `gt_seg`**,
-> `metrics = ["basic", "f1_aogm", "track_overlap"]`, `eval_name = "manual_point5"`.
-> Template: `Y:\jennifer\mhat\scratch_configs\evaluation\NC281-high-resT\01_train_t30_point_*.toml`.
->
-> Why: TrackMate's 3D result has no segmentation, so it can only be point-matched,
-> and a head-to-head figure must use one matcher for every bar. 5 um, not NC281's
-> 10: GT nuclei here are ~5.4 um equivalent-sphere diameter (xy extent 3.7, z 11.2)
-> and the median nearest-neighbor spacing is 6.1 um — 80 % of nuclei have a
-> neighbor within 10 um, so 10 would be ambiguous.
->
-> **Every CTC-matcher number in this log (B1–B17) is superseded for selection
-> purposes**; the CTC evals stay on disk as records. Under the point matcher the
-> FN-node floor below is no longer 43: the point matcher is one-to-one, so a
-> CTC non-split becomes an FN node (r18: CTC `fn_nodes` 43 + `ns` 328 → point FN
-> 387). **The floor has to be re-derived under the point matcher** (FN-node
-> diagnostic with `[diagnostics]` enabled) before the floor rule can be applied again.
-
-> **AMENDED 2026-11-12 (Jennifer): FN nodes are a FLOOR, not a tie-break.** A run is
-> only *eligible* if its `fn_nodes` is at the detection floor set by the
-> segmentation and the matcher — **43** on this dataset at seg `otsu_ss1.0_os1.0`
-> (B1's decomposition: 1 segmentation miss, 0 solver misses, 42 CTC non-split
-> matcher misses). A run that adds solver-caused detection misses above that floor
-> is disqualified however good its TE. Among eligible runs, rank TE, then AOGM.
->
-> Why: the original order was set when `fn_nodes` was invariant at 43, so the third
-> criterion never bound and the ordering was never tested against a conflict. B16
-> produced one — SSVM fits at weak regularization reach TE 0.54103 by dropping
-> detections (`fn_nodes` 43 -> 79), which the literal rule would have selected,
-> accepting a near-doubling of missed cells for +0.019 TE. **The floor is
-> seg-dependent**: it must be re-derived from the FN-node diagnostic whenever the
-> segmentation changes, not carried over as the literal number 43.
-
-`target_effectiveness` is the primary metric, AOGM breaks ties, FN nodes break those.
-This overrides the general AOGM / `track_fractions` / Division F1 default in CLAUDE.md
-for `01_train_t30` and it **changes B1's winner**:
-
-| run | TE | AOGM | fn_n | TF | purity | TRA | LNK |
-|---|---|---|---|---|---|---|---|
-| **`dw150`** | **0.4944** | 5011.5 | 43 | 0.5651 | 0.5641 | 0.9059 | 0.5554 |
-| `base` | 0.4921 | 5016.5 | 43 | 0.5606 | 0.5432 | 0.9058 | 0.5546 |
-| `dw100` | 0.4917 | 5013.5 | 43 | 0.5614 | 0.5462 | 0.9059 | 0.5551 |
-| `dw100c2000` | 0.4899 | **5005.5** | 43 | 0.5621 | 0.5659 | 0.9060 | 0.5563 |
-| `dw050` | 0.4865 | 5133.0 | 43 | 0.5474 | 0.5243 | 0.9036 | 0.5371 |
-
-`dw150` sits at the **top edge** of the swept `drift_weight` range, so on TE the drift
-axis is not bracketed above. The whole spread is 0.0079 TE on identical node counts,
-though, so this is not worth a round on its own — re-check it once the flow is settled,
-since a better flow changes the `drift_dist` distribution the weight acts on.
-
-### B2 — `max_children`, 5 single-run sweeps (requests `t30mc{03,05,08,12,20}_20261111-203303`)
-
-Jennifer's point: B1 raised k 3 -> 15 to buy back candidate links, but B1's error is
-almost entirely *wrong links chosen over the right one* (942 of 961 FN edges were
-rejected candidates), so a 5x bigger candidate edge set may be handing the solver more
-ways to be wrong. Both effects rise with k and the optimum need not be at either end.
-
-`max_children` is in `launch_sweep.py`'s `PROTECTED_KEYS` and the watcher policy forbids
-`allow_protected`, so it cannot be a `[runs.overrides]` entry. Setting it in `[base]` is
-permitted, so each value went in as its own single-run sweep: specs
-`scratch_configs/sweeps/t30mc{03,05,08,12,20}_nc281_hrt_01_train_t30.toml`, runs at
-`tracking/sweeps/t30mc<k>/runs/mc<k>`. **k = 15 is `t30base1/runs/base`**, which carries
-exactly the same cost parameters, so the six points compare directly.
-
-Costs are held **fixed** at `base` (drift 87 / -2471) across all k on purpose: re-deriving
-the drift scale per k would confound k with the cost scale, and B1 showed the drift axis
-is flat. Each k is a separate graph-cache key, so each run pays a fresh ~20 min graph
-build against a ~30 s solve.
-
-Hypothesis: "TE is non-monotone in `max_children`, peaking somewhere in 5-12 — below it
-true links are not candidates (k = 3 leaves 430 of 4436 out), above it the extra wrong
-candidates cost more than the recovered right ones. FN nodes stay at 43 throughout,
-because `max_children` touches only candidate edges."
-
-Reading it: FN nodes should be flat (if not, something other than edges changed);
-`fn_edge` split into rejected-vs-never-candidate from each run's `fn_edges_report.txt` is
-the mechanism — "never candidate" must fall with k while "ILP rejected" rises.
-
-#### B2 results — k = 15 survives, and the trade-off is real but bracketed
-
-Ranked TE -> AOGM -> FN nodes. `cand_edg` is the candidate edge count; `never` /
-`rejected` split the FN edges whose endpoints both matched, from
-`fn_edges_report.txt`.
-
-| k | TE | AOGM | fn_n | TF | purity | TRA | LNK | fn_edg | fp_edg | ns | cand_edg | never | rejected | tp_edg |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 3 | 0.4159 | 5578.5 | 43 | 0.4894 | 0.5865 | 0.8952 | 0.4754 | 1849 | 717 | 325 | 14520 | 676 | 617 | 3077 |
-| 5 | 0.4556 | 5193.5 | 43 | 0.5334 | 0.5408 | 0.9025 | 0.5280 | 1657 | 655 | 318 | 23709 | 285 | 802 | 3283 |
-| 8 | 0.4817 | 5093.5 | 43 | 0.5537 | 0.5368 | 0.9044 | 0.5431 | 1599 | 642 | 318 | 37134 | 109 | 905 | 3356 |
-| 12 | 0.4921 | 5022.5 | 43 | 0.5599 | 0.5456 | 0.9057 | 0.5537 | 1567 | 619 | 318 | 53569 | 30 | 932 | 3408 |
-| **15** | **0.4921** | **5016.5** | 43 | 0.5606 | 0.5432 | 0.9058 | 0.5546 | 1565 | 616 | 318 | 64708 | 19 | 942 | 3409 |
-| 20 | 0.4865 | 5032.5 | 43 | 0.5558 | 0.5405 | 0.9055 | 0.5522 | 1571 | 623 | 318 | 81045 | 9 | 957 | 3404 |
-
-**Verdict: supported in mechanism, and the operating point is confirmed at 15.** TE
-rises steeply to a plateau at k = 12-15 and then falls at 20, so the optimum is
-**interior and bracketed** — k = 15 is no longer an inference from the GT rank
-analysis, it is measured. k = 12 and 15 tie on TE to six decimals (0.492110) and
-AOGM breaks it for 15 (5016.5 vs 5022.5); treat 12-15 as one plateau.
-
-The predicted trade-off is exactly visible and both halves are monotone:
-
-- **never-candidate FN edges fall 676 -> 9** as k goes 3 -> 20.
-- **ILP-rejected FN edges rise 617 -> 957** over the same range.
-
-Between k = 12 and 15 the two cancel (11 fewer never-candidate, 10 more rejected;
-TP edges 3408 -> 3409), which is the plateau; past 15 the rejected term wins and TE
-turns over. So the worry that a 5x candidate set buys more wrong links is correct in
-kind — it just does not dominate until beyond 15, and the cost of k = 3 is far larger
-(TE -0.076, AOGM +562) than anything the extra candidates cost.
-
-Secondary observations:
-
-- **FN nodes are 43 at every k**, as predicted — `max_children` touches only candidate
-  edges. `ns_nodes` is the one exception, 325 at k = 3 against 318 everywhere else: with
-  edges that scarce the solver picks a few different merge-tree nodes. Detection is
-  otherwise untouched, which re-confirms it is seg-limited, not solver-limited.
-- **`track_purity` is highest at k = 3 (0.5865)** while every other metric is worst there.
-  Short, sparse tracks are purer by construction; do not read purity on its own here.
-- Candidate edges scale almost linearly with k (14520 -> 81045), and the solve stays
-  ~30 s at every k, so the cost of a k point is the ~20 min graph build, not the ILP.
-
-**`max_children = 15` stays** as the operating point. This axis is closed unless the new
-flow changes the drift feature enough to move the knee — worth one re-check at k = 12 and
-20 on the winning flow, not a full re-sweep.
-
-### B3 — the three new flows (request `t30flow1_20261111-211450`)
-
-All three GPU flow runs finished cleanly (390-700 s, ~2 GB each, `completed = true`
-on both the 2d and 3d store, `channel_order` markers present so none takes the
-legacy x-first read path, trailing zero placeholder frame intact).
-
-**Pre-screened on GT-edge drift residual before spending graph builds.** The
-residual `|pos_u + flow(u) - pos_v|` over the 4436 GT edges is exactly the
-`drift_dist` the ILP pays for, so it ranks flows in ~a minute each against ~20 min
-of graph build plus a solve. Script `logs/nc281_hrt_t30/score_flows_gt_drift.py`,
-output `logs/nc281_hrt_t30/flow_gt_drift.txt`. Raw displacement 4.7131 um for all:
-
-| flow | residual | res median | res std | flow mag | res/raw |
-|---|---|---|---|---|---|
-| **`flow_l4w25_fa1`** | **3.3056** | **2.1092** | 3.3733 | 3.2987 | **0.7014** |
-| `flow_fa1` | 3.4866 | 2.2183 | 3.6823 | 3.4775 | 0.7398 |
-| `flow_l4w25` | 3.5354 | 2.6500 | 3.1013 | 2.7779 | 0.7501 |
-| `flow_base` (B1) | 3.7082 | 2.8233 | 3.2730 | 2.8027 | 0.7868 |
-
-- **Both levers help and they stack**: dropping `frame_averaging` alone buys
-  0.22 um, `levels 4 / winsize 25` alone 0.17, both together 0.40. Neither is
-  redundant, which fits them acting on different failure modes (temporal
-  over-smoothing vs. displacement too large for the pyramid).
-- **`frame_averaging` is the bigger lever and works by not cancelling motion**:
-  the `fa1` variants are the ones whose flow *magnitude* rises (2.80 -> 3.30/3.48,
-  against a true displacement of 4.71), i.e. averaging a centered 90 s window was
-  destroying real signal, as predicted.
-- **`l4w25` alone lowers the residual at essentially unchanged magnitude** (2.78)
-  and gives the lowest residual *std* (3.10) -- it makes the field smoother and
-  better conditioned rather than larger.
-- **Still short of 10 s.** `01_train_t10_green` sits at res/raw 0.604; the best
-  variant here is 0.7014. Some of that gap is irreducible (a 30 s step has more
-  genuinely unpredictable motion), but it is not yet clear how much.
-
-All three go to tracking, at `t30base1` `base` costs and `max_children = 15`
-exactly, so `t30base1/runs/base` is the fourth (flow_base) point and needs no
-re-run. Runs at `tracking/sweeps/t30flow1/runs/{fa1,l4w25,l4w25_fa1}`.
-
-The drift weight is deliberately **not** re-derived per flow -- that would
-confound the flow with the cost scale. Re-check it on the winner afterwards; a
-better flow changes the `drift_dist` distribution the weight acts on, and B1's
-`dw150` was already unbracketed above on TE.
-
-Hypothesis: "TE improves with the GT drift residual, so the order is
-`l4w25_fa1` > `fa1` > `l4w25` > `flow_base`. FN nodes stay at 43 (the flow does
-not change the candidate node set), `ns_nodes` stays 318, and the gain shows up as
-ILP-rejected FN edges falling while never-candidate edges stay ~19."
-
-#### B3 results — hypothesis FALSIFIED; only `l4w25` helps, and `frame_averaging` matters
-
-Ranked TE -> AOGM -> FN nodes. `resid` / `res std` are the GT drift residual stats
-from the pre-screen. `never` / `rejected` split the FN edges with both endpoints
-matched.
-
-| flow | resid | res std | TE | AOGM | fn_n | TF | purity | TRA | LNK | fn_edg | fp_edg | ns | never | rejected | tp_edg |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **`flow_l4w25`** | 3.5354 | **3.1013** | **0.4930** | **4963.0** | 43 | 0.5591 | 0.5516 | 0.9068 | 0.5627 | 1544 | 594 | 318 | 19 | 920 | 3431 |
-| `flow_base` | 3.7082 | 3.2730 | 0.4921 | 5016.5 | 43 | 0.5606 | 0.5432 | 0.9058 | 0.5546 | 1565 | 616 | 318 | 19 | 942 | 3409 |
-| `flow_l4w25_fa1` | **3.3056** | 3.3733 | 0.4860 | 5053.5 | 43 | 0.5521 | 0.5397 | 0.9051 | 0.5491 | 1579 | 632 | 318 | 19 | 967 | 3384 |
-| `flow_fa1` | 3.4866 | 3.6823 | 0.4556 | 5254.0 | 43 | 0.5359 | 0.5112 | 0.9013 | 0.5189 | 1662 | 708 | 318 | 19 | 1049 | 3302 |
-
-**The pre-screen ranked on the wrong statistic.** TE is *anti*-correlated with the
-GT drift residual *mean*: `flow_l4w25_fa1` has the best mean (3.3056) and is worse
-than base, `flow_fa1` beats base on mean and is by far the worst run. But TE is
-**monotone in the residual _std_** across all four flows (3.1013 -> 3.2730 ->
-3.3733 -> 3.6823 against TE 0.4930 -> 0.4921 -> 0.4860 -> 0.4556), with no
-inversions.
-
-That fits B1's diagnosis. The error is wrong links beating right ones, which is a
-question of *discrimination* — whether the flow separates the correct successor
-from its neighbours — not of average accuracy on the correct edge. A flow can lower
-its mean error on true GT edges while also pulling wrong candidates closer, and the
-spread is what reports that. **Screen future flows on residual std (or directly on
-the TP-vs-FN `drift_dist` gap), not on the mean.** Four points with a perfect rank
-correlation is suggestive, not established; re-check it on the next flow batch.
-
-- **`frame_averaging = 3` is right after all, and the reasoning behind dropping it
-  was wrong.** Removing it does raise the flow magnitude toward the true
-  displacement (2.80 -> 3.30/3.48 against 4.71), i.e. the 90 s window really was
-  cancelling motion — but the averaging is also suppressing noise, and the noise
-  costs more than the bias. `fa1` alone is catastrophic (TE -0.0365, AOGM +238,
-  rejected FN edges 942 -> 1049), and adding `fa1` on top of `l4w25` takes
-  0.4930 -> 0.4860. Keep `frame_averaging = 3`.
-- **`levels 4 / winsize 25` is a real but small win**: TE +0.0009, AOGM -53.5,
-  TP edges 3409 -> 3431, rejected FN edges 942 -> 920, fp_edges 616 -> 594, and
-  TRA/LNK both improve. It is the only variant that lowered the residual *std*.
-  Note TF is marginally *worse* (0.5606 -> 0.5591) while TE, purity and AOGM all
-  improve, so this is near the resolution of the comparison on TF.
-- **Predictions that held:** FN nodes 43, `ns_nodes` 318 and never-candidate FN
-  edges 19 in every run — the flow does not touch the candidate node set, and the
-  KDTree that builds candidate edges runs on raw centroids, so candidate edges stay
-  64708 throughout. Every difference here is the solver choosing differently.
-
-**Operating point moves to `flow_l4w25`** (TE 0.4930 / AOGM 4963.0), replacing
-`flow_base`. The gain is small; the useful result is the direction — pyramid depth
-and window size help, temporal smoothing must stay.
-
-Next, in order: re-check `drift_weight` on `flow_l4w25` (B1's `dw150` was
-unbracketed above on TE, and the drift distribution has changed), then push
-`levels`/`winsize` further since 4 / 25 was the only point tried and is not
-bracketed, then `spot_sigma` below 1.0 for the 6.8 % non-split floor that caps DET.
-
-### 2026-11-12 — the pre-screen, validated against B3's four measured points
-
-B3 said to screen future flows on the residual *std* rather than its mean, on four
-points, and flagged that as suggestive rather than established. Before spending
-another GPU batch, the claim was checked against a second, more direct measure of
-the same thing.
-
-**Discrimination screen** (`logs/nc281_hrt_t30/score_flows_rank.py`): move every GT
-node by the flow the tracker would read (mean over its GT segment, as
-`nodes_from_segmentation` does) and rank all next-frame GT nodes by distance from
-that predicted position. `top-1` is the share where the true successor comes out
-nearest — exactly the comparison B1 found the solver losing. It is a *ceiling*
-(the real candidate pool is denser), but it is comparable across flows and costs
-about a minute each.
-
-| flow | measured TE | top-1 % | top-3 % | mean rank | residual | res std |
-|---|---|---|---|---|---|---|
-| `flow_l4w25` | **0.4930** | **78.70** | **94.05** | **1.493** | 3.5354 | **3.1013** |
-| `flow_base` | 0.4921 | 76.26 | 93.33 | 1.570 | 3.7082 | 3.2730 |
-| `flow_l4w25_fa1` | 0.4860 | 76.83 | 93.06 | 1.563 | **3.3056** | 3.3733 |
-| `flow_fa1` | 0.4556 | 74.55 | 91.77 | 1.663 | 3.4866 | 3.6823 |
-
-- **The std story holds and the mechanism is confirmed.** `l4w25` is best and
-  `fa1` worst on *every* discrimination statistic, which is the same ordering TE
-  gives and the opposite of what the residual mean gives.
-- **Residual std and `top-3` reproduce the measured TE order with no inversions;
-  `top-1` and mean rank invert the `base` / `l4w25_fa1` pair** (76.26 vs 76.83
-  against TE 0.4921 vs 0.4860). So screen on residual std with `top-3` as the
-  corroborating measure, and do not read either below ~1 point of separation —
-  that pair is 0.006 TE apart, which is not noise, so `top-1` genuinely mis-ranks
-  it rather than merely tying.
-- Median rank is 1 for all four flows, so the discrimination differences live
-  entirely in the tail — a minority of cells whose correct successor is not the
-  nearest, which is where the 942 rejected FN edges come from.
-
-### Next: flow batch 2 — bracketing `levels` / `winsize` above (handed to Jennifer)
-
-`levels 4 / winsize 25` is still the only point tried on the axis that worked, and
-it moved both levers at once. Three arms, each pushing one lever and then both,
-with `frame_averaging = 3` throughout:
-
-| run | `levels` | `winsize` (2d / 3d) | |
-|---|---|---|---|
-| `flow_l5w25` | 5 | 25 / `[5, 25, 25]` | pyramid depth alone |
-| `flow_l4w35` | 4 | 35 / `[5, 35, 35]` | window size alone |
-| `flow_l5w35` | 5 | 35 / `[5, 35, 35]` | both |
-
-`bash scratch_configs/submit_flow_variants2_nc281_hrt_01_train_t30.sh` (three
-`gpu_a100` jobs; configs
-`scratch_configs/opticalflow/NC281-high-resT/01_train_t30/flow_{l5w25,l4w35,l5w35}.toml`,
-each diffing against `flow_l4w25` in `levels`/`winsize` and `exp_uid` only).
-
-**Caveat on the two `levels = 5` arms:** at `pyr_scale` 0.5 / `poly_n` 3 the 3D
-pyramid needs 22 z-slices (`min_size_for_farneback_3d`) and the volume has 20, so
-`opticalflow.py` edge-pads 2. That is far from the padded >= real condition it
-warns about, but the outermost planes' `vz` is replicated — check the job log.
-`levels = 6` would need 43 and is out of the question, so depth is bracketed by
-the data at 5.
-
-Then screen (both scripts above), and only afterwards the tracking sweep, spec
-`scratch_configs/sweeps/t30flow2_nc281_hrt_01_train_t30.toml` (dry-run clean,
-`sweep_id = "t30flow2"`). Its `[base]` carries `flow_l4w25` with `t30base1`
-`base` costs and `max_children = 15`, so the incumbent is
-`sweeps/t30flow1/runs/l4w25` and is not re-run; pass both manifests to
-`collect_sweep.py` together. Trim the spec to whatever survives the screen.
-
-Hypothesis: "TE is non-monotone in both levers — past some depth and window the
-field is smoothed across neighboring cells, which lowers the mean residual but
-raises its std and lowers `top-3`, the same signature `fa1` showed from the other
-direction. Expect at most one of the three to beat `l4w25`, and expect the
-discrimination screen to say which before any tracking runs."
-
-Unchanged after this, in order: re-check `drift_weight` on the winning flow
-(B1's `dw150` was unbracketed above on TE), the flat node cost
-(`cohesion_constant`; candidate `cohesion` is 0.955 / 0.115 here against
-0.977 / 0.082 at t10, so it may not be saturated), then `spot_sigma` below 1.0
-for the 6.8 % non-split floor that caps DET.
-
-### 2026-11-12 (cont.) — Jennifer: the flow is blurrier than a nucleus
-
-Observation from the `flow_l4w25` field in the viewer: a ~20 px nucleus produces a
-flow structure several times that wide, so where nuclei sit closer together than
-the footprint their fields blend and each node's sampled flow is pulled toward its
-neighbor's motion. That is the same failure B1 and B3 described from the metric
-side — wrong links beating right ones — so it was measured directly.
-
-#### How wide is the footprint?
-
-`logs/nc281_hrt_t30/flow_spatial_support.py`: for GT nuclei with no other GT node
-within 120 px in-plane (|dz| <= 3), the in-plane flow is averaged in 5 px annuli
-around the centroid, projected onto that nucleus's own flow direction and
-normalized to the core (r < 8 px) value, then averaged over nuclei.
-
-| flow | r @ 0.5 | r @ 0.25 | footprint diameter @ 0.5 |
-|---|---|---|---|
-| `flow_base` (winsize 15) | 11.3 px | 14.1 px | **22.5 px** |
-| `flow_l4w25` (winsize 25) | 15.5 px | 17.8 px | **30.9 px** |
-
-Against a ~20 px nucleus (9.2 um). Both decay to ~0 by 40 px, so a single
-nucleus's field is not a 100 px plateau — but at this width, nuclei 30-60 px apart
-merge into one continuous structure, which is what reads as a large blob. n = 23
-isolated nuclei, so indicative only, and by construction it cannot say anything
-about what happens *between* two close nuclei. **`l4w25` is measurably the
-blurrier flow**, so B3's winner bought its gain on the cost side of this lever.
-
-#### Crowding is where all the error is
-
-`logs/nc281_hrt_t30/flow_rank_by_density.py` splits the top-1 rate by the in-plane
-distance to the nearest other GT node in the same frame (|dz| <= 3), the geometry
-over which the in-plane fields blend:
-
-| flow | all | <30 px | 30-45 | 45-60 | 60-90 | >=90 |
-|---|---|---|---|---|---|---|
-| `flow_base` | 76.26 | 73.19 | 91.67 | 95.31 | 98.70 | 100.00 |
-| **`flow_l4w25`** | **78.70** | **75.73** | **96.08** | 95.31 | 99.35 | 100.00 |
-| `flow_l4w25_fa1` | 76.83 | 73.65 | 94.61 | 95.31 | 99.35 | 100.00 |
-| `flow_fa1` | 74.55 | 71.31 | 90.20 | 95.31 | 98.05 | 100.00 |
-| n (GT edges) | 4436 | **3845** | 204 | 64 | 154 | 169 |
-
-- **87 % of GT edges have a neighbor inside the footprint** (3845 of 4436 within
-  30 px). Crowding is not an edge case on this volume, it is the normal condition,
-  and it carries essentially all of the error: top-1 ~75 % in that bin against
-  95-100 % beyond 45 px, flat across flows. Every one of the 942 rejected FN edges
-  is in the first bin.
-- **But blur is not yet the binding cost at winsize 25**: the blurrier flow wins
-  the crowded bin as well (75.73 vs 73.19). The reason this does **not** settle the
-  question is that `base` and `l4w25` differ in `levels` (3 vs 4) *and* `winsize`
-  (15 vs 25), so sharpness is confounded with range — `base` may lose the crowded
-  bin only because its shallower pyramid cannot follow the motion at all.
-  **Deep pyramid with a small window has never been run.**
-- The `45-60` bin is 95.31 % in every flow (61 of 64 edges), i.e. identical
-  predictions; nothing distinguishes flows at that separation.
-
-#### Batch 3: separating resolution from range
-
-Range is set by pyramid depth (each level halves the displacement to be
-explained), resolution by `winsize` and `poly_n`. They are independent, so a deep
-pyramid with a small window is both long-range and sharp. Four arms, varying the
-`[2d]` section only — per `_component_sources` the in-plane flow comes entirely
-from the 2D field and the 3D field supplies only `vz`, so the blur in question is
-a 2D-arm property, and holding `[3d]` at `flow_l4w25` verbatim makes each arm a
-single-factor change against the incumbent:
-
-| run | `pyr_scale` | `levels` | `winsize` | |
-|---|---|---|---|---|
-| `flow_w15` | 0.5 | 4 | 15 | incumbent range, `base`'s window — breaks the confound |
-| `flow_w9` | 0.5 | 4 | 9 | brackets the window below |
-| `flow_p8l11w15` | 0.8 | 11 | 15 | fine pyramid, same total range |
-| `flow_p8l11w9` | 0.8 | 11 | 9 | fine pyramid, sharpest |
-
-The fine-pyramid arms reach the same total range (34 px p99 -> 2.9 px at the
-coarsest) in many small steps instead of three big ones, so each level only
-corrects a small increment and a small window suffices throughout.
-**`pyr_scale = 0.8` also removes the z constraint**: its z pyramid sticks at 2,
-above the `poly_n = 3` pad, so it needs no padding at any depth, where 0.5 caps
-`levels` at 5 on a 20-slice volume. If a 2D arm wins, the 3D arm can follow.
-
-`bash scratch_configs/submit_flow_variants3_nc281_hrt_01_train_t30.sh` (four
-`gpu_a100` jobs, independent of batch 2 — batch 2 pushes `winsize` up and is the
-other half of the same bracket, so they can run together).
-
-Hypothesis: "`flow_w15` beats `flow_base` in the <30 px bin at equal `winsize`,
-which would show `base`'s crowded-bin deficit was lost range, not sharpness. If
-`flow_w15` also beats `flow_l4w25` there, blur is a real cost at winsize 25 and
-the fine-pyramid arms should win outright; if `l4w25` still wins at equal depth,
-the window is averaging over genuinely useful signal and the blur is the price of
-following the motion, which closes the axis."
-
-Screen on the `<30 px` column of `flow_rank_by_density.py` (3845 edges, the bin
-that carries every rejected FN edge), with residual std and `top-3` as the overall
-screen from B4. The residual mean is not a screen.
-
-#### B5 results — the blur is real, sharpening it is not the fix
-
-All seven new flows finished cleanly. Screens over all 4436 GT edges; `<30 px` is
-the crowding bin that carries every rejected FN edge (3845 edges).
-
-| flow | `pyr`/`lv`/`win` | footprint | resid | res std | top-1 | top-3 | **<30 px** |
-|---|---|---|---|---|---|---|---|
-| **`flow_l4w25`** | 0.5 / 4 / 25 | 30.9 px | 3.5354 | **3.1013** | **78.70** | 94.05 | **75.73** |
-| `flow_l4w35` | 0.5 / 4 / 35 | 39.5 px | 3.5377 | 3.1207 | 78.31 | **94.34** | 75.27 |
-| `flow_l5w25` | 0.5 / 5 / 25 | 30.9 px | 3.5816 | 3.1505 | 78.09 | 94.14 | 75.01 |
-| `flow_w15` | 0.5 / 4 / 15 | 22.6 px | 3.5631 | 3.1056 | 77.64 | 93.96 | 74.54 |
-| `flow_l5w35` | 0.5 / 5 / 35 | 39.5 px | 3.5965 | 3.1478 | 77.57 | 93.94 | 74.38 |
-| `flow_p8l11w15` | 0.8 / 11 / 15 | 22.6 px | 3.6989 | 3.3292 | 76.87 | 93.55 | 73.73 |
-| `flow_base` | 0.5 / 3 / 15 | 22.5 px | 3.7082 | 3.2730 | 76.26 | 93.33 | 73.19 |
-| `flow_w9` | 0.5 / 4 / 9 | 19.6 px | 3.7233 | 3.1642 | 75.09 | 93.03 | 71.68 |
-| `flow_p8l11w9` | 0.8 / 11 / 9 | 19.6 px | 3.9581 | 3.6758 | 74.10 | 92.45 | 70.61 |
-
-**Verdict: falsified, and the mechanism is now separated from the remedy.**
-
-- **The footprint is set by `winsize` alone** and the sharpening worked: 19.6 px at
-  `winsize` 9, below the ~20 px nucleus. Pyramid depth does not blur — the fine
-  pyramid has the same footprint as the coarse one at matched `winsize`.
-- **Sharper is monotonically worse, including in the crowded bin** the sharpening
-  was for: 75.73 (w25) > 74.54 (w15) > 71.68 (w9) at fixed depth. The hypothesis
-  predicted the reverse.
-- **The range half of the prediction held**: `flow_w15` beats `flow_base` at
-  identical `winsize` (74.54 vs 73.19 crowded, 77.64 vs 76.26 overall), so part of
-  `base`'s deficit was lost range. Equalizing range does **not** make the sharp
-  window competitive, so B3's gain was both levers, with the window the larger one.
-- **`winsize` is bracketed both ways with the optimum at 25**: 15 and 35 are each
-  marginally worse, 9 clearly worse. Axis closed.
-- **The fine pyramid is mildly harmful, not neutral.** `p8l11w15` is below `w15` on
-  every statistic (resid 3.6989 vs 3.5631, std 3.3292 vs 3.1056), and `p8l11w9`
-  below `w9`. Many small warp steps accumulate error rather than refining.
-- Reading: the window is not blending two *distinct* motions. With 87 % of nuclei
-  having a neighbor inside the footprint, those neighbors largely move *together*,
-  so a wider window suppresses noise in the per-nucleus estimate faster than it
-  imports a competing motion — the "contamination" is mostly signal. That is also
-  why B3's gain survived into the crowded bin.
-
-#### `levels > 4` is inert in the 2D arm at `pyr_scale` 0.5 — a config trap
-
-`flow_l4w25` and `flow_l5w25` have **bit-identical 2D flow** (likewise
-`l4w35`/`l5w35`), while their 3D flow differs. Tested directly on a real
-preprocessed frame pair: at `pyr_scale` 0.5 on 512 px, `cv2.calcOpticalFlowFarneback`
-stops changing after **4 levels** (OpenCV's `min_size = 32`: 512 -> 256 -> 128 ->
-64 -> 32, the next would be 16); at `pyr_scale` 0.8 it keeps changing to **12**.
-
-So the in-plane range cannot be extended past `levels` 4 at `pyr_scale` 0.5 at all,
-and the two `levels = 5` arms differ from their `levels = 4` counterparts **only in
-`vz`** — where they are slightly worse (top-1 78.09 vs 78.70, 77.57 vs 78.31),
-consistent with the 2 edge-replicated z-slices the batch-2 header warned about.
-**`levels = 5` is therefore strictly bad here: no in-plane effect, worse `vz`.**
-The cap is `min(Y, X) * pyr_scale^k >= 32`; `pyr_scale` 0.8 was the only route to
-more in-plane depth, and it does not pay.
-
-#### B6 — two confirmatory tracking runs
-
-The screens are validated against measured TE on B3's four flows only, and the
-mean-residual screen already failed once, so the axis is not closed on a proxy
-alone. Spec `scratch_configs/sweeps/t30flow2_nc281_hrt_01_train_t30.toml` (dry-run
-clean), `[base]` = `flow_l4w25` at `t30base1` `base` costs, k = 15:
-
-- **`l4w35`** — the screen calls it a near-tie (top-1 78.31 vs 78.70 and crowded-bin
-  75.27 vs 75.73, but top-3 94.34 vs 94.05 and mean rank 1.487 vs 1.493), so it
-  could go either way on TE.
-- **`w15`** — best of the sharpening direction; if TE lands below the incumbent the
-  resolution axis is closed with confidence.
-
-Skipped deliberately: `l5w25`/`l5w35` (in-plane no-op plus harmful `vz`), `w9` and
-both `p8l11` arms (below the incumbent on every statistic). The incumbent
-`sweeps/t30flow1/runs/l4w25` is not re-run; pass both manifests to
-`collect_sweep.py` together.
-
-**`flow_l4w25` stays the operating point** unless B6 overturns it. After B6, the
-queue is unchanged: `drift_weight` re-check on the winning flow, then the flat node
-cost, then `spot_sigma` below 1.0.
-
-### 2026-11-12 (cont.) — B7: the donut, and why sharpening lost
-
-Jennifer, looking at `flow_w9`: annuli around nuclei where the flow points in all
-directions — higher resolution bought with lower accuracy. Her point: if the
-quality of a sharp flow can be fixed, the resolution may still win.
-
-**This exposed a real flaw in B5's footprint measurement.** `flow_spatial_support.py`
-projects each vector onto the nucleus's own flow direction, so a *divergent*
-annulus and an *empty* one both read as ~0 — "decays to 0 by 40 px" could not
-distinguish them. New `logs/nc281_hrt_t30/flow_coherence.py` measures the vector-sum
-ratio `|mean(v)| / mean(|v|)` instead: 1.0 = all aligned, 0 = cancelling, so a donut
-is `mean(|v|)` staying up while `|mean(v)|` collapses.
-
-Radial, isolated nuclei, coherence ratio:
-
-| flow | r=12 | r=18 | r=28 | r=38 | r=48 |
-|---|---|---|---|---|---|
-| `flow_l4w25` | 0.99 | 0.95 | 0.94 | **0.84** | 0.61 |
-| `flow_w15` | 0.97 | 0.93 | 0.84 | 0.70 | 0.52 |
-| `flow_base` | 0.92 | 0.90 | 0.80 | 0.62 | 0.49 |
-| `flow_w9` | 0.91 | 0.85 | 0.73 | **0.42** | 0.37 |
-
-`w9`'s speed stays at 0.18 px at r = 38 while its coherent component is 0.08 —
-the donut, confirmed, and worst at the smallest window.
-
-**Within the GT segment — what `nodes_from_segmentation` actually averages:**
-
-| flow | coherence | p25 | `|mean v|` (px) | `mean|v|` |
-|---|---|---|---|---|
-| **`flow_l4w25`** | **0.9578** | **0.8436** | **4.950** | 5.628 |
-| `flow_w15` | 0.9531 | 0.8250 | 4.784 | 5.577 |
-| `flow_base` | 0.9535 | 0.8245 | 4.638 | 5.422 |
-| `flow_w9` | 0.9247 | 0.7588 | 4.604 | 5.519 |
-
-- **`w9` is incoherent inside the nucleus itself**, not merely in the halo: its
-  vectors partially cancel, so at similar raw speed (5.52 vs 5.63) it yields the
-  shortest coherent displacement (4.60 vs 4.95).
-- **`|mean v|` reproduces the measured top-1 ordering exactly** (4.950 / 4.784 /
-  4.638 / 4.604 against 78.70 / 77.64 / 76.26 / 75.09). So what the window buys is
-  a longer, cleaner segment-mean drift vector — **B5's "sharper is worse" was a
-  noise effect, not a resolution one, and Jennifer's hypothesis stands.**
-
-#### AHE ruled out as the cause
-
-`enhance_contrast_AHE` calls `equalize_adapthist` with a hardcoded
-`kernel_size=[8, 8]` — an 8 px contextual region where skimage's default for a
-512 px frame is 64, i.e. equalization at almost exactly `winsize` 9's scale. Tested
-on CPU over 4 frame pairs x 20 planes (`ahe_vs_winsize_cpu.py`), within-segment
-coherence at `winsize` 9: kernel 8 **0.9306**, 16 0.9072, 32 0.9089, 64 0.9184,
-none 0.9275. **The current kernel is the best of them**, and disabling AHE costs
-`|mean v|` 7.78 -> 5.60 px against a true ~9 px median displacement, so AHE is
-recovering real motion. Not the donut's source; no reason to expose the kernel.
-
-**Caveat on that script: it is not a pipeline proxy.** It computes raw per-pair
-flow, and without `frame_averaging` + EMA the `|mean v|` vs `winsize` relationship
-*inverts* (7.78 -> 6.79 px falling with winsize, against 4.60 -> 4.95 rising in the
-pipeline). It can rank settings that all get identical treatment, such as the AHE
-kernels above. It must not be used to rank window or quality changes.
-
-#### Batch 4: differentiation scale vs integration scale
-
-`poly_n` / `poly_sigma` set the neighborhood of the local quadratic fit; `winsize`
-sets the neighborhood the displacement equations are averaged over. Raising
-`poly_n` should cut noise *without* widening the averaging window — quality at high
-resolution, which is what B5 never tried. Four arms, `[2d]` only, `[3d]` held at
-`flow_l4w25` verbatim:
-
-| run | `winsize` | `poly_n` / `poly_sigma` | `iterations` | |
-|---|---|---|---|---|
-| `flow_w9_p7` | 9 | 7 / 1.5 | 8 | sharpest; `winsize` barely exceeds `poly_n` |
-| `flow_w15_p7` | 15 | 7 / 1.5 | 8 | likeliest winner |
-| `flow_w25_p7` | 25 | 7 / 1.5 | 8 | **control** at the incumbent window |
-| `flow_w15_p7_it20` | 15 | 7 / 1.5 | 20 | + refinement passes |
-
-**The `w25_p7` control is what makes this interpretable**: if `poly_n` 7 helps there
-too, it is a general quality lever and the real comparison becomes clean-sharp vs
-clean-blurry; if it only helps the small windows, noise was indeed what sank B5.
-
-`bash scratch_configs/submit_flow_variants4_nc281_hrt_01_train_t30.sh`.
-
-Hypothesis: "`poly_n` 7 raises within-segment coherence at every `winsize`, and
-lifts `winsize` 15 above the incumbent on `|mean v|` and the <30 px crowding bin.
-If `w25_p7` gains as much as `w15_p7`, the window optimum stays at 25 and B5's
-bracket holds at better quality; if the gain is concentrated at 9 and 15, the
-optimum moves down."
-
-Screen order: within-segment `|mean v|` and coherence, then the <30 px bin, then
-residual std / top-3. Track only what beats `flow_l4w25`.
-
-#### B7 results — quality improves, discrimination does not; the flow axis closes
-
-All four arms' 2D stores scored (3D deliberately not computed for the later arms;
-`vz` borrowed from `flow_l4w25`, whose `[3d]` config they share — verified exact:
-every batch-3 arm with a verbatim `[3d]` section has **bit-identical** 3D flow).
-
-| flow | `win` | `poly_n` | `iters` | coher | `|mean v|` | `mean|v|` | top-1 | **<30 px** |
-|---|---|---|---|---|---|---|---|---|
-| **`flow_l4w25`** | 25 | 5 | 8 | 0.9578 | **4.950** | 5.628 | **78.70** | **75.73** |
-| `flow_w25_p7` | 25 | 7 | 8 | **0.9597** | 4.808 | 5.520 | 78.36 | 75.37 |
-| `flow_w15` | 15 | 5 | 8 | 0.9531 | 4.784 | 5.577 | 77.64 | 74.54 |
-| `flow_w15_p7` | 15 | 7 | 8 | 0.9520 | 4.687 | 5.477 | 77.32 | 74.28 |
-| `flow_w15_p7_it20` | 15 | 7 | 20 | 0.9506 | 4.814 | **5.664** | 76.74 | 73.63 |
-| `flow_w9` | 9 | 5 | 8 | 0.9247 | 4.604 | 5.519 | 75.09 | 71.68 |
-| `flow_w9_p7` | 9 | 7 | 8 | 0.9239 | 4.464 | 5.424 | 74.75 | 71.34 |
-
-**`poly_n` 7 fixes the donut and that does not help.** Radial coherence ratio at
-r = 38 px improves at every window — w25 0.84 -> 0.93, w15 0.70 -> 0.90,
-w9 0.42 -> 0.61 — yet the crowding bin falls uniformly by 0.26-0.36. The reason is
-*how* it cleans: radial `mean|v|` at r = 38-58 drops 0.15/0.10/0.08/0.07 ->
-0.10/0.06/0.04/0.03 at winsize 25, i.e. a larger derivative neighborhood smooths
-incoherent vectors toward zero rather than aligning them. The coherence ratio rises
-because the competition vanishes; the coherent displacement the tracker consumes
-gets shorter. **Noise and signal live at the same spatial scale here, so
-suppressing one suppresses the other.**
-
-**The `w25_p7` control settles the interpretation**: `poly_n` 7's effect is the
-same sign and size at all three windows, so it is a general smoothing lever and not
-a rescue for small windows. The window ordering is untouched inside both `poly_n`
-families, 25 > 15 > 9.
-
-**`iterations` 20 is the worst arm at its window** (73.63 vs `w15`'s 74.54). It
-inflates magnitude rather than refining direction: core radial `mean|v|` 5.83 vs
-4.34 at `w15_p7`, within-segment `mean|v|` the highest of all seven at 5.664, while
-coherence is the lowest of the winsize-15 arms. Overshoot pushes the corrected
-position past the true successor.
-
-**Correction to B7's screening claim.** `|mean v|` ordered the first six flows with
-no inversions, which looked like a usable screen -- `it20` breaks it: 2nd-highest
-`|mean v|` (4.814) but 3rd-worst crowding bin (73.63), because magnitude that
-overshoots is as harmful as magnitude that falls short. **No cheap proxy has
-survived contact with a new arm**: the residual mean failed in B3, `top-1` inverted
-a pair in B4, coherence inverted here, `|mean v|` inverted on `it20`. The
-crowding-bin top-1 is itself ~1 min per flow, so screen on it directly and stop
-looking for something cheaper.
-
-**The flow axis is closed.** `frame_averaging` (B3), `levels` and `pyr_scale`
-(B5, plus the OpenCV 32 px cap), `winsize` (B5, bracketed both ways), the AHE
-kernel (B7 CPU screen) and now `poly_n` / `iterations` have all been measured, and
-**`flow_l4w25` wins every one**. Its TE 0.4930 / AOGM 4963.0 stands as the
-operating point. Nothing from batches 3 or 4 goes to tracking.
-
-Queue is therefore unchanged and back to where B3 left it: `drift_weight` re-check
-on `flow_l4w25` (B1's `dw150` was unbracketed above on TE), then the flat node cost
-(`cohesion_constant`; candidate `cohesion` 0.955 / 0.115 here against 0.977 / 0.082
-at t10), then `spot_sigma` below 1.0 for the 6.8 % non-split floor capping DET.
-B6's two confirmatory tracking runs (`l4w35`, `w15`) are still worth running to
-check the screen against TE in this region.
-
-Note on method, scoped to these arms: exploratory flow arms were submitted 2D-only
-(`do_3d = false`, legal on a 3D movie -- `opticalflow.py` only raises for
-`do_3d = true` on 2D data). Every in-plane screen uses the 2D field alone, and the
-rank screens take `--flow3d=<uid>` to borrow `vz`. A 2D-only flow **cannot be
-tracked** on 3D data, so a winner needs a full 2D+3D re-run first. This does not
-apply if the 3D flow itself is ever the thing being swept.
-
-### B8 — `drift_weight` on `flow_l4w25` (request `t30dw1_20261112-170134`, submitted)
-
-Spec `scratch_configs/sweeps/t30dw1_nc281_hrt_01_train_t30.toml`, five runs at
-`tracking/sweeps/t30dw1/runs/dw{120,150,200,250,300}`. B1 left this axis
-unbracketed above on TE (`dw150` won at the top edge of the swept range), and the
-flow has since moved to `flow_l4w25`, so it is re-checked on the final flow.
-
-`drift_dist` on the `l4w25` candidate graph, read from
-`graph_cache/9ec33567d1688823.pkl`: **mean 13.6775, std 8.2703**, median 11.8145,
-p99 34.2858 um over 64708 edges — essentially unchanged from `flow_base`
-(13.639 / 8.263), because candidate edges are built on **raw** centroids and only
-the flow correction differs. B1's convention therefore transfers exactly: hold the
-edge cost mean at -1284 and vary only the slope,
-`constant = -1284 - weight * 13.6775`.
-
-| weight | constant | cost std | |
-|---|---|---|---|
-| 87 | -2471 | 719 | incumbent, `sweeps/t30flow1/runs/l4w25`, not re-run |
-| 120 | -2925 | 992 | |
-| 150 | -3335 | 1241 | B1's TE winner, previously unbracketed |
-| 200 | -4019 | 1654 | |
-| 250 | -4703 | 2068 | |
-| 300 | -5387 | 2481 | |
-
-All five share the incumbent's seg, flow and `max_children`, so they hit the
-existing candidate-graph cache: ~30 s solve each, no ~20 min graph build. Collect
-with both manifests (`t30flow1` and `t30dw1`) so it is one table.
-
-Hypothesis: "TE turns over inside 120-300, bracketing the axis above. FN nodes stay
-at 43 and `ns_nodes` at 318 throughout, since the weight touches only edge costs;
-the signature of too much weight is `fp_edges` falling while `fn_edges` rises as
-long edges become unaffordable."
-
-#### B8 results — the drift weight is worth more than the entire flow campaign
-
-Ranked TE -> AOGM -> FN nodes. Weight 87 is the incumbent
-`sweeps/t30flow1/runs/l4w25`.
-
-| run | weight | TE | AOGM | TF | purity | TRA | LNK | fn_n | fn_edg | fp_edg |
-|---|---|---|---|---|---|---|---|---|---|---|
-| **`dw300`** | 300 | **0.50631** | **4846.0** | 0.5732 | **0.6037** | 0.9090 | 0.5810 | 43 | 1510 | **523** |
-| `dw150` | 150 | **0.50631** | 4889.0 | 0.5754 | 0.5832 | 0.9082 | 0.5738 | 43 | 1520 | 556 |
-| `dw250` | 250 | 0.50564 | **4846.0** | 0.5729 | 0.5993 | 0.9090 | 0.5810 | 43 | **1508** | 526 |
-| `dw200` | 200 | 0.50496 | 4860.0 | 0.5714 | 0.5905 | 0.9087 | 0.5789 | 43 | 1510 | 537 |
-| `dw120` | 120 | 0.50090 | 4909.5 | 0.5691 | 0.5649 | 0.9078 | 0.5707 | 43 | 1525 | 569 |
-| `l4w25` | 87 | 0.49301 | 4963.0 | 0.5591 | 0.5516 | 0.9068 | 0.5627 | 43 | 1544 | 594 |
-
-- **87 -> 150 is +0.0133 TE and 74 AOGM.** For scale, B3's best flow variant —
-  the yield of four GPU batches and nine flow builds — was +0.0009 TE and 53.5
-  AOGM. **B1's conclusion that "the drift cost scale is a non-issue, flat over the
-  whole range that matters" was wrong**, and wrong for a specific reason: B1 swept
-  87-150 and read the 0.0079 TE spread as noise, when the range simply ended where
-  the gain begins. A flat interior is not evidence of a flat axis when the winner
-  sits on the boundary.
-- **The expected failure signature did not appear.** The hypothesis predicted
-  `fp_edges` falling while `fn_edges` rose as long edges priced themselves out.
-  **Both fell monotonically** (594 -> 523 and 1544 -> 1508): a steeper slope
-  separates long-wrong from short-right without suppressing correct long edges,
-  because the constant compensates. Nothing here marks the turn.
-- **`fn_nodes` is 43 at every weight**, as predicted — the weight touches only edge
-  costs. `ns_nodes` moves 318 -> 319 at weight >= 200, which is the solver picking
-  one different merge-tree node.
-- **`dw150` and `dw300` have identical TE to 8 decimals** (0.50631199) while AOGM,
-  `fn_edges` and `fp_edges` all differ, so the solutions differ and the per-track
-  matched fractions coincide. The whole 150-300 span is 0.0013 TE, at the
-  resolution of solution degeneracy — **do not read that ordering as structure**.
-  AOGM is the metric with a clean monotone trend here (4963 -> 4846).
-- `track_purity` rises monotonically with weight (0.5516 -> 0.6037), the clearest
-  single trend in the table.
-
-**Still unbracketed above on both TE and AOGM**, hence B9.
-
-### B9 — bracketing `drift_weight` above (request `t30dw2_20261112-170606`, submitted)
-
-Spec `scratch_configs/sweeps/t30dw2_nc281_hrt_01_train_t30.toml`, four runs at
-`tracking/sweeps/t30dw2/runs/dw{400,500,700,1000}`, same convention (cost mean held
-at -1284, `constant = -1284 - weight * 13.6775`), deliberately overshooting to 1000
-to find where over-weighting bites.
-
-| weight | constant | cost std |
-|---|---|---|
-| 400 | -6755 | 3308 |
-| 500 | -8123 | 4135 |
-| 700 | -10858 | 5789 |
-| 1000 | -14962 | 8270 |
-
-Cache hits again, ~30 s per solve. Collect the `t30flow1`, `t30dw1` and `t30dw2`
-manifests together.
-
-Hypothesis: "TE turns over below 1000 and the axis brackets. The turn shows up as
-`fn_edges` finally rising while `fp_edges` keeps falling — the signature B8 did not
-produce — because at some slope the constant can no longer keep genuinely long
-correct edges affordable. `fn_nodes` stays 43 throughout."
-
-#### B9 results — the axis brackets, but the two metrics disagree
-
-| weight | 87 | 120 | 150 | 200 | 250 | 300 | 400 | 500 | 700 | 1000 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| TE | 0.49301 | 0.50090 | 0.50631 | 0.50496 | 0.50564 | 0.50631 | 0.50473 | **0.50699** | 0.50518 | 0.50293 |
-| AOGM | 4963.0 | 4909.5 | 4889.0 | 4860.0 | **4846.0** | **4846.0** | 4865.5 | 4854.0 | 4874.0 | 4876.5 |
-| `fn_edges` | 1544 | 1525 | 1520 | 1510 | **1508** | 1510 | 1523 | 1522 | 1532 | 1535 |
-| `fp_edges` | 594 | 569 | 556 | 537 | 526 | 523 | 523 | **513** | 518 | 516 |
-| purity | 0.5516 | 0.5649 | 0.5832 | 0.5905 | 0.5993 | 0.6037 | 0.6092 | 0.6195 | 0.6188 | **0.6197** |
-
-`fn_nodes` is 43 at every weight and `ns_nodes` is 318-319, as predicted — the
-weight touches only edge costs.
-
-- **Both winners are now interior**: TE at 500, AOGM at 250-300. The axis is
-  bracketed; weight 1000 is clearly past useful (TE 0.50293, the worst above 120).
-- **The B9 hypothesis is half-confirmed.** The predicted turn did arrive and it
-  does show as `fn_edges` rising (1508 at 250 -> 1535 at 1000) while `fp_edges`
-  keeps falling (523 -> 516) — exactly the signature B8 failed to produce. But TE
-  turned over well before 1000 and not cleanly.
-- **TE does not form a curve.** Over 150-1000 it oscillates inside a 0.004 band
-  (150 high, 200 dip, 300 high, 400 dip, 500 high, 700 dip), while AOGM traces a
-  clean shallow basin. The runs are deterministic — identical cached graph, Gurobi
-  — so this is **genuine discrete sensitivity of the ILP solution to the weight,
-  not run-to-run noise**. The practical consequence is that the argmax of TE over a
-  coarse grid is not trustworthy on its own: `dw500` beats `dw300` by 0.0007 TE
-  while losing 8 AOGM.
-- **`track_purity` and `fp_edges` improve monotonically well past the TE optimum**
-  (purity 0.5516 -> 0.6197, `fp_edges` 594 -> 513), so a high weight buys precision
-  at the cost of recall. TE is the metric that balances them, and it says the trade
-  stops paying somewhere around 300-500.
-
-### B10 — filling in around the optimum (request `t30dw3_20261112-170835`)
-
-`scratch_configs/sweeps/t30dw3_nc281_hrt_01_train_t30.toml`, weights 350 / 450 /
-550 / 600 (constants -6071 / -7439 / -8807 / -9490), same cost-mean convention,
-cache hits. Fills the 300-400 gap and both sides of the TE peak.
-
-Hypothesis: "`dw500` is a single-point spike, not a plateau — 450, 550 and 600 will
-land near 0.5050, below `dw500`'s 0.50699, and the defensible operating point is
-then the AOGM basin at 250-300 rather than the TE argmax. If instead 450-600 all
-sit near 0.5070, the plateau is real and the operating point moves to ~500."
-
-#### B10 + B11 results — the axis is a STAIRCASE, and the optimum is a real plateau
-
-B10 (350/450/550/600) made `dw500` look like a single-point spike: 450 -> 0.50428,
-500 -> 0.50699, 550 -> 0.50541, with 450 and 550 both below `dw300`. B11 stepped
-finely around it (475/490/510/525) to test whether it was a knife edge.
-
-| weight | 450 | 475 | **490** | **500** | **510** | **525** | 550 | 600 |
-|---|---|---|---|---|---|---|---|---|
-| TE | 0.50428 | 0.50361 | **0.50699** | **0.50699** | **0.50699** | **0.50699** | 0.50541 | 0.50586 |
-| AOGM | 4865.5 | 4865.0 | **4854.0** | **4854.0** | **4854.0** | **4854.0** | 4863.0 | 4860.5 |
-
-**Verdict: knife-edge hypothesis falsified.** `dw490`, `dw500`, `dw510` and `dw525`
-are **identical on every metric** (TE, AOGM, TF, purity, TRA, LNK, `fn_edges` 1522,
-`fp_edges` 513) — the ILP returns the *same solution* across that whole span, which
-is at least 35 weight units wide, bounded by different solutions at 475 and 550.
-
-**This explains the apparent jaggedness of the whole axis.** The ILP solution is
-*piecewise constant* in `drift_weight`, flipping at thresholds, so TE vs weight is a
-staircase of distinct solutions rather than a curve. What looked like noise over
-150-700 is a sequence of genuinely different optima, each stable over an interval.
-Two consequences:
-
-- A coarse grid can land anywhere on a step, so **neighbouring grid points
-  disagreeing is not evidence of noise** -- it means a step boundary lies between
-  them. B10's reading of `dw500` as a spike was wrong for exactly this reason: 450
-  and 550 sit on *different steps*, not on the shoulders of a peak.
-- Conversely, identical metrics at adjacent weights is the signature of one step,
-  and is the right robustness test for an operating point.
-
-Note `dw250` and `dw300` share AOGM 4846.0 but differ in TE, `fn_edges` and
-`fp_edges`, so they are **different** solutions that coincidentally tie on AOGM --
-not one step.
-
-#### Operating point: `drift_weight = 500`, `drift_constant = -8123`
-
-Chosen on this dataset's rule (TE -> AOGM -> FN nodes) and robust: the TE optimum
-0.50699 holds unchanged over 490-525, so it survives a +-5 % perturbation of the
-weight. It concedes 8 AOGM to the 250-300 basin (4854 vs 4846, 0.16 %), which the
-ranking rule resolves in TE's favour.
-
-**Total gain over the B3 operating point (weight 87): TE 0.49301 -> 0.50699
-(+0.0140) and AOGM 4963.0 -> 4854.0 (-109).** For scale, the entire flow campaign
-(batches 3 and 4, nine flow variants, two GPU batches) yielded +0.0009 TE and
--53.5 AOGM. **One ILP weight was worth ~15x the flow work.**
-
-#### Axis exhausted — 18 weights, 87 to 1000
-
-`fn_nodes` is 43 at every single weight and `ns_nodes` 318-319, confirming
-throughout that `drift_weight` touches only edge costs; detection stays at the
-segmentation ceiling. `track_purity` and `fp_edges` improve monotonically well past
-the TE optimum (0.5516 -> 0.6197, 594 -> 513), so high weight buys precision at the
-cost of recall and TE is what adjudicates. Weight 1000 is clearly past useful.
-
-**Not swept, and the natural next lever: the edge cost MEAN.** Every round from B1
-through B11 held it at -1284, inherited from the t10 operating point, and varied
-only the slope. That is now the obvious untested direction on this cost, but it is a
-different axis and was deliberately left alone here.
-
-**Also worth a re-check, cheaply:** `max_children` was bracketed in B2 at weight 87
-on `flow_base` (optimum 12-15). Both the flow and the weight have moved a long way
-since, and k interacts with the drift cost directly -- it decides which edges are
-candidates at all. One run each at k = 12 and k = 20 at the new operating point
-would confirm 15 still holds. Each is a fresh graph-cache key, so ~20 min per run.
-
-#### B12 results — the inherited cost mean was already right; the drift cost closes
-
-At `drift_weight = 500`, varying only `drift_constant` (area and intensity costs are
-**off** on this dataset — the solver logs "Skipping area cost" / "Skipping intensity
-cost" — and the three edge constants are degenerate, so `drift_constant` alone is
-the offset).
-
-| run | constant | cost mean | in cost std | TE | AOGM | purity | fn_edg | fp_edg |
-|---|---|---|---|---|---|---|---|---|
-| **`dw500`** | -8123 | **-1284** | **-0.311** | **0.50699** | 4854.0 | 0.6195 | 1522 | 513 |
-| `cm3700` | -10539 | -3700 | -0.895 | 0.50609 | 4856.0 | 0.5885 | 1508 | 536 |
-| `cm2500` | -9339 | -2500 | -0.605 | 0.50586 | 4850.0 | 0.6011 | 1510 | 527 |
-| `cm5000` | -11839 | -5000 | -1.209 | 0.50383 | 4909.5 | 0.5739 | 1525 | 564 |
-| `cm600` | -7439 | -600 | -0.145 | 0.50068 | 4893.0 | 0.6166 | 1542 | 522 |
-| `cm7000` | -13839 | -7000 | -1.693 | 0.49369 | 4948.5 | 0.5524 | 1537 | 585 |
-
-- **Nothing beat the inherited -1284**, and it is interior (-600 worse above, -2500
-  worse below), so the t10 value was already correct and the axis is bracketed.
-- **Huh7's edge-cost depth does not transfer.** `cm3700` sits exactly at Huh7's
-  hand-tuned -0.895 edge-std, the depth that explained Huh7's SSVM linking deficit,
-  and it *loses* 0.0009 TE here. That heuristic is dataset-specific, not a rule.
-- `fn_nodes` is 43 at every mean, as everywhere else on this dataset.
-- Going deeper does lower `fn_edges` (1522 -> 1508 at -3700) but raises `fp_edges`
-  (513 -> 536), and TE prices that trade as not worth taking.
-
-**The drift cost is now fully explored** — slope over 18 values (B8-B11) and mean
-over 6 (B12) — and the operating point stands at `drift_weight = 500`,
-`drift_constant = -8123`, TE 0.50699 / AOGM 4854.0.
-
-### B13 — SSVM regularizer calibration (prepared, needs a bsub)
-
-Config `scratch_configs/ssvm/NC281-high-resT/01_train_t30/ssvm_regsweep.toml`,
-submit script `scratch_configs/submit_ssvm_regsweep_nc281_hrt_01_train_t30.sh`.
-
-`ssvm_reg` is not portable: on Huh7 the 0.1 default was the entire apparent SSVM
-deficit (TRA 0.9508 / LNK 0.8707 at 0.1 vs 0.9653 / 0.9746 on the 0.0261-0.0147
-plateau), so it is calibrated per dataset before any SSVM result here means
-anything. 19-value twelfth-decade grid, 0.1 down to 0.00316, ranked on
-`target_effectiveness` (the script's default and this dataset's metric). Fits land
-in `<D>/ssvm/sweeps/t30regsweep/`.
-
-- **One job by design** — `sweep_ssvm_reg.py` builds the graph, GT and
-  candidate<->GT overlaps once and reuses them across the grid. It therefore
-  **cannot go through the sweep watcher**, which only accepts `launch_sweep` specs,
-  so it is a hand-over script. The job chains fit -> `run_evals.py` -> `--collect`.
-- **`ablate_curvature = true` is required, not optional.** The fit path adds every
-  cost not excluded by its `ablate_*` flag, and this graph has **893,875 edge pairs
-  through a node** at `max_children = 15` — 4.3x the 208k that already made a single
-  Huh7 loss-augmented solve exceed 10 min. Curvature is off in the operating point
-  anyway.
-- Inputs are the B11/B12 operating point (seg `otsu_ss1.0_os1.0`, flow
-  `flow_l4w25`, `max_children` 15); every cost weight/constant is 0, since the fit
-  learns them and those keys only declare which features exist.
-- **Area and intensity are ON for this fit** (Jennifer, 2026-11-12), to learn
-  whether they carry usable signal; they are off in the tracking operating point.
-  No config change was needed: under `force_all` the fit includes every cost whose
-  `ablate_*` flag is unset, so the `*_weight = 0.0` lines are placeholders the fit
-  overwrites, and `area_diff` / `intensity_diff` already exist on all 64,708
-  candidate edges regardless of whether their cost is active. The config now says so
-  explicitly, because those zeros read as "off" to anyone who does not know the
-  `force_all` semantics.
-- **Pre-read on whether they can discriminate** (repo screen: `std/mean` < 0.3
-  discriminates poorly), from the cached candidate graph:
-
-  | attribute | mean | std | std/mean | weight for cost std 1000 |
-  |---|---|---|---|---|
-  | `intensity_diff` | 37.97 | 31.35 | **0.826** | 32 |
-  | `area_diff` | 0.643 | 0.484 | **0.753** | 2067 |
-  | `drift_dist` | 13.68 | 8.27 | 0.605 | 121 |
-  | `adhesion` | 0.760 | 0.351 | 0.461 | 2852 |
-  | `cohesion` | 0.955 | 0.115 | **0.121** | 8675 |
-
-  Area and intensity both have *more* spread than drift, so they clear the screen
-  comfortably. Spread is necessary and not sufficient — it says the feature varies,
-  not that it varies in a way that separates correct links from wrong ones, which is
-  what the learned weights will answer. **Judge the fit's output by
-  weight x attribute std (the cost std), not by the raw weights.**
-- **Incidental: `cohesion` fails the same screen** (std/mean 0.121, median exactly
-  1.0 — most candidates are fragments) yet is one of only two active costs in the
-  operating point. At weight -500 its raw cost std is **58 against drift's 4135**,
-  ~70x weaker; the `num_leaves` scaling lifts that somewhat but not to parity. The
-  node cost may be doing very little work here, which is directly testable by zeroing
-  it and is already queued as "the flat node cost".
-- Config validated as far as is possible without running: `check_gt_amount_config`
-  passes, `resolve_inputs` resolves, all five input paths exist, and
-  `selection_metric` is a recognized key. Note the fit path does **not** run
-  `validate_tracking_config`, which is why `ssvm_*` / `gt_tracks` / `gt_seg` are
-  legal here; this config uses the current `z_flow_min_confidence` keys rather than
-  the retired `z_flow_conf_threshold` that Huh7's converted config still carries.
-
-### B14 — `max_children` re-checked at the new operating point: the optimum MOVED
-
-Two single-run sweeps (`t30mcr12`, `t30mcr20`) at drift 500 / -8123 on
-`flow_l4w25`; k = 15 is `sweeps/t30dw2/runs/dw500`, not re-run. Costs held fixed
-across k as in B2, so k is not confounded with the cost scale.
-
-| run | k | TE | AOGM | TF | purity | TRA | LNK | fn_n | ns | fn_edg | fp_edg |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| **`mc20`** | 20 | **0.50992** | 4859.0 | **0.5760** | **0.6221** | 0.9088 | 0.5791 | 43 | 319 | 1524 | 515 |
-| `mc15` | 15 | 0.50699 | **4854.0** | 0.5744 | 0.6195 | 0.9089 | 0.5798 | 43 | 319 | 1522 | 513 |
-| `mc12` | 12 | 0.50586 | **4854.0** | 0.5734 | 0.6197 | 0.9089 | 0.5798 | 43 | 319 | 1522 | 513 |
-
-**The k optimum is not where B2 left it.** At weight 87 on `flow_base`, B2 measured
-k = 20 as *worse* than 15 (TE 0.4865 vs 0.4921) and closed the axis at 12-15. At
-weight 500 on `flow_l4w25`, k = 20 is *better* (+0.0029 TE over 15). B2's mechanism
-explains it: extra candidates buy back never-candidate true links while handing the
-solver more ways to be wrong, and a 5.7x stronger drift slope prices wrong long
-edges far higher, so the solver can now afford a candidate set that previously hurt
-it. **This is a worked example of why a closed axis reopens when an interacting
-parameter moves a long way** — B2's conclusion was correct for its operating point
-and wrong for this one.
-
-- `fn_nodes` 43 and `ns_nodes` 319 at every k, as in B2 — k touches only candidate
-  edges, detection stays at the segmentation ceiling.
-- `mc12` and `mc15` share AOGM (4854.0), `fn_edges` (1522) and `fp_edges` (513) but
-  differ in TE, TF and purity, so the solutions differ in *which* edges are chosen,
-  not how many.
-- AOGM mildly prefers 15 (4854.0 vs 4859.0) while TE prefers 20; the ranking rule
-  resolves that in TE's favour, and the TE gap (0.0029) is well outside the
-  degeneracy band seen on the drift axis (~0.001).
-
-### B15 — bracketing `max_children` above (requests `t30mcr25_20261112-184236`, `t30mcr30_20261112-184238`)
-
-k = 20 sits at the top edge of {12, 15, 20}, so the re-check is unfinished.
-`scratch_configs/sweeps/t30mcr{25,30}_nc281_hrt_01_train_t30.toml`, same held costs.
-Candidate edges grow about linearly with k (64708 at 15, ~81k at 20), so ~120k at
-30; the solve stays ~30 s but each k is a fresh graph-cache key, ~20 min of build.
-
-Hypothesis: "TE turns over by k = 30. The B2 trade still governs, just at a higher
-balance point, so never-candidate FN edges keep falling while ILP-rejected ones keep
-rising; `fn_nodes` stays 43. If TE is still climbing at 30, the candidate set is no
-longer the binding constraint at this drift weight and the axis should be left wide
-rather than pushed further, since graph build time grows with k."
-
-#### B15 results — `max_children` saturates; operating point moves to k = 25
-
-| run | k | cand. edges | TE | AOGM | TF | purity | fn_n | fn_edg | fp_edg |
-|---|---|---|---|---|---|---|---|---|---|
-| **`mc25`** | 25 | 94433 | **0.51014** | **4853.5** | 0.5761 | 0.6202 | 43 | 1521 | 514 |
-| `mc30` | 30 | 105410 | **0.51014** | **4853.5** | 0.5761 | 0.6202 | 43 | 1521 | 514 |
-| `mc20` | 20 | 81045 | 0.50992 | 4859.0 | 0.5760 | **0.6221** | 43 | 1524 | 515 |
-| `mc15` | 15 | 64708 | 0.50699 | 4854.0 | 0.5744 | 0.6195 | 43 | 1522 | 513 |
-| `mc12` | 12 | ~53600 | 0.50586 | 4854.0 | 0.5734 | 0.6197 | 43 | 1522 | 513 |
-
-**k = 25 and k = 30 return the identical solution** — every metric and both edge
-counts match exactly — so the ~11,000 extra candidate edges between them change
-nothing. The axis is **exhausted by saturation rather than by turning over**: at
-this drift weight the solver rejects the extra candidates consistently, which is
-the expected end state given B1 found only 19 of 4436 GT edges were never
-candidates already at k = 15. There is nothing above 25 to find, so k = 40 was not
-run.
-
-**Operating point: `max_children = 25`** — identical result to 30 on a 10 % smaller
-graph (94433 vs 105410 candidate edges), so it is the cheaper of the two tied
-points. Against k = 15 it is +0.0032 TE for ~46 % more candidate edges, i.e. a
-longer graph build per run from here on.
-
-`fn_nodes` is 43 at every k from 12 to 30, as in B2 and B14.
-
-**Current operating point for `01_train_t30`** (seg `otsu_ss1.0_os1.0`, flow
-`flow_l4w25`): `drift_weight = 500`, `drift_constant = -8123`,
-`cohesion_weight = -500`, `cohesion_constant = 450`, adhesion 0,
-`appear = disappear = 0`, `max_children = 25`, `max_edge_distance = 35`,
-`size_threshold = 0`, `divisions = false`. **TE 0.51014 / AOGM 4853.5**, against the
-B3 starting point of TE 0.49301 / AOGM 4963.0 — **+0.0171 TE and -109.5 AOGM in one
-session**, almost all of it from the drift weight (+0.0140) and `max_children`
-(+0.0032), with the whole flow campaign contributing +0.0009.
-
-**Lesson recorded for the rest of this campaign:** the drift weight moved by 5.7x,
-and that reopened `max_children`, an axis B2 had closed. Any axis tuned at weight 87
-is potentially stale. Still untouched at the new operating point: the flat node cost
-(`cohesion_constant`), `size_threshold`, `max_edge_distance`, and `appear`/
-`disappear` — all of which were inherited from t10 or set at the old weight.
-
-#### B13 results — SSVM BEATS hand-tuning once `ssvm_reg` is calibrated
-
-19 fits, all `status = "ok"`, `n_labeled = 69859`. Scored against `gt/manual` with
-the CTC matcher, at `max_children = 15`.
-
-| `ssvm_reg` | TE | purity | | `ssvm_reg` | TE | AOGM | purity | fp_edg |
-|---|---|---|---|---|---|---|---|---|
-| 0.1000 | 0.41659 | 0.7703 | | 0.00681 | 0.51217 | 4826.0 | 0.7015 | 419 |
-| 0.0464 | 0.43756 | 0.7321 | | 0.00562 | 0.51195 | 4816.0 | 0.6996 | 429 |
-| 0.0316 | 0.45830 | 0.7223 | | 0.00464 | 0.51916 | 4820.5 | 0.6921 | 439 |
-| 0.0215 | 0.47904 | 0.7218 | | 0.00383 | 0.51961 | 4803.0 | 0.6928 | 432 |
-| 0.0147 | 0.49301 | 0.7167 | | **0.00316** | **0.52187** | 4804.5 | 0.6889 | 433 |
-| 0.0100 | 0.50090 | 0.7011 | | hand-tuned k=25 | 0.51014 | 4853.5 | 0.6202 | 514 |
-
-**The best fit dominates the hand-tuned operating point on every metric**: TE
-0.52187 vs 0.51014 (+0.0117), AOGM 4804.5 vs 4853.5 (-49), TF 0.5905 vs 0.5761,
-purity 0.6889 vs 0.6202 (+0.069), `fn_edges` 1513 vs 1521, `fp_edges` 433 vs 514
-(-81). And it does so at **`max_children` 15**, where the hand-tuned point needs 25.
-`fn_nodes` is 43 in every fit, as everywhere on this dataset.
-
-- **The 0.1 default is badly over-regularized here too** (TE 0.41659, -0.105 against
-  the best fit) — the third dataset after Huh7 and NC281-sparse where it is far from
-  right. Treat 0.1 as a placeholder, never a default to run with.
-- **This is the first dataset in the project where SSVM beats hand-tuning.** On
-  MDA231 the fit lost badly on LNK; on Huh7 calibration brought it to parity on 01
-  but it lost linking on held-out 02. Here it wins outright on train. **The held-out
-  question is open and matters** — Huh7's lesson is that a fit can match on the
-  fitting split and lose linking when transferred.
-- **`track_purity` falls monotonically as the regularizer weakens** (0.7703 ->
-  0.6889) while TE rises, so the fit trades purity for coverage across the grid —
-  yet even its *least* pure fit is far purer than hand-tuning (0.6889 vs 0.6202).
-- **Area and intensity:** learned weights are non-zero but roughly an order of
-  magnitude below drift throughout (preliminary — see the scaling caveat below).
-  Suggestive that neither carries much signal on this dataset, but not yet settled.
-
-**Caveat on reading the learned weights.** structsvm is pinned to the
-`scale-features-and-costs` SHA and it is **not verified** whether motile un-scales
-the weights before writing `learned_weights.toml`. Until that is checked, the
-learned weights must NOT be converted to the hand-tuned cost-std scale (weight x raw
-attribute std) or compared with the hand-tuned 4135/58 — the naive conversion gives
-drift ~1-3, which is three orders of magnitude off and is more likely an artifact of
-the comparison than a real finding. `solve_many_weights.py` solves with learned
-weights through `run_tracking.py`'s own path and would settle it in one run.
-
-**Not finished: the winner is at the bottom edge**, with TE monotone all the way down
-and no turnover — the same thing the script's `DEFAULT_REGS` comment records
-happening on the dataset it was built for.
-
-### B16 — lower extension (prepared, needs a bsub)
-
-`scratch_configs/ssvm/NC281-high-resT/01_train_t30/ssvm_regsweep_lo.toml` plus
-`scratch_configs/submit_ssvm_regsweep_lo_nc281_hrt_01_train_t30.sh`. Continues the
-twelfth-decade spacing one decade lower: 0.00261 down to 0.000316, i.e. effective
-reg 182 down to 22 against 220.8 at the current winner.
-
-**New `regsweep_id` (`t30regsweep_lo`) on purpose:** the token index defines the run
-directory, so re-running a different grid under `t30regsweep` would silently repoint
-the existing `r00..r18` at different regularizers. The grid is set with
-`ssvm_reg_sweep`, which the script reads in preference to `DEFAULT_REGS`, so no code
-change is needed.
-
-Hypothesis: "TE turns over inside 0.00261-0.000316, bracketing the optimum. The risk
-at these weak regularizers is the bundle method failing to converge within
-`ssvm_max_iter = 100`, so check `status` per row and do not select a fit that did
-not converge."
-
-#### B16 results — TE brackets at reg 0.000383, but the low-reg fits buy TE with detections
-
-The two sweeps share everything but the grid and `regsweep_id`, so the 31 fits read
-as one curve. All report `status = "ok"` — no convergence failures even at the
-weakest regularizers.
-
-| token | reg | TE | AOGM | **fn_n** | ns | fn_edg | fp_edg | purity |
-|---|---|---|---|---|---|---|---|---|
-| `r17` hi | 0.00383 | 0.51961 | **4803.0** | **43** | 327 | 1516 | 432 | 0.6928 |
-| `r18` hi | 0.00316 | 0.52187 | 4804.5 | **43** | 328 | 1513 | 433 | 0.6889 |
-| `r00` lo | 0.00261 | 0.52096 | 5031.0 | 65 | 329 | 1514 | 437 | 0.6829 |
-| `r04` lo | 0.00121 | 0.52818 | 5121.5 | 72 | 339 | 1499 | 434 | 0.6634 |
-| `r09` lo | 0.000464 | 0.53922 | 5179.0 | 73 | 352 | 1488 | 434 | 0.6489 |
-| **`r10` lo** | 0.000383 | **0.54103** | 5211.0 | 74 | 358 | 1488 | 426 | 0.6439 |
-| `r11` lo | 0.000316 | 0.53674 | 5320.5 | 79 | 364 | 1505 | 430 | 0.6378 |
-| hand-tuned k=25 | — | 0.51014 | 4853.5 | 43 | 319 | 1521 | 514 | 0.6202 |
-
-**TE brackets**: the optimum is `r10` (reg 0.000383), interior between 0.000464
-(0.53922) and 0.000316 (0.53674). The axis is closed on TE.
-
-**But AOGM runs the other way below reg ~0.003, and `fn_nodes` is why.** It rises
-**43 -> 79**. That number had been pinned at 43 through every tracking sweep in this
-campaign because 43 *is* the floor — B1 decomposed it as 1 segmentation miss, 0
-solver misses, 42 CTC non-split matcher misses. So these fits are not sitting on a
-ceiling, they are **adding up to 36 solver-caused detection misses**. At AOGM's
-weights (10 per FN node, 5 per NS) the extra FN nodes and the NS rise (328 -> 364)
-account for the whole ~+400. `fn_edges` meanwhile *falls* (1513 -> 1488): the fit is
-trading detections for track continuity, and TE — a per-GT-track matched fraction —
-rewards exactly that trade while AOGM punishes it.
-
-**Recommended operating point: reg 0.00383-0.00316 (`r17`/`r18`), not the TE
-argmax.** There the fit dominates hand-tuning on *every* axis at once — TE 0.51961
-vs 0.51014, AOGM 4803.0 vs 4853.5, purity 0.6928 vs 0.6202, `fp_edges` 432 vs 514 —
-with `fn_nodes` still at the 43 floor. `r10` buys +0.019 TE over `r18` for 31 more
-missed cells and +406 AOGM.
-
-**This exposes a gap in the ranking rule.** TE -> AOGM -> FN nodes was set
-(2026-11-11) when `fn_nodes` was invariant at 43, so the third criterion never bound
-and the ordering was never tested against a conflict. Read literally it selects
-`r10` and accepts a near-doubling of detection misses. If that is not the intent, the
-rule needs a **floor on `fn_nodes`** (e.g. "no solver-added detection misses above
-the segmentation ceiling") rather than a tie-break. **Jennifer's call — flagged, not
-assumed**, and the recommendation above is held at `r17`/`r18` pending it.
-
-**Still open on the SSVM side:**
-- **The fits are on the `max_children` = 15 graph** (64708 edges), because the config
-  predates B14/B15 moving the operating point to 25 (94433). That makes the result
-  *stronger* — the fit wins from a smaller candidate set — but the fit has not been
-  given the better graph. One re-fit at k = 25 at the chosen reg would settle it, and
-  it must use `ssvm_reg_normalize = true`: `n_labeled` grows with k, so the same
-  `ssvm_reg` is a stronger effective regularizer on the bigger graph.
-- **Held-out transfer is untested.** This is the first dataset in the project where
-  SSVM beats hand-tuning on the fitting split; Huh7's lesson is that train parity can
-  still lose linking on transfer.
-- **The learned-weight scaling question** (see B13) is unresolved, so area/intensity
-  remain "non-zero but about an order of magnitude below drift" and nothing stronger.
-
-### B17 — SSVM fits on the k = 25 graph (prepared, needs a bsub)
-
-`scratch_configs/ssvm/NC281-high-resT/01_train_t30/ssvm_regsweep_k25.toml` +
-`scratch_configs/submit_ssvm_regsweep_k25_nc281_hrt_01_train_t30.sh`.
-`regsweep_id = "t30regsweep_k25"` (new id, so the k = 15 runs are not renumbered).
-
-B13/B16 ran at `max_children` = 15 because the config predated B14/B15 moving the
-operating point to 25. The fit beat hand-tuning from that smaller candidate set, so
-the question is whether the better graph helps it further: k = 25 bought hand-tuning
-+0.0032 TE, and the fit was already the more precise of the two (`fp_edges` 432 vs
-514), so extra candidates may cost it less than they cost hand-tuning.
-
-**The grid is set in EFFECTIVE-reg terms, not in `ssvm_reg`.** Effective reg is
-`ssvm_reg x n_labeled`, and `n_labeled` is labeled nodes + edges: 69859 at k = 15
-(5151 + 64708), expected **99584** at k = 25 (5151 + 94433). The same `ssvm_reg`
-therefore regularizes ~43 % harder on the bigger graph, and comparing the sweeps at
-equal `ssvm_reg` would confound k with regularization strength.
-
-**`ssvm_reg_normalize` does not do this for us.** It appears in `SWEEP_KEYS` but is
-only implemented in `run_gt_amount_experiment.py` (stage 2); `sweep_ssvm_reg.py`
-reads `ssvm_reg_sweep` / `DEFAULT_REGS` and nothing else, so the normalization is
-done by hand in the grid. Worth knowing before anyone reaches for that key in a
-stage-1 sweep.
-
-| effective reg | `ssvm_reg` (k=25) | equivalent `ssvm_reg` at k=15 |
-|---|---|---|
-| 600 | 0.006025 | 0.00859 |
-| 500 | 0.005021 | 0.00716 |
-| 400 | 0.004017 | 0.00573 |
-| 320 | 0.003213 | 0.00458 |
-| 260 | 0.002611 | 0.00372 |
-| **221** | **0.002219** | **0.00316** |
-| 180 | 0.001808 | 0.00258 |
-| 150 | 0.001506 | 0.00215 |
-| 120 | 0.001205 | 0.00172 |
-
-221 is both the k = 15 winner's effective reg and the point where the FN-node floor
-began to bind there, so the grid brackets it on both sides. If the summary's
-`n_labeled` is not 99584, recompute the effective values from it before comparing
-the sweeps.
-
-Hypothesis: "the FN-node floor binds inside this grid, as it did at k = 15 (43 held
-down to effective 221, then 65 at 182). Under the amended ranking rule the winner is
-the best-TE fit still at `fn_nodes` = 43, so **read `fn_nodes` per row before TE**.
-The extra candidates help the fit more than they helped hand-tuning, so the best
-eligible k = 25 fit beats the k = 15 best (TE 0.51961 / AOGM 4803.0) — but if the
-floor binds at a *higher* effective reg here, the bigger candidate set is costing
-detections and k = 15 stays the better graph for fitting."
-
----
-
-## 2026-11-12 — MHAT vs HOCT vs TrackMate, point matcher (first evals under the new rule)
-
-Figure spec `Y:\jennifer\mhat\scratch_configs\evaluation\mhat_vs_competitor_nc281_hrt_t30.toml`
-→ `<D>/figures/mhat_vs_competitor_nc281_hrt_t30.png` (rendered by
-`mhat_vs_competitor_nk_cells.py`). All evals are `manual_point5_basic+f1_aogm+track_overlap_*`.
-
-TrackMate (`tracking/trackmate`, 8.1.6): 3D LoG radius 6 px / threshold 31.3,
-uncalibrated (voxel depth 1, so the "sphere" is 6 slices = 16.8 um tall), sparse LAP
-linking max 75 px (~ MHAT's 35 um = 76.5 px in xy), no gap closing. Converted by
-`trackmate_to_geff.py` (points only; 17 untracked spots dropped). Position check: median
-offset to the nearest GT node is ~0 on every axis, so no conversion error; 87 % of its
-spots are within 5 um of a GT node (MHAT/HOCT 99.7 %).
-
-| run | TE | AOGM | Det FN | Det FP | Node R | Edge R | TF | purity | (CTC TE / AOGM) |
-|---|---|---|---|---|---|---|---|---|---|
-| **MHAT SSVM `r18`** | **0.5002** | **6389.0** | 387 | 17 | 0.9170 | 0.7250 | 0.5590 | 0.6620 | 0.5219 / 4804.5 |
-| MHAT SSVM `r17` | 0.4973 | 6387.5 | 386 | 17 | 0.9172 | 0.7234 | 0.5571 | 0.6645 | 0.5196 / 4803.0 |
-| MHAT hand-tuned `mc25` | 0.4878 | 6449.5 | 377 | 17 | 0.9191 | 0.7184 | 0.5435 | 0.5964 | 0.5101 / 4853.5 |
-| HOCT `t30tune1/b4_dt1_tta4` | 0.4624 | 6751.0 | 376 | 17 | 0.9193 | 0.6930 | 0.5065 | 0.5328 | 0.4777 / 5142.0 |
-| TrackMate | 0.2809 | 18385.0 | 1292 | 508 | 0.7227 | 0.4202 | 0.3255 | 0.3375 | — |
-
-- **The MHAT ranking survives the switch** (r18 > r17 > mc25 on TE), so `r18` is the
-  figure's "Ours". The FN-node floor is not yet re-derived under the point matcher, so
-  r18's eligibility is assumed from its CTC result (`fn_nodes` 43), not re-checked.
-- **HOCT's tuning sweep (`t30tune1`) was ranked under the CTC matcher**;
-  `b4_dt1_tta4` is plotted as instructed, but its CTC runners-up
-  (`b4_dt1_tta4_bias07`, TE 0.4806 vs 0.4777) were not re-scored, so it is not
-  known to be HOCT's best under the point matcher. The automatic HOCT evals should
-  switch to the point config too.
-- **Update (Jennifer, same day): the figure's HOCT bar is now `t30tune1/b5_k10`**
-  (`n_neighbors` 10, `edge_bias` 0.7, tta 4, `max_delta_t` 1), using HOCT's own
-  point eval `manual_basic+f1_aogm+track_overlap_2026-11-12_17-27-08` (same settings:
-  point, 5 um, no `gt_seg`): **TE 0.4696, Det FN 376, AOGM 6743.5.** MHAT `r18` still
-  leads on TE (+0.031) and AOGM (-354.5); HOCT has 11 fewer FN detections.
-- **Caveat for the text:** the GT was seeded from MHAT's `otsu_ss1.0_os1.0`
-  segmentation, and HOCT runs on the same fragments, so both sit ~0.08 um from GT
-  centroids, while TrackMate's own LoG centroids sit 0.64 um away (median). At a 5 um
-  threshold that hardly matters for matching, but it is a home-ground advantage in
-  detection that TrackMate doesn't share.
-
----
-
-## 2026-11-13 — the SSVM reg sweeps re-scored under the point matcher (5 um)
-
-**Both sweeps were evaluated with the CTC matcher.** `ssvm_regsweep.toml` and
-`ssvm_regsweep_lo.toml` both set `eval_matcher = "ctc"` /
-`eval_metrics = ["ctc", "f1_aogm", "track_overlap"]`, every generated eval config in
-both sweeps reads `matcher = "ctc"`, and every eval directory is named
-`*_ctc+f1_aogm+track_overlap_*`. So the whole B16 table above — including the
-`fn_nodes` 43 -> 79 argument — is CTC-matched. Only 5 of the 31 fits (`r14`-`r18` of
-the first sweep) had ever been scored with the point matcher, as one-offs for the
-competitor figure; `t30regsweep_lo` had none.
-
-All 31 fits are now scored at point / 5 um, the dataset's matcher since 2026-11-12
-(`manual_point5_basic+f1_aogm+track_overlap_2026-11-13_10-*`, 29 new + the 2 existing
-reused). Configs in
-`scratch_configs/evaluation/t30regsweep_point5/`; no `gt_seg` and diagnostics off,
-copied verbatim from the canonical `manual_point5` evals. The solutions were not
-refit — only re-scored.
-
-**The `fn_nodes` floor has no counterpart here, as expected.** On `r18` the same
-solution reads `fn_nodes` 43 / `ns_nodes` 328 under CTC and `fn_nodes` 387 /
-`ns_nodes` 0 under the point matcher: the 42 CTC non-split matcher misses move out of
-`ns_nodes` and into the detection count. Dropping the gate follows from the switch.
-
-**But the trade the gate was catching is still there — it just shows up in AOGM.**
-Across the 31 fits, as the regularizer weakens, Detection FN rises monotonically
-**384 -> 467**, Detection FP falls 16 -> 10 and Edge Recall rises 0.6468 -> 0.7351.
-The fit buys track continuity with detections at every step of the grid, exactly as
-it did under CTC.
-
-| token | reg | TE (pt) | AOGM | Det FN | Det FP | fn_edg | fp_edg | purity | TE (ctc) |
-|---|---|---|---|---|---|---|---|---|---|
-| `r11` hi | 0.0121 | 0.47430 | 6446.5 | **384** | 16 | 1295 | 648 | 0.6768 | 0.49820 |
-| `r17` hi | 0.00383 | 0.49729 | **6387.5** | 386 | 17 | 1227 | 670 | 0.6645 | 0.51961 |
-| `r18` hi | 0.00316 | 0.50023 | 6389.0 | 387 | 17 | 1220 | 672 | 0.6620 | 0.52187 |
-| `r07` lo | 0.000681 | 0.51060 | 6860.5 | 437 | 11 | 1195 | 687 | 0.6308 | 0.53291 |
-| **`r09` lo** | 0.000464 | **0.51668** | 6942.5 | 446 | 10 | 1187 | 692 | 0.6233 | 0.53922 |
-| `r10` lo | 0.000383 | 0.51646 | 6993.5 | 454 | 10 | 1175 | 681 | 0.6171 | **0.54103** |
-| `r11` lo | 0.000316 | 0.51465 | 7160.0 | 467 | 10 | 1192 | 692 | 0.6122 | 0.53674 |
-| hand-tuned `mc25` | — | 0.48783 | 6449.5 | **377** | 17 | 1249 | 789 | 0.5964 | 0.51014 |
-
-**The matcher switch barely reorders the curve** (Spearman rho = 0.9944 between CTC
-and point TE over all 31; the only rank shifts above one step are four rows inside
-the flat low-reg plateau). The TE argmax moves one grid step, from `r10` lo (CTC) to
-`r09` lo (point) — and `r09`/`r10` differ by 0.00022 TE, which is below the
-resolution of this grid. Read as a plateau, the TE optimum is `r07`-`r11` lo
-(0.51060-0.51668).
-
-**TE and AOGM still point in opposite directions.** TE argmax is `r09` lo
-(AOGM 6942.5); AOGM min is `r17` hi (TE 0.49729). Moving from `r18` hi to `r09` lo
-buys **+0.0165 TE for +553.5 AOGM and 59 more missed detections** (387 -> 446).
-Under `TE -> AOGM` with the gate dropped, read literally, the winner is **`r09` lo**
-(or `r07` lo if the plateau is tie-broken on AOGM, 6860.5). **Jennifer's call —
-flagged, not assumed.**
-
-**One correction to B16 under the new matcher.** B16 said `r17`/`r18` dominate
-hand-tuning on *every* axis with `fn_nodes` tied at the 43 floor. Point-matched, they
-still win TE (0.497/0.500 vs 0.488), AOGM (6387.5/6389.0 vs 6449.5), purity
-(0.6645/0.6620 vs 0.5964) and `fp_edges` (670/672 vs 789) — but hand-tuning has
-**fewer detection misses than any fit in the grid** (377 vs a best of 384). The CTC
-tie was an artifact of the non-split bookkeeping; the point matcher shows a real
-9-10 cell detection deficit for the fits.
-
-**Unchanged:** B17 (`t30regsweep_k25`, the k = 25 refit) is still unsubmitted — no
-sweep directory and no logs. Its config comment justifies the grid in terms of the
-CTC-era FN-node floor, which should be reread before it is launched.
-
-### B17 results — k = 25 buys the fit essentially nothing
-
-Job 155382078, Successfully completed, **28 min** wall (fits + evals + collect), all 9
-fits `status = "ok"`. Scored at point / 5 um, so directly comparable to the
-2026-11-13 curve above. Summary:
-`<D>/ssvm/sweeps/t30regsweep_k25/regsweep_summary.json`.
-
-**`n_labeled` came back 99584, exactly the predicted value**, so the effective-reg
-grid is valid as written and no rescaling was needed.
-
-| token | reg | eff | TE | AOGM | Det FN | fn_edg | purity | Edge R |
-|---|---|---|---|---|---|---|---|---|
-| `r00` | 0.006025 | 600 | 0.48174 | 6436.5 | 385 | 1273 | 0.6714 | 0.7130 |
-| `r02` | 0.004017 | 400 | 0.48963 | 6404.5 | 385 | 1245 | 0.6689 | 0.7193 |
-| `r03` | 0.003213 | 320 | 0.49617 | 6391.5 | 385 | 1233 | 0.6629 | 0.7220 |
-| **`r04`** | 0.002611 | 260 | 0.50023 | **6369.0** | **385** | 1220 | 0.6625 | 0.7250 |
-| `r05` | 0.002219 | 221 | 0.49977 | 6374.5 | 386 | 1217 | 0.6638 | 0.7257 |
-| `r06` | 0.001808 | 180 | 0.50271 | 6624.5 | 410 | 1219 | 0.6564 | 0.7252 |
-| `r07` | 0.001506 | 150 | **0.50586** | 6648.5 | 414 | 1213 | 0.6589 | 0.7266 |
-| `r08` | 0.001205 | 120 | 0.50564 | 6710.0 | 420 | 1210 | 0.6455 | 0.7272 |
-
-**At matched effective reg the two graphs are nearly superimposed.** Across the nine
-pairs, TE differs by at most 0.005 and mostly by ~0.002, AOGM by ~20, Detection FN by
-0-2. At the two exactly matched points: eff 221 gives k25 0.49977 / 6374.5 / 386
-against k15 0.50023 / 6389.0 / 387, and eff 150 gives 0.50586 / 6648.5 / 414 against
-0.50338 / 6655.0 / 414. **The hypothesis — that the extra candidates would help the
-fit more than they helped hand-tuning — is falsified.** The fit does not exploit the
-46 % larger candidate set.
-
-**The detection cliff is a property of the effective regularizer, not of the graph.**
-Detection FN holds at 385-386 from eff 600 down to 221, then breaks: 410 at 180, 414
-at 150, 420 at 120. At k = 15 the same cliff sits in the same place (384-387 down to
-eff 221; 412 at 182, 414 at 150, 419 at 124). Two different candidate graphs, the
-same breakpoint to within one grid step — which is the strongest evidence yet that
-effective reg, not `ssvm_reg`, is the quantity to hold fixed across graphs.
-
-**New best fit under TE -> AOGM: `r04` (eff 260, `ssvm_reg` 0.002611).** It is
-strictly better than the previous k = 15 pick on all three axes — TE 0.50023 vs
-`r18`'s 0.50023 (equal), AOGM 6369.0 vs 6389.0, Detection FN 385 vs 387 — and beats
-the k = 15 AOGM minimum (`r17`, 6387.5 / 0.49729 / 386) on every axis at once. Against
-hand-tuned `mc25` (0.48783 / 6449.5 / 377) it wins TE and AOGM and still concedes
-8 detections.
-
-**Caveat — the grids do not cover the same range.** k = 15 spans effective 6986 down
-to 22; k = 25 only 600 down to 120. The global TE maximum is still the k = 15
-`r09` lo (eff 32, TE 0.51668) at AOGM 6942.5 and 446 detection misses, and the k = 25
-grid simply never goes there. So **"k25's TE argmax is lower" is grid coverage, not a
-result**; at matched eff the curves agree. The weak turnover at `r08` is likewise not
-the optimum — at k = 15 TE keeps climbing below eff 120 all the way to ~32. Extending
-the k = 25 grid down would find the same thing, and pay the same detection cliff.
-
-**Where this leaves the choice.** TE and AOGM still point in opposite directions, as
-they have since B16: within the k = 25 grid, `r07` buys +0.0056 TE over `r04` for
-+279.5 AOGM and 29 more missed cells. Nothing in B17 resolves that — it only shows
-the graph size is not the lever. Jennifer's call.
-
-### Figure choice (Jennifer, 2026-11-13): the MHAT bar is SSVM `r18` hi
-
-The "Ours" bar in `mhat_vs_competitor_nc281_hrt_t30` stays
-**`ssvm/sweeps/t30regsweep/runs/regsweep_r18`** (`ssvm_reg` 0.00316, effective 221,
-the k = 15 graph), scored point / 5 um:
-**TE 0.50023, AOGM 6389.0, Detection FN 387, purity 0.6620.**
-
-**Rationale: it is an even balance between TE and AOGM, and it beats HOCT on both** —
-against `t30tune1/b5_k10` (TE 0.4696, AOGM 6743.5, Det FN 376) that is **+0.031 TE and
--354.5 AOGM**, with HOCT keeping an 11-cell detection advantage.
-
-**It is not the best fit on either metric, and that is accepted.** Across all 40
-fits now scored at point / 5 um (19 + 12 at k = 15, 9 at k = 25):
-
-- **TE: rank 15 of 40.** The maximum is 0.51668 (`r09` lo, effective 32), +0.0165 above
-  it — but that fit carries AOGM 6942.5 and 446 detection misses.
-- **AOGM: rank 4 of 40.** The minimum is 6369.0 (k25 `r04`, effective 260), 20 below it.
-
-**What justifies the pick is that nothing beats it on both at once** — `r18` sits on
-the TE/AOGM Pareto front, and every fit with higher TE has worse AOGM. So "not best on
-either" is the expected price of refusing to pick a side in a conflict that has been
-open since B16, not a sign the selection was sloppy.
-
-**One exception to know about if the figure is ever regenerated: k25 `r04` weakly
-dominates it.** The two are near-identical solutions — *bit-identical* TE
-(0.5002254283137962), `fn_edges` (1220), `fp_edges` (672), Detection FP (17) and Edge
-Recall (0.72498) — differing only in that `r04` detects **2 more cells** (385 vs 387
-Det FN), which is the whole of its 20-point AOGM edge, plus a hair more purity
-(0.66248 vs 0.66197). `r04` is also on k = 25, the campaign's current tracking
-operating point, whereas `r18` is on k = 15. Nothing about the comparison with HOCT
-changes either way; `r18` is the choice for now.
-
----
-
-## 2026-11-13 — `01_train_t10` opens: the 10 s arm of the same movie
-
-`01_train_t10` is the combined (green + red) movie at **10 s/frame, 120 frames**,
-and `01_train_t30.zarr[i]` is `01_train_t10.zarr[3i]` voxel for voxel — t30's GT
-was made by subsampling *this* dataset's GT, stride 3. So the two are one movie at
-two cadences, and the comparison between them is only worth anything if everything
-except the cadence is held fixed.
-
-It starts from almost nothing. The dataset carried **only** `gt/`
-(`gt/manual`, finalized 2026-11-09: 13 996 nodes / 13 769 edges, `correct_seg.zarr`
-labeled by node id), `raw.toml` and `videos/`. Every t10-era pipeline run was on the
-split `01_train_t10_green` / `_red` datasets, and the combined movie was never in
-`run_nc281_hrt_01_seg_flow.sh`'s `DATASETS` list — so it has no segmentation, no
-flow, no tracking. It carries no `DO_NOT_USE_FOR_TRAIN_OPTIMIZATION.md` (those sit
-only on the five `*_test_*` dirs, and `01_test_t30`'s text names the t10 train
-datasets as permitted).
-
-**Note for later: there is no `01_test_t10`.** The combined-channel test counterpart
-exists only as `01_test_t10_green` / `_red` and `01_test_t30`, so this cadence
-currently has nothing to hold out. That has to be decided before any t10 number is
-quoted as final; it does not block the train work.
-
-### Eval rule (Jennifer, 2026-11-13): identical to `01_train_t30`
-
-`matcher = "point"`, `point_threshold = 5.0` µm, `gt_tracks` = `gt/manual`, **no
-`gt_seg`** in the eval, `metrics = ["basic", "f1_aogm", "track_overlap"]`,
-`eval_name = "manual_point5"`. **Rank TE, then AOGM.** The 5 µm justification is a
-property of the movie, not the cadence — GT nuclei are ~5.4 µm equivalent-sphere
-diameter and the median nearest-neighbor spacing is 6.1 µm — so it carries over
-unchanged. Recorded in CLAUDE.md's matcher table.
-
-**No FN-node floor** (it was a CTC artifact, dropped 2026-11-13), but **read
-Detection FN per row**: at t30 it rose monotonically 384 → 467 across the SSVM reg
-grid as edge recall climbed, i.e. the fit buys track continuity with detections at
-every step. That trade is Jennifer's call, flagged not assumed.
-
-### What the 3× *shorter* frame interval changes
-
-Re-derived on the GT itself (`logs/nc281_hrt_t30/gt_displacement_and_rank.py`, which
-scores both datasets):
-
-| | t10 (10 s, 13 769 edges) | t30 (30 s, 4436 edges) |
-|---|---|---|
-| GT displacement mean / median / p99 / max (µm) | 1.93 / **1.60** / 7.05 / 20.04 | 4.71 / **4.14** / 15.73 / 25.30 |
-| true-successor rank ≤ 1 | **96.29 %** | 66.75 % |
-| ≤ 3 | 99.83 % | 90.31 % |
-| ≤ 5 | **99.99 %** | 96.98 % |
-| ≤ 8 | 100.00 % | 99.12 % |
-
-1. **`max_edge_distance = 35` is not binding** — the largest GT displacement is
-   20.04 µm and 99.99 % of edges are inside 20.
-2. **`max_children` can come down a long way.** k = 5 reaches 99.99 % here against
-   k = 15 for 99.80 % at t30. But that is a *ceiling* — the real candidate pool is
-   denser than the GT — and t30 showed it under-reads: its coverage-matched k was 15
-   and the measured optimum was **25**, saturating at 25/30. Scaling that ~1.7×
-   onto t10's k = 3 coverage point gives ~5, so **k = 5 and k = 8 bracket it**.
-   Carrying t30's k = 25 over would be wrong: it exists because 30 s displacement is
-   large against the nucleus spacing, which is exactly what changed.
-
-### Phase 0 — segmentation is held IDENTICAL to t30
-
-`otsu_ss1.0_os1.0`, same `exp_uid`, same params (`spot_sigma` = `outline_sigma` = 1.0,
-`merge_threshold` 1.0, `smoothing [1,1,1]`, zyx neighborhood). Config
-`scratch_configs/segmentation/NC281-high-resT/01_train_t10/otsu_ss1.0_os1.0.toml`
-diffs **clean** against the t30 one apart from `raw_path` / `output_dir`.
-
-`spot_sigma` < 1.0 stays an open item and is deliberately **not** touched here — it
-would break the only thing this dataset is for.
-
-Submitted with **4 slots**, not 1: `generate_fluorescent_affinities` materializes the
-whole movie's affinities as one `(120, 3, 20, 512, 512)` float32 array = 7.55 GB and
-the global normalization holds temporaries on top. The same 120-frame shape on
-`01_train_t10_green` peaked at **14 870 / 14 982 / 10 755 MB** — two of three runs
-within 20 MB of the 15 GB a single slot gets. Otsu, so no GPU. ~4–6 min.
-
-### Phase 1 — the flow axis is RE-OPENED, not transferred
-
-t30's `flow_l4w25` is the winner of a campaign that measured and closed
-`frame_averaging`, `levels`, `pyr_scale`, `winsize`, the AHE kernel, `poly_n` and
-`iterations`. All of that was selected against a **9.0 px** median in-plane
-displacement. t10's is **3.2 px**. Two scalings disagree about what that does:
-
-- Farneback's window should scale with the displacement it has to explain, which
-  maps t30's 25 px onto **~9 px** here.
-- B7 showed t30's mechanism is **noise, not resolution**: a wider window yields a
-  longer *coherent* segment-mean vector (`|mean v|` 4.95 at w25 vs 4.60 at w9)
-  because noise and signal share a spatial scale. That spatial scale — ~20 px
-  nuclei, 6.1 µm spacing — is **unchanged** at t10 while the per-pair displacement is
-  3× smaller, i.e. the SNR is *worse*, which argues for **more** smoothing.
-
-Five full 2D+3D arms, `scratch_configs/opticalflow/NC281-high-resT/01_train_t10/`,
-submitted by `scratch_configs/submit_seg_flow_nc281_hrt_01_train_t10.sh` together
-with the seg job (all six read only the raw array, so they run in parallel):
-
-| uid | `levels` | `winsize` (2d / 3d) | |
-|---|---|---|---|
-| `flow_base` | 3 | 15 / [5,15,15] | the t10_green incumbent; the `levels` control |
-| `flow_l4w09` | 4 | 9 / [5,9,9] | brackets the window below — the scale-with-displacement prediction |
-| `flow_l4w15` | 4 | 15 / [5,15,15] | separates `levels` from `winsize` |
-| `flow_l4w25` | 4 | 25 / [5,25,25] | **t30's winner, verbatim** |
-| `flow_l4w35` | 4 | 35 / [5,35,35] | brackets the window above |
-
-Everything else held at t30's values. `levels` is capped at 4 by OpenCV's 32 px
-floor (512 · 0.5⁴ = 32); verified here that
-`min_size_for_farneback_3d(0.5, levels, poly_n=3)` is **6 / 11 / 22** at levels
-3 / 4 / 5, so every arm in this batch needs **zero** z-padding against the 20 slices
-available (levels 5, which t30 used in two arms, would pad 2).
-
-**Naming caution:** these are *not* t30's `flow_w15` / `flow_w9`. Those held `[3d]`
-`winsize` at the incumbent `[5, 25, 25]` on purpose, to make each arm a single-factor
-change in the in-plane field. This batch sweeps the integration window as one
-physical lever, so `[3d]` follows `[2d]` — hence `flow_l4w15` / `flow_l4w09`.
-`flow_base`, `flow_l4w25` and `flow_l4w35` **do** mean exactly what they mean on t30.
-
-Full 2D+3D for every arm rather than t30's 2D-only exploratory pattern: a 2D-only uid
-cannot be tracked at all (`Dataset.flow_dirs` hard-requires the 3D directory and
-`pipeline.build_track_graph` refuses "3D data with a 2D flow but no 3D flow"), so the
-winner would need a re-run anyway, and at ~1250–2100 s per arm that is the cheaper
-path.
-
-**Screen** (~1 min per flow, no tracking runs):
-
-```
-python logs/nc281_hrt_t30/flow_rank_by_density.py --dataset=01_train_t10 \
-    flow_base flow_l4w09 flow_l4w15 flow_l4w25 flow_l4w35
-python logs/nc281_hrt_t30/score_flows_rank.py --dataset=01_train_t10 \
-    flow_base flow_l4w09 flow_l4w15 flow_l4w25 flow_l4w35
-```
-
-Both scripts gained an optional `--dataset=` argument defaulting to `01_train_t30`;
-the default output was checked bit-for-bit against the recorded t30 table
-(`flow_l4w25` 78.70 / 94.05 / 1.493 / 3.5354 / 3.1013, `flow_base` 76.26 / 93.33 /
-1.570 / 3.7082 / 3.2730), so every t30 number stays reproducible from these files.
-
-Rank on the **`<30 px` crowding bin** (primary), with residual std and `top-3` as
-corroboration. Do **not** substitute a cheaper proxy: the t30 campaign burned four —
-residual mean (B3), `top-1` (B4), coherence (B7) and `|mean v|` (`it20`) each
-inverted against a new arm.
-
-**Hypothesis:** "the window optimum moves *down* with the displacement, so
-`flow_l4w15` or `flow_l4w09` beats `flow_l4w25` in the `<30 px` bin. If instead
-`flow_l4w25` or `flow_l4w35` wins, the window is set by the spatial scale of the
-noise rather than by the motion, and t30's result transfers unchanged." Either way,
-**if the winner sits at a swept edge (9 or 35) the axis is not bracketed** and needs
-another arm — the mistake B1 made on `drift_weight`, where a flat interior hid a
-boundary optimum worth 15× the whole flow campaign.
-
-Expect the crowding bin to be *more* dominant than t30's 87 %: this is the combined
-movie, denser than the green-only datasets the earlier t10 work used.
-`flow_rank_by_density.py` prints the bin populations, so this gets read off.
-
-### Phase 2 — SSVM regularizer sweeps at k = 5 and k = 8 (prepared, needs the flow)
-
-Configs `scratch_configs/ssvm/NC281-high-resT/01_train_t10/ssvm_regsweep_k{05,08}.toml`,
-submit script `scratch_configs/submit_ssvm_regsweep_nc281_hrt_01_train_t10.sh`. Both
-diff against t30's `ssvm_regsweep_k25.toml` in exactly eight keys — the four paths,
-`regsweep_id`, `max_children`, `flow_result` and `ssvm_reg_sweep` — and nothing else.
-
-The fit goes first, skipping a hand-tuning campaign, because on t30 it **beat**
-hand-tuning once `ssvm_reg` was calibrated. `ablate_curvature = true` is required
-(t30 had 893 875 edge pairs at k = 15 and t10 has ~3× the frames); area and intensity
-stay **on** as at t30; `graph_cache = false` explicitly (inert in this path, but not
-in `SWEEP_KEYS`, so a stray `true` would be copied into every run's config and imply
-a cache that never existed).
-
-Both ship with `flow_result = "FLOW_TBD"` and **the submit script refuses to run
-until it is replaced** with the screen's winner. It also refuses an existing
-`regsweep_id` — re-running one *resumes* it, silently skipping grid points whose run
-directory exists, which is wrong if the grid changed — and pre-flights both configs
-through `check_gt_amount_config` + `resolve_inputs`, because `sweep_ssvm_reg.py`
-never calls `validate_tracking_config` and a misspelled key would otherwise run a
-different experiment in silence.
-
-**Grid: 13 quarter-decade points, `ssvm_reg` 0.1 → 0.0001, the same list for both k.**
-t30's useful span was effective reg (`ssvm_reg × n_labeled`) ≈ **22 to 845** with the
-winner at 221. Estimating `n_labeled` from t30's 128.8 candidate nodes/frame
-(~15 450 nodes over 120 frames) plus ~k edges/node gives ≈ 92 000 at k = 5 and
-≈ 138 000 at k = 8, so this grid spans effective reg ~9200 → ~9 and ~13 800 → ~14
-respectively, with six points inside t30's useful span:
-
-| | r04 | r05 | r06 | r07 | r08 | r09 | r10 |
-|---|---|---|---|---|---|---|---|
-| `ssvm_reg` | 0.01 | 0.00562 | 0.00316 | 0.00178 | 0.001 | 0.000562 | 0.000316 |
-| effective @ k = 5 | 920 | 517 | **291** | **164** | **92** | **52** | **29** |
-| effective @ k = 8 | 1380 | 776 | 436 | **246** | **138** | **78** | **44** |
-
-A cross-*dataset* effective-reg transfer has never been tested, which is why the grid
-brackets it rather than betting on it. **Compare the two sweeps on effective reg, not
-on `ssvm_reg`** — computed from each sweep's own reported `n_labeled`, as the t30
-k15/k25 comparison did. `ssvm_reg_normalize` does **not** do this: despite appearing
-in `SWEEP_KEYS` it is only implemented in `run_gt_amount_experiment.py`, stage 2.
-
-**Values are appended, never reordered or inserted** — the token index defines the
-run directory, so editing one in place silently repoints `regsweep_rNN` at a
-different regularizer.
-
-**Hypothesis:** "the fit beats hand-tuning here as it did at t30, and the TE optimum
-sits at an effective reg within a factor of ~3 of t30's 221. k = 8 buys little over
-k = 5 — at t30, k = 25 over k = 15 bought the fit essentially nothing (TE within
-0.005, AOGM within ~20) even though it bought hand-tuning +0.0032 TE."
-
-Budget: t30's 19-value k = 15 sweep ran fits + evals + collect in 54 min at 2.1 GB;
-t10 is ~3× the graph, so 2–4 h and ~4–7 GB per job. Both go on `local`, `-n 8`,
-`-W 24:00`, one job per k (`sweep_ssvm_reg.py` builds the graph, GT and
-candidate↔GT overlaps once and reuses them across the grid, so it cannot be fanned
-out and cannot go through the sweep watcher).
-
-### Phase 0 results — the segmentation is as identical as the inputs allow
-
-Job 155390566, **Successfully completed, 744 s (12.4 min), peak 14 581 MB.** The
-4-slot call was right and not by much: a single slot gets 15 GB and this peaked
-**419 MB** under it. `config.toml` reads `completed = true` and diffs clean against
-t30's apart from `raw_path` / `output_dir`. `merge_history.csv` has 2549 rows
-against t30's 850 — ratio 2.9988, i.e. exactly 3×, as it should be for 3× the
-frames.
-
-Because `01_train_t30.zarr[i]` *is* `01_train_t10.zarr[3i]`, "same parameters" is a
-testable claim rather than a hope: t10 frame 3i must reproduce t30 frame i.
-Checked on 8 evenly spaced frames (`logs/nc281_hrt_t10/seg_compare_t10_t30.py`):
-
-| t30 f | t10 f | fragments | roots | merges | fg voxels differing | affinity ratio |
-|---|---|---|---|---|---|---|
-| 0 | 0 | 97 / 97 | 76 / 76 | 21 / 21 | 0 of 13 832 | 0.99591 |
-| 11 | 33 | 105 / 105 | 80 / 80 | 25 / 25 | 5 of 16 769 | 0.99581 |
-| 22 | 66 | 110 / 110 | 90 / 90 | 20 / 20 | 5 of 17 413 | 0.99583 |
-| 39 | 117 | 116 / 116 | 91 / 91 | 25 / 25 | 18 of 19 200 | 0.99533 |
-| mean over 8 | | **107.2 / 107.2** | **86.6 / 86.6** | | | |
-
-**Every structural count matches exactly on every sampled frame** — fragments,
-merge-tree roots and merges per frame. The merge *tree* is the same tree. Two small
-effects remain, and they have different causes:
-
-**1. A global affinity rescale of 0.4 %, from the normalization pool.**
-`generate_fluorescent_affinities` min-max normalizes over the **whole movie**, and
-t10's pool is 120 frames against t30's 40, including 80 frames t30 never saw. At
-frame 0 — where the raw is *bit-identical* — the two affinity arrays are related by
-an exactly affine map: restricted to written voxels, `af10 = 0.9959054 * af30 +
-4.0946e-3` with **residual max 8.7e-8**, float32 epsilon, and `corr(diff, af30) =
--1.000000`. It propagates straight through: merge costs at every corresponding
-frame are the same values scaled by **0.9953-0.9960**, the same factor.
-
-(Worth noting for anyone re-running this check: including the `unwritten_mask`
-planes breaks the fit. They are forced to 0.0 in *both* movies after the inversion,
-so they do not obey the affine relation and inflate the apparent residual to 4e-3 —
-which is how this first read as "structured difference" rather than "global scale".)
-
-**This is harmless here and would not be everywhere.** The watershed topology cannot
-change under a monotone affine rescale, which is why every count matches. Merge costs
-shift by a constant factor, but `cohesion` / `adhesion` are min-max normalized over
-the merge history, which absorbs most of it — and the SSVM *learns* the weight, so a
-global feature scale is absorbed exactly. It would matter if hand-tuned weights were
-ever transferred between t10 and t30: don't, without rescaling.
-
-**2. The raw movies are NOT bit-identical, and by more than the log said.** The
-2026-11-11 entry recorded "up to a single LSB … max 1". Measured here: **max 2 at
-t30 frame 22 and max 4 at frame 39**, over 0.07-0.60 % of voxels, from the separate
-green+red channel-merge passes. Frame 0 is exact. The effect on the segmentation is
-5-18 boundary voxels flipping per frame out of ~17 000 foreground (≤ 0.09 %), which
-is where the handful of non-identical fragment partitions come from. Still
-negligible, but the "max 1" claim is wrong and should not be quoted.
-
-**Candidate-graph estimate confirmed.** 107.2 fragments + ~21 merges per frame ≈ 128
-candidate nodes/frame, matching t30's measured 128.8 — so the Phase 2 `n_labeled`
-estimates (~92 k at k = 5, ~138 k at k = 8) stand.
-
-### Phase 1 results — the window axis is FLAT at 10 s, and `winsize` 9 is the only arm that separates
-
-All five arms completed cleanly (jobs 155390567–71). Runtimes 1073–1363 s at
-2.3–2.5 GB, at the bottom of the 1250–2100 s estimate. **Runtime is not monotone in
-`winsize`**: `flow_l4w09` was the *slowest* arm (1363 s, 5.8 s/iteration in the 3D
-pass) and `flow_l4w35` among the faster (1262 s, 3.5 s/it) — worth knowing before
-budgeting a sharp-window batch as "cheap".
-
-Screens over all 13 769 GT edges; `<30 px` is the crowding bin (11 890 edges, 86.4 %
-of the total, against t30's 87 %).
-
-| flow | `<30 px` (primary) | top-1 | top-3 | mean rk | resid | res std |
-|---|---|---|---|---|---|---|
-| **`flow_l4w25`** | **97.67** | **97.96** | **99.88** | **1.026** | 1.2493 | 1.2689 |
-| `flow_l4w35` | 97.65 | 97.94 | 99.87 | 1.027 | 1.2777 | 1.2923 |
-| `flow_l4w15` | 97.60 | 97.91 | 99.87 | 1.028 | **1.2424** | **1.2608** |
-| `flow_base` | 97.55 | 97.86 | 99.86 | 1.028 | 1.2465 | 1.2766 |
-| `flow_l4w09` | 96.84 | 97.24 | 99.80 | 1.036 | 1.3108 | 1.3386 |
-
-**The headline is not which arm won — it is that the whole axis collapsed.**
-t30's `flow_base` scored 76.26 overall / 73.19 crowded; t10's scores **97.86 /
-97.55**. The discrimination failure that the entire t30 flow campaign was built
-around — wrong links beating right ones after flow correction — is **largely absent
-at 10 s**. The spread across five arms here is 0.12 points among the top four,
-against 2.54 points across t30's comparable set: a **~20× smaller** axis.
-
-**So the arms were tested properly rather than ranked on their marginals.** The five
-are scored on the *same* GT edges, so the marginal rates are not the right
-statistic; `logs/nc281_hrt_t10/flow_paired_test.py` does McNemar on the discordant
-pairs in the crowding bin, against `flow_l4w25`:
-
-| flow | Δ vs ref | wins | loses | discordant | p |
-|---|---|---|---|---|---|
-| `flow_l4w35` | −0.02 | 36 | 38 | 74 | **0.908** |
-| `flow_l4w15` | −0.07 | 50 | 58 | 108 | **0.501** |
-| `flow_base` | −0.12 | 49 | 63 | 112 | **0.219** |
-| `flow_l4w09` | −0.83 | 62 | 161 | 223 | **4e-9** |
-
-**Verdict: the top four are statistically indistinguishable; only `winsize` 9 is
-separated, and it is separated downward.** The window axis is *flat* from 15 to 35
-at this cadence and falls off only at 9. Reading `flow_l4w25`'s 0.12-point lead over
-`flow_base` as a win would have been over-reading — and the residual std already
-said so from the other side, ranking `flow_l4w15` best. That is the **fifth** cheap
-proxy to invert against a new arm in this campaign (residual mean B3, `top-1` B4,
-coherence B7, `|mean v|` on `it20`, now residual std here). The crowding-bin top-1
-remains the only screen that has not inverted — but at this effect size even it
-cannot resolve the top four, which is a limit of the *data*, not of the proxy.
-
-**Hypothesis: falsified, in the informative direction.** The prediction was that the
-optimum tracks the displacement, so `l4w15` or `l4w09` should beat `l4w25` at
-3.2 px. Instead `winsize` 9 is the one clear loser at *both* cadences, 3× apart in
-displacement. B7's mechanism survives the cadence change intact: **noise and signal
-share a spatial scale, and that spatial scale is a property of the nuclei (~20 px,
-6.1 µm spacing), not of the motion.** The window is set by the image, not by how far
-things move.
-
-The axis is bracketed with an interior optimum (9 < 15 ≈ 25 ≈ 35), so it is closed —
-not at an edge, and nothing here justifies another arm.
-
-**Operating point: `flow_l4w25`.** It tops the primary screen, and since the top four
-are tied the tie-break is that it is **t30's operating point under the same uid**,
-which maximizes comparability between the two cadences — the reason this dataset
-exists. Set in both SSVM configs.
-
-**What this implies for the rest of the campaign.** At top-1 97.96 % the flow is
-nearly saturated against this ceiling, so t10's errors are not where t30's were.
-Expect the binding constraints to be detection (the segmentation's fragment-fusion
-floor) and the regularizer, not linking discrimination. Phase 2's Detection FN column
-is therefore the one to watch, and `max_children` should matter *less* here than its
-t30 bracket suggests: 96.29 % of true successors are already rank 1 among next-frame
-GT nodes before any flow correction.
-
-### Phase 2 results, part 1 — `t10regsweep_k08` (k = 8): AOGM brackets cleanly, TE does not
-
-Job 155391185, **Successfully completed**, all 13 fits `status = "ok"`. `n_labeled`
-**128 862** against the 138 000 the grid was designed on (ratio 0.934) — close enough
-that 7 of 13 points land inside t30's useful effective-reg span of 22–845.
-
-| token | `ssvm_reg` | effective | TE | AOGM | Det FN | Det FP | fn_edg | fp_edg | EdgeRec | purity |
-|---|---|---|---|---|---|---|---|---|---|---|
-| r00 | 0.1 | 12886 | 0.48115 | 16565.0 | 1228 | 53 | 2456 | 548 | 0.82163 | 0.8645 |
-| r01 | 0.0562 | 7242 | 0.49343 | 16191.5 | 1214 | 55 | 2337 | 491 | 0.83027 | 0.8676 |
-| r02 | 0.0316 | 4072 | 0.50904 | 15918.5 | 1199 | 56 | 2249 | 499 | 0.83666 | 0.8582 |
-| **r03** | 0.0178 | 2294 | 0.52742 | **15731.0** | **1191** | 56 | 2182 | 492 | 0.84153 | 0.8599 |
-| r04 | 0.01 | 1289 | 0.53344 | 16024.0 | 1226 | 36 | 2144 | 512 | 0.84429 | 0.8489 |
-| r05 | 0.00562 | 724 | 0.54615 | 15979.0 | 1229 | 36 | 2108 | 491 | 0.84690 | 0.8452 |
-| r06 | 0.00316 | 407 | 0.55610 | 16106.5 | 1243 | 34 | 2093 | 503 | 0.84799 | 0.8416 |
-| r07 | 0.00178 | 229 | 0.55676 | 16252.5 | 1258 | 34 | 2087 | 508 | 0.84843 | 0.8419 |
-| **r08** | 0.001 | 129 | 0.56126 | 16487.5 | 1282 | 30 | **2083** | 513 | **0.84872** | 0.8245 |
-| r09 | 0.000562 | 72 | 0.56438 | 16712.0 | 1299 | 27 | 2102 | 542 | 0.84734 | 0.8142 |
-| r10 | 0.000316 | 41 | 0.56431 | 17328.0 | 1353 | 19 | 2146 | 560 | 0.84414 | 0.8027 |
-| **r11** | 0.000178 | 23 | **0.56860** | 18147.0 | 1425 | 15 | 2202 | 579 | 0.84008 | 0.7962 |
-| r12 | 0.0001 | 12.9 | 0.56467 | 18913.0 | 1491 | 16 | 2262 | 594 | 0.83572 | 0.7880 |
-
-**AOGM is cleanly bracketed**: interior minimum at **r03** (effective 2294), rising
-monotonically to 18 913 at the bottom. Det FN is minimized at the same point.
-
-**TE is NOT bracketed, and the grid cannot resolve it.** It climbs to 0.56860 at r11,
-one point off the bottom edge, and the only turnover is a **0.0039 dip at r12**. The
-top five points (r08–r12) span 0.5613–0.5686 **non-monotonically** — r10 (0.56431)
-sits *below* r09 (0.56438) — so that is a plateau with noise-level wobble, not a
-resolved optimum. This is exactly the pattern `DEFAULT_REGS`'s own comment flagged on
-the original t30 grid, where a 0.0019 dip at the final point was judged "too thin to
-call a turnover".
-
-**But extending the grid downward is the wrong response here, and the other columns
-say why.** Past r08 (effective 129) *every* metric except TE degrades:
-
-- `fn_edges` bottoms at **2083** (r08) and rises to 2262
-- Edge Recall peaks at **0.84872** (r08) and falls to 0.83572
-- `track_purity` falls 0.8645 → 0.7880
-- **Detection FN rises monotonically 1191 → 1491, +300 cells (+25 %)**, while
-  Detection FP falls 56 → 15
-
-So past effective reg ~129 the fit is **not buying better linking at all** — it is
-discarding detections. TE creeps up only because it is a track-level metric: the
-surviving tracks cover their GT tracks more completely while being less pure. A lower
-regularizer would buy more of the same, so the plateau is a property of the objective,
-not of the grid resolution.
-
-**The TE/AOGM conflict is ~4× sharper here than at t30.** Going from the AOGM optimum
-(r03) to the TE optimum (r11) costs **+2416 AOGM and 234 more missed cells** for
-+0.0412 TE. The t30 equivalent was +553.5 AOGM and 59 cells for +0.0165 TE. Same
-trade, much steeper price.
-
-**Three defensible operating points, and the choice is Jennifer's:**
-
-| | token | eff | TE | AOGM | Det FN | why |
-|---|---|---|---|---|---|---|
-| detections / AOGM | `r03` | 2294 | 0.52742 | **15731** | **1191** | AOGM min *and* fewest missed cells |
-| **linking** | `r08` | 129 | 0.56126 | 16487 | 1282 | min `fn_edges`, max Edge Recall — the best *linking* in the sweep |
-| TE, read literally | `r11` | 23 | **0.56860** | 18147 | 1425 | TE argmax, but worst on every other column |
-
-`r08` is the suggested middle: it is where the fit stops improving links and starts
-only dropping cells, costing 91 extra detection misses against `r03` rather than
-`r11`'s 234, for all but 0.007 of the available TE. **Not adopted — flagged.**
-
-### Phase 2 results, part 2 — `t10regsweep_k05` (k = 5), and the k comparison
-
-Job 155391184, **Successfully completed**, all 13 fits `status = "ok"`. `n_labeled`
-**87 799** against the 92 000 estimate (ratio 0.954).
-
-| token | `ssvm_reg` | effective | TE | AOGM | Det FN | Det FP | fn_edg | fp_edg | EdgeRec | purity |
-|---|---|---|---|---|---|---|---|---|---|---|
-| r00 | 0.1 | 8780 | 0.48951 | 16250.0 | 1214 | 55 | 2368 | 503 | 0.82802 | 0.8711 |
-| r01 | 0.0562 | 4934 | 0.50396 | 16016.0 | 1203 | 56 | 2288 | 498 | 0.83383 | 0.8613 |
-| **r02** | 0.0316 | 2774 | 0.51972 | **15806.5** | **1192** | 56 | 2217 | 505 | 0.83899 | 0.8564 |
-| r03 | 0.0178 | 1563 | 0.53039 | 16045.0 | 1227 | 36 | 2154 | 508 | 0.84356 | 0.8540 |
-| r04 | 0.01 | 878 | 0.54172 | 16009.0 | 1228 | 36 | 2128 | 501 | 0.84545 | 0.8506 |
-| r05 | 0.00562 | 493 | 0.55291 | 16032.5 | 1236 | 34 | 2097 | 493 | 0.84770 | 0.8455 |
-| r06 | 0.00316 | 277 | 0.55705 | 16242.0 | 1258 | 33 | 2088 | 497 | 0.84836 | 0.8473 |
-| **r07** | 0.00178 | 156 | 0.56148 | 16393.0 | 1276 | 29 | **2076** | 490 | **0.84923** | 0.8411 |
-| **r08** | 0.001 | 88 | **0.56250** | 16635.5 | 1296 | 25 | 2093 | 511 | 0.84799 | 0.8286 |
-| r09 | 0.000562 | 49 | 0.56061 | 17237.5 | 1346 | 18 | 2141 | 548 | 0.84451 | 0.8124 |
-| r10 | 0.000316 | 28 | 0.56199 | 17929.0 | 1405 | 18 | 2194 | 570 | 0.84066 | 0.7967 |
-| r11 | 0.000178 | 15.6 | 0.55937 | 18843.0 | 1485 | 16 | 2262 | 584 | 0.83572 | 0.7870 |
-| r12 | 0.0001 | 8.8 | 0.55959 | 19587.5 | 1545 | 16 | 2337 | 616 | 0.83027 | 0.7780 |
-
-Same shape as k = 8: AOGM bracketed with an interior minimum (r02, effective 2774),
-TE on a wobbling plateau from r07 down (0.5594-0.5625, non-monotone), Detection FN
-rising monotonically 1192 → 1545 (**+353 cells, +30 %**) while Detection FP falls
-55 → 16. k = 5's TE argmax (r08) *is* nominally interior, but r10 sits above r09, so
-it is the same unresolved plateau, not a real bracket.
-
-#### `max_children` 8 over 5 buys essentially nothing — hypothesis CONFIRMED
-
-Compared at **matched effective regularizer** (`logs/nc281_hrt_t10/compare_k.py`,
-k = 5's curve interpolated linearly in log effective reg onto k = 8's grid points —
-comparing at equal `ssvm_reg` would confound k with regularization strength, since
-k = 8 has 1.47× the labeled variables):
-
-| effective | ΔTE | ΔAOGM | ΔDet FN |
-|---|---|---|---|
-| 129 | −0.0006 | +13.4 | −1 |
-| 229 | −0.0018 | −39.6 | −6 |
-| 407 | +0.0018 | +4.1 | 0 |
-| 724 | +0.0007 | −37.9 | −2 |
-| 1289 | −0.0007 | −9.0 | −1 |
-| **over 12 overlapping points** | **mean +0.0017, median +0.0013** | **mean −63.4, median −38.7** | mostly −0 to −14 |
-
-**k = 8 weakly and consistently dominates k = 5 — and the margin is ~0.2 % of TE and
-~0.3 % of AOGM.** In the region that matters (effective 129-1289) ΔTE is within
-±0.002 and ΔAOGM within ±40, i.e. nothing. The visible gaps are all at the
-over-regularized and under-regularized ends. This reproduces t30's k = 15 → 25
-result (which bought the fit "essentially nothing" while buying hand-tuning
-+0.0032 TE), and it confirms the hypothesis on record.
-
-**Recommendation: k = 5.** Same answer for 32 % fewer labeled variables (87 799 vs
-128 862) and a correspondingly cheaper graph. k = 8 is defensible if the marginal
-AOGM is wanted, but nothing in this grid justifies going higher, and t10's GT already
-says 100 % of true successors are within rank 8.
-
-#### The linking optimum sits at effective reg ~130-160 **independently of k**
-
-`fn_edges` bottoms at **2076 at k = 5 r07 (effective 156)** and **2083 at k = 8 r08
-(effective 129)**, with Edge Recall peaking at the same two points. Two different
-candidate graphs, 47 % apart in size, put the best linking at the same effective
-regularizer to within one grid step.
-
-That is the same structural result t30 produced from the other side — there the
-*detection cliff* was a property of the effective regularizer and not of the graph,
-breaking at effective ~221 at both k = 15 and k = 25. **Effective reg, not `ssvm_reg`
-and not k, is the quantity that controls where the fit stops improving links and
-starts trading cells for them**, and it lands within a factor of ~1.5 of t30's value
-on a dataset with 3× the frames and a 3× shorter interval. That is the first evidence
-in this project that the effective regularizer transfers *across datasets*, not only
-across graph sizes — worth testing deliberately rather than relying on.
-
-#### Selection across both sweeps — Jennifer's call, not adopted
-
-| | run | eff | TE | AOGM | Det FN | fn_edg | EdgeRec |
-|---|---|---|---|---|---|---|---|
-| fewest misses / AOGM min | `k08` r03 | 2294 | 0.52742 | **15731** | **1191** | 2182 | 0.84153 |
-| **best linking** | `k05` r07 | 156 | 0.56148 | 16393 | 1276 | **2076** | **0.84923** |
-| best linking (k8) | `k08` r08 | 129 | 0.56126 | 16487 | 1282 | 2083 | 0.84872 |
-| TE argmax | `k08` r11 | 23 | **0.56860** | 18147 | 1425 | 2202 | 0.84008 |
-
-Going from `k08` r03 to `k08` r11 buys **+0.0412 TE for +2416 AOGM and 234 more
-missed cells** — the t30 trade at ~4× the price. **`k05` r07 is the suggested middle**:
-the best linking in either sweep, 85 extra detection misses against r03 rather than
-234, and within 0.007 TE of the plateau top.
-
-**Rank is TE → AOGM, which read literally selects `k08` r11.** Recording explicitly
-that this is the literal reading and that it is the worst run in either sweep on Det
-FN, purity and AOGM — the same conflict as t30, and the same person's call.
-
----
-
-## 2026-11-16 — how TE scales with cadence: t10 vs t30, length-controlled
-
-Jennifer's question before any winner is recorded: is t10's TE only slightly above
-t30's because its tracks are 3x longer? **No — and the length effect runs the other
-way.** Script `logs/nc281_hrt_t10/te_vs_cadence.py` (point / 5 um, same matcher as the
-evals): it scores a run, then re-scores **the same solution** with both graphs
-restricted to every 3rd frame, i.e. t30's sampling carrying t10's linking. Its
-stride-3 GT reproduces `01_train_t30/gt/manual` exactly (4660 nodes / 4436 edges /
-224 tracks), and its TE, `track_fractions`, purity, Detection FN and `fn_edges`
-reproduce the logged eval values to the digit. Only `fp_edges` differs (+14 on t30,
-+26 on t10): traccuracy does not charge an edge that hangs off an FP node, so the
-AOGM below runs 0.2-0.4 % high. Use the logged AOGM for anything quoted.
-
-| | t30 `r18` (30 s) | t10 `k05 r07` **scored @ 30 s** | t10 `k05 r07` (10 s) |
-|---|---|---|---|
-| GT nodes / edges / tracks | 4660 / 4436 / 224 | 4660 / 4436 / 224 | 13996 / 13769 / 227 |
-| mean GT track **duration** | 10.4 min | 10.4 min | 10.3 min |
-| TE | 0.50023 | 0.54576 | 0.56148 |
-| `track_fractions` | 0.55904 | 0.59940 | 0.63071 |
-| `track_purity` | 0.66197 | 0.82588 | 0.84110 |
-| Detection FN | 387 (8.30 %) | 415 (8.91 %) | 1276 (9.12 %) |
-| `fn_edges` | 1220 (27.50 %) | 1017 (22.93 %) | 2076 (15.08 %) |
-| Edge Recall | 0.72498 | 0.77074 | 0.84923 |
-| AOGM (logged) | 6389.0 | — (6000 here) | 16393.0 |
-| **AOGM normalized**, `1 - AOGM/AOGM0` | 0.8798 | 0.8873 | 0.8978 |
-| error-free run, edge-weighted | 7.30 min | 7.78 min | 7.36 min |
-
-Offsets 1 and 2 give TE 0.54964 / 0.54903, so the stride-0 figure is not a phase
-artifact.
-
-**The two datasets cover the same 20 minutes.** t10's tracks are 3x longer in *frames*
-and the same length in *minutes* (10.3 vs 10.4 mean). TE is an edge fraction, so it is
-to first order the fraction of a track's **duration** held by one predicted track —
-already cadence-normalized. There is no 3x handicap to correct for.
-
-**Decomposition of the +0.0613 TE.** Linking quality at matched sampling
-0.50023 -> 0.54576 (**+0.0455**); scoring the same solution at the finer sampling
-0.54576 -> 0.56148 (**+0.0157**). The second term is *positive*: at 10 s a break costs
-10 s of the run instead of 30 s, so fine sampling is mildly forgiving. Jennifer's
-"longer tracks are depressing TE" would hold only for a longer *movie*.
-
-**Why the cadence gain is modest.** Per link t10 is much better (Edge Recall 0.849 vs
-0.725) but it needs three links per 30 s. Chained, it reaches 0.771 against t30's
-0.725 — **+4.6 pp**, not the 3x the per-link numbers suggest. (Independent links would
-predict 0.849^3 = 0.612, far below the measured 0.771, so the errors are strongly
-clustered — consecutive misses of the same nucleus.)
-
-**`track_fractions` is not the length-robust alternative.** It is the same per-track
-covered fraction as TE, only unweighted across tracks instead of weighted by track
-length, so short tracks get a full vote; it sits ~0.03-0.07 above TE throughout and
-moves *more* than TE under subsampling (-0.031 vs -0.016). It answers "the typical
-track", not "the typical cell-hour". It is not a correction for track length.
-
-**AOGM is 2.56x t30's, not 3x, and normalized it is better.** Components t10/t30:
-Detection FN **3.30x** (3.00x the GT nodes -> the same per-node miss rate, as it must
-be on an identical segmentation), `fn_edges` 1.70x against 3.10x the GT edges,
-`fp_edges` 0.75x. At 10 s, 78 % of AOGM is the FN-node term (60 % at t30) — **AOGM at
-this cadence is a detection metric**. Raw AOGM is not comparable across the two; the
-CTC-normalized form `1 - AOGM/(10*nodes + 1.5*edges)` is, and gives 0.8978 (t10) vs
-0.8873 (t10 @ 30 s) vs 0.8798 (t30), the same ordering as TE.
-
-**Cadence-invariant continuity.** Per GT track, label each GT edge with the predicted
-tracklet covering it and take maximal runs. The edge-weighted mean run — the error-free
-stretch containing a randomly chosen correctly-linked edge — is **7.36 min at 10 s,
-7.30 min at 30 s, 7.78 min for the t10 solution read at 30 s**, against a 10.4 min mean
-GT track. That is the physically interpretable number: *MHAT follows a nucleus for
-about 7.5 minutes before it breaks or switches, at either cadence*. The unweighted mean
-run (2.27 / 2.54 / 2.95 min) is dominated by short runs and is the less useful summary.
-
-**Biggest non-TE difference: purity, 0.662 -> 0.841.** Systematic across the grids
-(t30 0.612-0.677, t10 0.778-0.871) and it survives subsampling (0.826), so it is a real
-property of the 10 s solutions and not a sampling artifact.
-
-**Suggested reporting** when the two cadences appear together: TE and `track_purity` as
-now, **normalized** AOGM rather than raw, Detection FN as a rate rather than a count,
-and the error-free run in minutes as the interpretable continuity number. Raw AOGM and
-raw FN counts between cadences only restate the 3x node count.
-
----
+| seg / flow | `otsu_ss0.6_os1.0` / `hzf_z31` | same | same |
+| tracking run | `t10hz_test_sp120` | `t10hz_test_sp120` | `t10hz_test_sp120` |
+| seed nodes | 17 252 | 9064 | 8438 |
+| GT (sparse grid) | **`01_test_t10/gt/manual` 17 691 / 17 353** | `01_test_t10_green/gt/manual` 8997 / 8814 | `01_test_t10_red/gt/manual` 8699 / 8544 |
+| evaluated | **no** | no | no |
+
+Every test parameter was chosen on train and copied verbatim; the configs live in the
+train tree per `scratch_configs/tracking/NC281-high-resT/README_test_datasets.md`. **The
+only operating point ever RUN on test is `sp120`** (+1.20, the AOGM minimum), chosen for
+annotation-correction effort — *not* the adopted baseline `sp200`.
+
+### Settled on 2026-11-23 — detail later in this file
+
+- **`hzssvm1`, the dense-z SSVM refit** (22/22 fits, 22/22 evals): **`ss0.6` > `ss0.45` on
+  TE AND AOGM at all 11 matched regularizer points**, so the dense segmentation is settled
+  at `sweeps/t10hz1/runs/ss0.6_os1.0` and the transferred-weight confound is removed. But
+  **no dense refit beats the transferred vector** on either metric — segmentation miss is
+  a constant 67 everywhere, so the whole gap is selection (solver miss 28 transferred
+  against 145-522 refit), and the dense fits price edges 4-11x dearer.
+- **`hzdw1`+`hzdw2`+`hzdw3`, the edge-constant axis — CLOSED on both sides.** The lever is
+  DEARER edges, which inverted the prediction. TE maximum at +2.00 (0.70819), AOGM minimum
+  at +1.20 (1920), collapse at +3.00/+3.60 exactly where mean-edge / track-break parity
+  was predicted (s ~ 3.37). `fn_edges` called the turnover first, as pre-registered — use
+  it as the early warning on any future edge-budget axis. **The axis was run on the
+  TRANSFERRED vector, not on the refit**, so the long-standing "edge constant on the dense
+  refit" item was never actually done; it is still item 1 under Next.
+
+### What the 2026-11-20 batch established (unchanged, except as noted)
+
+**Dense z is the real win, and it is now a tracking result.** Same GT, same matcher:
+TE **+0.0715**, Detection FN **-54 %** (841 -> 386), AOGM **-30 %**, plus TF, purity and
+Edge Recall — with weights never fitted to this movie.
+
+**The pool ranking INVERTED on tracking.** `t10hz2` ranked the dense segs
+`ss0.3` > `ss0.45` > `ss0.6` on the fusion floor (25 / 60 / 145); tracking ranks them the
+other way by **0.258 TE**. Detection FN does fall monotonically 386 -> 182 -> 112 exactly
+as the floor promised, but false positives explode **558 -> 2866 -> 7861** and FN edges
+triple: the solver finds the cells and cannot assemble them. The sparse `ss0.4` failure
+reproduces at the same place in the fragmentation axis. **The fusion floor is a real
+quantity and the right diagnostic for what a cost CANNOT reach — it is not a ranking
+criterion.**
+
+**The confound that `hzssvm1` existed to remove — NOW RESOLVED (2026-11-23).** `hzt1`'s
+weights were transferred and `cohesion_weight = -6.44` was fit on a 3674-row merge
+history against these arms' 3958 and 8722, which structurally disadvantaged `ss0.45`.
+The refit settles it in `hzt1`'s favor: **`ss0.6` > `ss0.45` at all 11 matched reg
+points, on TE and AOGM both.** `ss0.3`'s collapse and dense-beats-sparse were already
+safe.
+
+**The flow screen, confirmed by both scorers independently.** `hzf_z31` wins
+(top-1 95.58 / 94.95 in the crowded <30 px bin, lowest residual std 1.5865); the
+`hzf_z05` control — `[3d]` transferred unchanged — is worst on every column, so
+**rescaling the z window was necessary**. Monotone with window size and the winner is the
+LARGEST tested, so the bracket is one-sided; an extension arm (z41/z51) is the open end.
+The flow effect measured on tracking is **+0.0065 TE**, ~40x below the segmentation
+effect.
+
+### A constraint discovered while writing `hzssvm1` — carry this forward
+
+**The dense segmentation is tight in EXTENT while accurate in POSITION.** Median fragment
+338 voxels against a ~560-voxel nucleus, so one fragment covers ~62 % of a hand-drawn
+mask. The point matcher the campaign ranks on cannot see this — it is part of why `hzt1`'s
+Detection FN looked so strong — but the SSVM fit matches by MASK overlap, so **~5.6 % of
+GT cells sit below `iogt_threshold = 0.5` and will not be matched**, against ~0 % on the
+sparse movie. 0.5 was kept for comparability; if that 5.6 % matters the knob is
+`iogt_threshold` and it must move on BOTH arms or neither.
+
+**Derived GT, and it is not an annotation.** The fit does `gt_seg_t[cand_mask]`, so the GT
+volume must share the candidates' grid; the hand GT is 20 slices and the fragments are 80,
+and the fit RAISES on the original. `01_train_t10_highz/gt/manual/` is the dense-grid copy
+(`logs/nc281_hrt_t10/make_densez_gt_seg.py`, with a `PROVENANCE.md`): annotated slice k is
+placed on dense slice 4k, the slices between left EMPTY, `dense[4k] == sparse[k]` verified
+bit for bit against the raw. **Do not "fill in" the gaps** — a z-repeat drops GT coverage
+by the fragments from 0.94 to 0.58 and starves the matcher. Evaluation is unaffected
+either way (point matcher, `segmentation_path=None`).
+
+### Before the first test number — settle these three
+
+1. **Which operating point transfers.** The adopted baseline is `k100_sp200` (+2.00, the
+   TE maximum) and this dataset ranks TE first, so that is the formal answer. But
+   `k100_sp160` is **0.00008** TE below it with 48 better AOGM and 80 fewer draws — the
+   `hzdw3` entry calls `sp200` "dismissible" on exactly that trade — and `k100_sp120`
+   (+1.20, the AOGM minimum) is the only point ever RUN on test. A test re-run is cheap
+   (359 s). Jennifer's call, and it is a three-way choice, not a two-way one.
+2. **The seeding advantage is ASYMMETRIC between train and test, and nothing records it
+   yet.** The train GT was seeded from MHAT's old `otsu_ss1.0_os1.0` segmentation, which
+   on 2026-11-12 was written up as a caveat for the paper text: MHAT and HOCT both run on
+   those fragments and sit ~0.08 um from GT centroids, while TrackMate's own LoG centroids
+   sit 0.64 um away (median) — at a 5 um threshold that hardly matters for matching, but
+   it is a home-ground advantage in detection that TrackMate does not share. *(That entry
+   was dropped by the 2026-12-02 condensation of this file; it is still in git history.)*
+   The test GT is a stronger version of the same thing: it was corrected from the CURRENT
+   dense `ss0.6` + `sp120` output, so on test MHAT at `sp120` is scored against ground
+   truth drawn from its own predictions — an advantage train does not carry to the same
+   degree and no competitor shares at all. Decide how it is stated BEFORE the first
+   number, not after.
+3. **Two things must be quoted with every test number.** (a) Merge costs are normalized
+   over the stored merge history and the merged test seg carries **5591 rows against
+   train's 3958** (+41 %; green 2261, red 1298), so `cohesion_weight = -6.44` does not
+   mean the same thing there. (b) **The test field is harder, not just different**: 147.4
+   GT nodes/frame against train's 116.6, and 338 tracks against 227, i.e. 52.3 nodes per
+   track against 61.7. TE is an edge-duration fraction, so expect it to fall on test for
+   reasons that have nothing to do with the transfer.
+
+**The test eval config is a one-line analogue of the train one** — copy
+`01_train_t10_highz/tracking/sweeps/hzdw3/runs/k100_sp200/evaluation/*/eval_config.toml`,
+point `gt_tracks` / `gt_seg` at `01_test_t10/gt/manual/`, `output_dir` at
+`.../01_test_t10_highz` and `track_result` at the run. Keep `matcher = "point"`,
+`point_threshold = 5`, `metrics = ["basic", "f1_aogm", "track_overlap"]` and
+`allow_gt_scale_mismatch = true` (a dense prediction against a sparse-grid GT).
+
+### Next — optimization, still paused
+
+1. **The edge-constant axis on the dense REFIT — never run.** `hzdw1-3` ran it on the
+   transferred vector instead. Base `hzssvm1/runs/s060_r10`, as tracking runs with
+   `weights_from`, no fits. It tests the edge-budget explanation of the refit's
+   under-selection directly, and it is the only route to a dense-FITTED operating point.
+2. **An `iogt_threshold` arm if 1 falls short — also never run.** GT coverage by the dense
+   fragments is 0.616 against 0.94-0.98 on the sparse movie, so ~5.6 % of GT cells sit
+   below 0.5 and the fit is trained NOT to select cells that are really there. Refits,
+   both arms or neither; `s060` at r10 is 15 min.
+3. **The k (drift slope) interaction**, measured only at shift 0 (0.75 ~ 1.00, 1.50
+   clearly bad) and never retested at +1.20-2.00. One or two arms close it; marginal, the
+   slope axis moved TE by ~0.01 against the level axis's ~0.03.
+4. One flow extension arm (z41/z51). The bracket is one-sided: `hzf_z31` is both the
+   winner and the largest window tested.
+5. **`t30_highZ` does not exist.** The figure
+   (`experiments/NC281-high-resT/figures/cadence_sampling_comparison.png`) carries it as a
+   `pending` slot; filling it in is a three-value edit in
+   `logs/nc281_hrt_t10/cadence_sampling_figure.py`.
+6. `01_train_t10` still has no hand-tuned control.
+7. The per-channel test GTs (`01_test_t10_green`, `01_test_t10_red`) can each be scored
+   against their own dense run, giving two further independent test points beside the
+   merged one.
+
+### CLOSED — do not reopen without new information
+
+- **Lower `spot_sigma` on dense z as a goal.** The pool said lower is better; tracking says
+  the opposite by 0.258 TE. `ss0.3` is dead, and `ss0.45` was closed by the `hzssvm1`
+  refit (2026-11-23) — it loses to `ss0.6` at every matched regularizer point, so the
+  transferred-weight confound is no longer a reason to keep it alive.
+- **`spot_sigma` below 0.3** — saturated, not collapsing (`ss0.2` ≈ `ss0.3` exactly).
+- **`outline_sigma` either side of 1.0** — 2.0 fuses foreground, 0.5 only trims masks.
+- **`[3d] levels` above 4** — `hzf_z21_l5` matches `hzf_z21` to 4 decimals on both
+  scorers (fields differ by max 0.009 px). The depth the sparse movie could not reach
+  buys nothing at 80 slices.
+- **Curvature discrimination as a lever** — the CONSTANT is the whole effect; at bonus ~0
+  curvature does nothing at either strength.
+- **appear/disappear**, in BOTH directions: x2 lost 99 detections, x0.5 is the worst TE in
+  `t30ft2`. It trades Det FN against TE either way.
+- **Cohesion and adhesion for fusion** — `cohesion` is identically 1 on a FRAGMENT, so no
+  signal on 84 % of fused objects; among merges, correct outnumber fused 4.3 : 1.
+- **A link-length cost** — the swap is longer by a median 0.25 µm on a 3.6 µm link and is
+  SHORTER in 47 % of cases.
+- **The edge-constant axis**, knee confirmed at −0.60.
+- **A maximum-size pool filter** — 85 % of what it removes are fragments with no children,
+  turning 1 TP + 1 FN into 2 FN.
+- **Intensity-based seeding for stacked nuclei**, at ANY sampling — the dip is absent in
+  the real dense data.
+- **Neck-based geometric splitting** — waist ratio 0.956.
+- **The extent-based splitter** — it was the alternative to dense adoption and was not
+  chosen; much of what it addressed is gone.
+
+### Tooling (all under `logs/`, which is gitignored)
+
+- `nc281_hrt_t10/seg_fragment_floor.py` — GT nodes sharing one FRAGMENT, measured on a
+  SEGMENTATION alone, so seg-sweep arms rank before any solve. Validated against
+  `t10hz1`'s published numbers.
+- `nc281_hrt_t10/make_densez_gt_seg.py` — the derived dense-grid GT above (`--force` to
+  rebuild; it replaces only the derived seg).
+- `nc281_hrt_t10/cadence_sampling_figure.py` — the cadence x sampling figure, house
+  `mhat_vs_competitor` style, FN and AOGM normalized per GT node.
+- `nc281_hrt_t30/{flow_rank_by_density,score_flows_rank}.py` — gained `--gt-dataset=NAME`
+  and `_match_grid()` (repeat a GT seg onto a finer flow grid, integer ratios only). Both
+  inert on every existing dataset, so all earlier numbers stay reproducible.
+- `nc281_hrt_t10/merge_level_report.py` — `separable` vs `floor`; **`--stride 1` for any
+  number worth quoting.**
+- `nc281_hrt_t10/downsample_pred_seg_z.py` — folds each group of 4 dense planes into one
+  sparse plane to build an annotation seed; the mirror of `make_densez_gt_seg.py`. `[::4]`
+  slicing is NOT usable (drops 2.22 % of nodes, 206 of them interior).
+- `nc281_hrt_t10/finalize_combined_gt.py` — combines the two per-channel annotations and
+  applies the napari curation pass, writing `FINALIZED_FROM.json` beside the GT.
+
+### `[lsf]` traps, all caught by `--dry-run`
+
+- `launch_sweep.py` reads `queue`; `launch_seg_sweep.py` reads `seg_queue` / `det_queue`
+  and **defaults seg to `gpu_a100` with a GPU flag**. Each silently ignores the other's
+  key name. Always dry-run and read the `-q`.
+- A seg sweep's `--dry-run` DOES write `track/seg_configs` and `logs`, so a dry run leaves
+  a directory that looks launched. Never a reason to delete it.
+- Anything scoring a dense-z segmentation against the hand GT needs
+  `allow_gt_scale_mismatch = true` (the GT declares the sparse scale, stores world µm).
+- **Flow jobs: `-n 12` is ~125x over-provisioned** — peak memory was 3.9 GB of 491 GB
+  requested. Use `-n 2` on `gpu_a100` next time.
 
 ## 2026-11-16 — `01_train_t10` winner recorded, and the otsu sigma sweep for t30
 
@@ -4286,3 +1200,2539 @@ Artifacts: `scratch_configs/segmentation/NC281-high-resT/01_train_t10/otsu_ss0.6
 `scratch_configs/evaluation/NC281-high-resT/01_train_t10/detectability_point5.toml`,
 `scratch_configs/submit_seg_ss06_nc281_hrt_01_train_t10.sh`;
 `detectability.json` + `detectability_vs_baseline.json` under each seg run.
+
+---
+
+## Results — `01_train_t10` refit on `ss0.6` (`t10seg_ss06_k05`, 2026-11-19)
+
+Fits job 155600105: 13/13, `Successfully completed`, **5110 s (1.42 h) at 4.6 GB**, no
+stall anywhere on the grid — t30's pathology (fit time growing ~2.5x per quarter-decade
+step, weakest points parked 9-14 h in one ILP) did **not** appear on this graph. Evals as
+a separate job gated on `ended()`, 2708 s, 26/26 scored. Candidate graph 17674 nodes /
+83393 edges against ss1.0's 15437 / 72362; `n_labeled` 101k against 87,799, so equal
+`ssvm_reg` regularizes ss0.6 ~15 % harder — under a tenth of a grid step, which is why
+the matched-`ssvm_reg` and matched-effective readings agree.
+
+**`ss0.6` dominates `ss1.0` at every one of the 13 matched points**, on TE, AOGM,
+Detection FN, `fn_edges` and Edge Recall simultaneously. Not a trade: a sweep.
+
+| | TE | AOGM | Det FN | Det FP | fn_edges | EdgeRec |
+|---|---|---|---|---|---|---|
+| ss1.0 `r07` (old operating point) | 0.56148 | 16393.0 | 1276 | 29 | 2076 | 0.84923 |
+| ss1.0 best TE (`r08`) | 0.56250 | 16635.5 | 1296 | 25 | 2093 | 0.84799 |
+| **ss0.6 `r06`** (recommended) | **0.60142** | **11281.5** | **843** | 145 | 1557 | 0.88692 |
+| ss0.6 TE argmax (`r10`) | 0.60956 | 12877.0 | 999 | 44 | 1612 | 0.88293 |
+| ss0.6 AOGM min (`r02`) | 0.55008 | 10856.5 | 755 | 297 | 1753 | 0.87269 |
+
+**Why the AOGM gap is ~30 % while Det FP goes the other way:** ss0.6 trades a few FP
+detections for many fewer FN, and the CTC weights price FN at 10 and FP at 1. At `r06`,
+433 fewer FN (843 vs 1276) saves 4330 while 112 extra FP costs 112.
+
+**THE OPERATING POINT IS NOT YET CHOSEN — Jennifer's call.** Strict TE-then-AOGM gives
+**`r10`** (TE 0.60956). But TE is a **plateau from `r06` to `r12`** — 0.60142, 0.59910,
+0.60295, 0.60694, 0.60956, 0.60731, 0.60338, a spread of 0.008.
+
+**REVISED 2026-11-19 to the UNWEIGHTED AOGM** (the house metric; see the AOGM section at
+the end of this log). The two weightings disagree about where AOGM bottoms, because CTC's
+10:1 FN-node premium pulls toward strong regularization while the unweighted sum lets the
+steeply falling FP terms (`fp_nodes` 328 → 30 across the grid) pay for rising FN:
+
+| | AOGM min | TE there |
+|---|---|---|
+| CTC-weighted | `r02` (10856.5) | 0.55008 — 0.05 BELOW the plateau |
+| **unweighted** | **`r07` (2888)** | 0.59910 — inside the plateau |
+
+**`r07` is the recommendation**: it is the unweighted-AOGM minimum of the whole grid AND
+sits in the TE plateau. `r06` (2916) and `r08` (2907) are within 1 % of it, so the choice
+among those three is not load-bearing; `r10` (TE argmax) costs +192 unweighted AOGM and
+156 extra detection misses for +0.008 TE. The earlier `r06` recommendation was made on
+the CTC-weighted AOGM and is superseded.
+
+`ss0.6` still dominates `ss1.0` at every matched index under the unweighted AOGM too —
+best-to-best 2888 against 3860, and the ss1.0 unweighted minimum sits at `r05` (3860).
+
+**The cadence comparison is now possible again**, on parameter-identical segmentations
+(t10 `otsu_ss0.6_os1.0`, t30 `sweeps/t30seg1/runs/ss0.6_os1.0`; `max_children` 5 vs 15 is
+structural and intended). Against t30's operating point
+`t30seg_ss06_k15/regsweep_r09` (TE 0.5329 / AOGM 5408.0 / Det FN 313), at t10 `r06`:
+
+| | TE | AOGM / GT node | Det FN rate |
+|---|---|---|---|
+| `01_train_t30` (30 s, 4663 GT nodes) | 0.5329 | 1.160 | 0.0671 |
+| `01_train_t10` (10 s, 13996 GT nodes) | **0.60142** | **0.806** | **0.0602** |
+
+**Raw AOGM and Det FN must be normalized before any cadence comparison** (t10 has 3x the
+GT nodes); TE is already an edge-duration fraction and compares directly. On all three,
+10 s beats 30 s, which is the expected direction — smaller inter-frame displacement —
+and is now measured rather than assumed.
+
+Still open: this is TRAIN only. There is no hand-tuned t10 control, so "SSVM beats
+hand-tuning" remains untested at 10 s, and **no `01_test_t10` exists at all**.
+
+### Where the remaining error is, at `t10seg_ss06_k05/regsweep_r06` (2026-11-19)
+
+Error counts: `ns_nodes` 0, `fn_nodes` 843, `fp_nodes` 145, `fp_edges` 371,
+`fn_edges` 1557, `ws_edges` 0. **Unweighted AOGM = 2916** (CTC-weighted: 11281.5).
+
+| term | count | share of UNWEIGHTED | share of CTC-weighted |
+|---|---|---|---|
+| fn_edges | 1557 | **53.4 %** | 20.7 % |
+| fn_nodes | 843 | 28.9 % | **74.7 %** |
+| fp_edges | 371 | 12.7 % | 3.3 % |
+| fp_nodes | 145 | 5.0 % | 1.3 % |
+| ns_nodes / ws_edges | 0 | 0 % | 0 % |
+
+**The weighting changes the headline.** Under CTC weights the answer is "missing
+detections, 74.7 %"; under the unweighted AOGM it is "missing links, 53.4 %", because
+CTC's 10:1 FN-node premium is what made nodes dominate. **The unweighted reading is the
+one that counts here.**
+
+**But the CAUSE is the same either way — it is one error counted twice.**
+`fn_nodes_report.txt` classifies the 843 node misses as **109 segmentation** (no
+candidate within 5 um), **51 solver** (candidate existed, not selected) and **683
+matcher** (an object WAS selected within 5 um but could not be paired). And
+`diagnostics_summary.json` splits the 1557 FN edges into **1254 with an unmatched
+endpoint** and only **303 with both endpoints matched**. So, on the unweighted AOGM:
+
+- **71.9 % traces to unmatched GT nodes** (843 nodes + 1254 of the FN edges = 2097/2916).
+- **Genuine link failures: 10.4 %** (303 edges with both endpoints matched).
+- **Solver-addressable rises to ~29.8 %** under unweighted (303 + 51 + 371 + 145 = 870),
+  against ~8.5 % under CTC weights. The difference is entirely the FP terms, which CTC
+  discounts 10:1 against FN nodes and which the solver CAN trade away with cost changes.
+  So dropping the CTC weighting roughly triples the share of the error that cost tuning
+  can reach — though segmentation is still the larger half.
+
+**The matcher misses are two nuclei sharing one predicted object.** Measured directly on
+`pred_seg.zarr` (15 frames, every 8th, 1746 GT nodes, GT centroids mapped world -> voxel
+with the geff axis scales, 3^3 fallback): **88 predicted labels are claimed by 2+ GT
+nodes, holding 179 GT nodes, so 91 GT nodes (5.21 %) are structurally unmatchable** -
+against an overall FN rate of 843/13996 = 6.02 %. That is **87 % of all detection
+misses**. The same sample puts 1.20 % of GT nodes on no predicted label at all, against
+the report's (109+51)/13996 = 1.14 %. The two independent accounts agree.
+
+**There is real solver headroom hiding inside the "matcher" class.** Detectability put
+the POOL collision rate at 920 GT nodes in 456 blobs, i.e. 464 nodes (3.32 %) that no
+selection could separate because their *tight* candidate is already shared. The solution
+shows 5.21 %. The ~1.9 pp gap (~265 nodes) is the solver choosing a COARSER merge-tree
+node than the pool required - those are counted as matcher misses, not as the 51 "solver
+misses", so the solver-addressable share is larger than that 51 suggests. Caveat: pool
+collision is defined on the tight candidate and this is defined on the selected object,
+so treat ~265 as an estimate, not a measurement of the same quantity.
+
+**Implication for what to try next.** The lever is splitting fused nuclei, not costs.
+`spot_sigma` 1.0 -> 0.6 already cut pool collisions 0.1019 -> 0.0657, and t30 showed 0.4
+collapses, so more `spot_sigma` is not it. The candidate-graph / merge-tree question (why
+a fused root beats its split children in the ILP, and whether cohesion/adhesion is
+paying for it) is the one with ~265 nodes behind it.
+
+### AOGM: the UNWEIGHTED one is the default (Jennifer, 2026-11-19)
+
+`evaluate_tracking.py` registers two AOGMs and **they are not interchangeable**:
+
+| config key | class | weights |
+|---|---|---|
+| `"aogm"` | traccuracy `AOGMMetrics` | **all weights 1** — the plain error count |
+| `"f1_aogm"` | `F1AOGMMetrics` | CTC: ns 5, fn_node 10, fp_node 1, fp_edge 1, fn_edge 1.5, ws 1. Equals `CTCMetrics.AOGM` |
+
+**THE RULE.** The **unweighted** AOGM is the one we optimize and plot. The CTC-weighted
+one is reported only where the comparison is against a **published CTC result we cannot
+recompute** — expected to be TRIC vs Ultrack. Everywhere else the competitor results
+were generated in house, so there is no published number to match and no reason to adopt
+CTC's 10:1 FN-node premium.
+
+**No re-evaluation is ever needed to switch.** `F1AOGMMetrics` emits all six raw counts
+(`ns_nodes`, `fn_nodes`, `fp_nodes`, `fp_edges`, `fn_edges`, `ws_edges`) alongside the
+weighted scalar, and the counts are weight-independent. Unweighted AOGM = their sum.
+
+**Audit of what the repo actually plots (2026-11-19):**
+- `scratch_configs/evaluation/Fluo-C3DL-MDA231/mhat_vs_competitor_mda231_02.toml` had an
+  AOGM panel on `["F1AOGMMetrics", "AOGM"]` (CTC). **FIXED** — now six `json_paths`
+  summed, no weights. `mhat_vs_competitor_mda231.py` sums `json_paths` unweighted, so no
+  code change was needed.
+- `scripts/05_evaluation/collect_gt_amount.py:81` reads `("aogm", ["CTCMetrics", "AOGM"])`,
+  which feeds the GT-amount curve. **STILL CTC-WEIGHTED — open, needs Jennifer's go-ahead**
+  (tracked script; switching means re-running `--collect`, not re-running any eval).
+- Clean already: `configs/evaluation/trackmate_vs_mhat.toml` and
+  `ultrack_vs_mhat_nk_cells.toml` (TE/TF/recalls, no AOGM); `merge_ablation_f1aogm.py`
+  (AOGM panel dropped 2026-10-19); `mhat_vs_competitor_huh7.py` and
+  `..._nk_cells.py`, which read COUNTS only — but note `mhat_vs_competitor_nk_cells.py`
+  documents a `weights = [10.0, 5.0, 1.5, 1.0]` CTC example and its spec is no longer on
+  disk, so if that figure is rebuilt, **omit `weights`** (it defaults to 1).
+- `primary_nk_cells` evals (`nknone`/`nkabl`/`nkadd`) already use `metrics = [..., "aogm"]`,
+  i.e. the unweighted one — verified: `nknone/runs/drift_only_repro` reports 26596, the
+  exact unweighted sum, against 27031.0 CTC-weighted. That is now the house standard
+  rather than the exception.
+- A grep for `"aogm"` in `configs/` hits `solver_ablation.toml` / `solver_addition.toml`,
+  but those are **false positives** — the match is inside eval DIRECTORY names like
+  `wzff_basic+f1_aogm+track_overlap_...`.
+
+### Next batch prepared: `t10ft1` — split the wrong-merge-level nodes (2026-11-19)
+
+**Not yet submitted.** Spec `scratch_configs/sweeps/t10ft1_nc281_hrt_01_train_t10.toml`,
+submit `scratch_configs/submit_t10ft1_nc281_hrt_01_train_t10.sh`. 8 arms off
+`t10seg_ss06_k05/regsweep_r07`'s fitted weights, one axis each. Dry run clean against the
+repo launcher. **This one IS watcher-submittable** (it is a `launch_sweep` spec), with the
+caveat that the watcher's snapshot rejected `point_threshold` on 11-17 and 11-18.
+
+**New diagnostic: `logs/nc281_hrt_t10/merge_level_report.py`.** The standard table cannot
+see this failure — a nucleus fused with its neighbour inside one selected object scores
+as an ordinary Detection FN. The script maps GT centroids into `pred_seg.zarr` (geometry
+join, geff axis scales, 3^3 fallback) and splits the collisions into:
+- **forced**, the pool's own floor, `(n_markers_collided − n_collisions) / n_gt` from
+  `detectability.json` — **0.0332** at ss0.6. Note this is the EXCESS, not
+  `collision_rate` (0.0657), which counts every node in a blob although one of them can
+  still match; using the raw rate makes a perfect solver look twice as good as the floor.
+- **avoidable**, rate − floor: the solver took a coarser merge-tree node than it had to.
+
+| run | merge-level rate | avoidable | ≈ nodes |
+|---|---|---|---|
+| `regsweep_r06` | 0.0521 | **+0.0190** | ~265 |
+| `regsweep_r07` | 0.0533 | **+0.0201** | ~281 |
+
+(`r06` is slightly better on merge level while worse on unweighted AOGM — noted, not
+acted on. Stride 8, 1746 of 13 996 GT nodes.)
+
+**Why the arms scale WEIGHTS and never constants.** `LeavesScaledNodeSelection` charges
+`num_leaves * (weight * attribute + constant)` and leaf counts add up the tree, so **the
+constant is exactly leaf-neutral**: it cancels between a parent and its children and
+cannot move the merge level at all. Only `weight * attribute` discriminates. cohesion =
+`1 - last_merge_cost` (fragments 1), so an over-merged parent has LOW cohesion and its
+children HIGH; with the fitted `w_coh = -2.081` negative, a **more negative** `w_coh` is
+the direct "prefer the split" lever.
+
+**Sizing, from the graph's own attributes under r07's weights** (derived — the fit log
+prints the table with placeholder zero weights):
+
+| | attr mean / std | cost mean | cost std |
+|---|---|---|---|
+| cohesion (per leaf) | 0.953 / 0.108 | −2.752 | 0.225 |
+| adhesion (per leaf) | 0.678 / 0.389 | −0.627 | 0.081 |
+| drift_dist | 7.082 / 6.210 | +4.811 | 5.678 |
+| area_diff | 0.585 / 0.472 | −0.450 | 0.980 |
+| intensity_diff | 30.928 / 27.992 | −1.303 | 0.327 |
+| **summed per edge** | | **+3.06** | (stds do not add) |
+
+An over-merged parent ~2 sigma low in cohesion gives Delta_coh ~ 0.26, worth only
+2.081 x 0.26 = **0.54 per leaf**, while splitting buys ~one extra selected edge per frame
+at **+3.06** each. Hence `w_coh` must reach ~11.5 (**~5.5x** the fitted value) before the
+discrimination is worth one edge — so x2/x4 would have been too timid. Arms: `f0_repro`,
+`f1_cohw_x2`, **`f2_cohw_x6`** (the sized estimate), `f3_cohw_x16` (deliberate
+overshoot), `f4_adhw_x4`, `f5_coh6_adh4`, `f6_appdis_half`, `f7_edgec_m1`.
+
+**CORRECTED 2026-11-19 (Jennifer): `f6_appdis_half` tests the WRONG DIRECTION for TE,
+and two upward arms were added mid-flight** (`f8_appdis_x2`, `f9_appdis_x4`, submitted
+with `--only` so the running arms are untouched; the sweep is now 10 arms).
+`target_effectiveness` scores the longest CONTIGUOUS matched stretch of each GT track
+over that track's length, so **one break costs far more than a wrong link**, and RAISING
+appear/disappear lengthens tracks. t30 already measured the axis as monotone in TE —
+half 0.498 → base 0.533 → double 0.543 (`t30ft1/r4_appdis_x2`, the best TE in that
+batch) — bought with +84 detection misses and +1120 AOGM. This dataset ranks TE first
+and AOGM second, so that is the trade worth measuring. `f9` brackets above t30's 2x,
+which was never exceeded there, because 10 s displacements are smaller and breaks rarer,
+so the optimum may sit higher.
+
+**[SUPERSEDED 2026-11-19 — see "CORRECTIONS" at the end of this log. Appear/disappear is
+NOT irrelevant to the merge level: it is one of the strongest levers measured, in the
+UNHELPFUL direction (raising it increases fusion 734 -> 882). The reasoning below is
+wrong on both the sign and the mechanism.]**
+
+**APPEAR/DISAPPEAR PULLS AGAINST THE MERGE-LEVEL GOAL — keep the two questions apart.**
+Splitting a fused node yields two tracks where there was one, so it pays an extra appear
+AND disappear: cheap appear/disappear helps splitting, dear helps TE. The knob cannot
+serve both. Read `f6`/`f8`/`f9` on TE only and do NOT count them toward `avoidable`;
+read the cohesion arms on `avoidable`. The original note below stands for the
+merge-level question specifically and is why `f6` was placed in this batch at all:
+
+**[FALSIFIED 2026-11-19 — measured, see CORRECTIONS. Raising appear/disappear moves
+fusion monotonically 734 -> 776 -> 830 -> 882. Not inert; strongly harmful.]**
+
+**Falsifiable prediction: appear/disappear is near-inert for THIS target.** Splitting a
+pair fused for the whole movie costs one extra appear + disappear = **4.91 once**, against
+~1 extra edge per frame x 120 x 3.06 = **~367**. That is 1.3 %. `f6` is in the batch
+because the axis was asked for and is cheap, not because it should win; on t30,
+`c1_appdis_half` cost 0.035 TE by rewarding fragmentation generally. `f7` tests the other
+half: if edges are what make splitting unaffordable, a cheaper edge constant moves the
+merge level with cohesion untouched — which would redirect the campaign from node costs
+to the edge budget.
+
+**What counts as a failure rather than a null:** if every arm leaves `avoidable` near
++2.0 pp while TE/AOGM move, the merge level is not cost-reachable and the next step is the
+candidate graph (exclusion sets, `iogt_threshold` annotation), not more weights.
+
+**`[lsf]` TRAP, found by the watcher on 2026-11-19.** `launch_sweep.py` reads
+`lsf.get("queue", "local")` and **silently ignores every other `[lsf]` key**, so a spec
+written with `track_queue` / `eval_queue` passes `--dry-run` and prints `-q local` — from
+the DEFAULT, not from the spec. Had the intended queue been anything but `local`, the
+sweep would have run on the wrong queue with no warning anywhere. The sweep watcher
+rejects unknown `[lsf]` keys, which is the only reason this surfaced. Use a single
+`queue`. **`t30ft1` and `t30ft2` carry the same latent mistake** (harmless there, since
+they wanted `local` too, and both were rejected on an earlier check before reaching it).
+
+Also worth recording because it contradicts what this log said on 2026-11-18: **the
+watcher's snapshot is NOT stale on the threshold rename.** It accepted `point_threshold`
+here and only then complained about `[lsf]`, so the earlier `t30ft1`/`t30ft2` rejections
+(`matcher = "point" requires match_threshold`) came from a snapshot that has since been
+redeployed. Nothing needs renaming to suit it.
+
+**A `--dry-run` DOES write `track_configs/`, `eval_configs/` and `logs/`** — it withholds
+only `runs/` and `manifest.toml`. So a dry-run leaves a sweep directory behind that looks
+launched and is not. It does not block the real launch (the refusal checks `runs/`), and
+it is never a reason to delete the directory.
+
+## Results — `t10ft1`, the wrong-merge-level batch (2026-11-19)
+
+`f0_repro` reproduces `regsweep_r07` **bit-identically** (TE 0.59910 / AOGMu 2888 /
+fn 860 / fp 109 / fn_edges 1542 / fp_edges 377 / purity 0.8442), so the batch is
+readable. AOGM below is the UNWEIGHTED one. `f8`/`f9` still running.
+
+| arm | TE | AOGMu | fn_nod | fp_nod | fn_edg | fp_edg | purity | **avoidable** |
+|---|---|---|---|---|---|---|---|---|
+| `f0_repro` = r07 | 0.59910 | 2888 | 860 | 109 | 1542 | 377 | 0.8442 | +0.0201 |
+| `f1_cohw_x2` | 0.59656 | **2868** | 782 | 169 | 1539 | 378 | 0.8456 | +0.0178 |
+| `f2_cohw_x6` | 0.58370 | 3010 | 741 | 285 | 1597 | 387 | 0.8435 | +0.0167 |
+| `f3_cohw_x16` | 0.54507 | 3372 | 717 | 553 | 1715 | 387 | 0.8391 | **+0.0155** |
+| `f4_adhw_x4` | 0.59757 | 2896 | 846 | 129 | 1542 | 379 | 0.8429 | +0.0178 |
+| `f5_coh6_adh4` | 0.57673 | 3065 | 736 | 327 | 1613 | 389 | 0.8394 | +0.0167 |
+| `f6_appdis_half` | 0.58167 | 2925 | 774 | 210 | 1609 | 332 | **0.8702** | +0.0172 |
+| **`f7_edgec_m1`** | **0.59975** | 2874 | 826 | 130 | 1526 | 392 | 0.8333 | +0.0184 |
+
+### The cohesion lever WORKS, and is not worth using
+
+Every prediction about the mechanism held. `cohesion_weight` moves the merge level
+monotonically — avoidable 0.0201 -> 0.0178 -> 0.0167 -> 0.0155 and fn_nodes
+860 -> 782 -> 741 -> 717 across x1/x2/x6/x16 — so stronger negative cohesion really
+does split over-merged nodes. **But it is UNSELECTIVE**, and that is the finding:
+
+- **fp_nodes 109 -> 169 -> 285 -> 553.** From base to x16, 143 detections are recovered
+  and **444 false positives created: about 3 bad splits per good one.**
+- In the sampled frames only **8 fewer GT nodes share an object (93 -> 85)**, ~64
+  movie-wide of the ~281 avoidable, while 444 FPs appear. The solver is overwhelmingly
+  splitting nodes that were already correct.
+- x16 closes **23 % of the gap** and costs **0.054 TE**. TE falls monotonically the whole
+  way; nothing on this axis is free.
+
+Cohesion has no idea WHICH merge is wrong. It globally prefers tighter nodes, so the
+price of reaching the few genuinely fused ones is shattering many correct ones. **Do not
+pursue cohesion as a merge-level lever.**
+
+### Two things that contradicted the predictions
+
+- **Adhesion was NOT inert.** `f4_adhw_x4` reaches the same avoidable as `f1_cohw_x2`
+  (+0.0178) far more cheaply — +20 fp_nodes against +60, TE −0.0015 against −0.0025 —
+  despite its cost spread being 0.081/leaf against cohesion's 0.225. Per unit of
+  merge-level improvement adhesion is the more efficient of the two node attributes.
+  The header's "its fitted weight may simply be under-weighted" guess looks right, and
+  adhesion x8/x16 is the untested direction.
+- **`f7_edgec_m1` is the only arm that beats the base on EVERYTHING**: TE 0.59975
+  (best in batch), AOGMu 2874, avoidable +0.0184, fn_edges 1526 (best). A −1.0 shift on
+  the edge constant against a mean of +3.06 improves detection, linking AND merge level
+  at once. Small, but free — where every cohesion arm paid.
+
+### What this says about the next step
+
+The spec's own failure criterion was "if every arm leaves avoidable near +2.0 pp while
+TE/AOGM move, the merge level is not cost-reachable". The outcome is the partial version:
+avoidable IS reachable, but only weakly and never cheaply — best case 23 % of the gap for
+0.054 TE. **So node costs are not the route to those ~281 nodes, and the candidate graph
+is** (exclusion sets, `iogt_threshold` annotation, whether a fused root should be
+mutually exclusive with its split children rather than merely more expensive).
+
+The cheap follow-on is the OTHER axis: `f7` says the edge budget is under-tuned at the
+fitted point, and it was a single untuned step. A short edge-constant sweep
+(−0.5 / −1.0 / −2.0 / −3.0) is the highest value-per-job left on this operating point.
+`f1_cohw_x2` is also worth remembering as the **AOGMu minimum of the batch** (2868) if
+the selection metric ever moves from TE-first to AOGM-first.
+
+### The appear/disappear axis — Jennifer's hypothesis confirmed, with an interior optimum
+
+| appear/disappear | TE | AOGMu | fn_nod | fp_nod | purity | TF |
+|---|---|---|---|---|---|---|
+| x0.5 (`f6`) | 0.58167 | 2925 | 774 | 210 | 0.8702 | 0.6461 |
+| x1 (`f0` = r07) | 0.59910 | 2888 | 860 | 109 | 0.8442 | 0.6641 |
+| **x2 (`f8`)** | **0.60760** | 3103 | 957 | 55 | 0.7860 | 0.6602 |
+| x4 (`f9`) | 0.59859 | 3498 | 1086 | 25 | 0.7051 | 0.6444 |
+
+**Raising appear/disappear raises TE, exactly as predicted from what TE measures** — it
+scores the longest CONTIGUOUS matched stretch per GT track, so a break costs far more
+than a wrong link, and dearer track ends mean fewer breaks. The axis is monotone up to
+x2 and turns over by x4, so the t30 reading ("monotone in TE") was only monotone because
+it was never swept past x2. **Optimum is bracketed at x2 on t10.**
+
+The price is detections, cleanly: fn_nodes 860 -> 957 -> 1086 while fp_nodes falls
+109 -> 55 -> 25, i.e. the solver keeps tracks alive through gaps instead of ending them,
+and AOGMu rises 2888 -> 3103 -> 3498. Purity falls hard (0.8442 -> 0.7051) because longer
+tracks absorb more foreign fragments. **Pure TE-first selection picks `f8`; TE-then-AOGM
+picks the base**, so this axis is where the metric order actually bites.
+
+**IT IS PARTLY REDUNDANT WITH `ssvm_reg`.** `f8` (TE 0.60760 / AOGMu 3103 / fn 957 /
+fp 55) is nearly the same point as `t10seg_ss06_k05/regsweep_r10` (TE 0.60956 /
+AOGMu 3080 / fn 999 / fp 44), which the reg sweep reached by weakening the regularizer
+instead. Both trade detections for continuity, and the reg grid got there very slightly
+cheaper. So do NOT treat an appear/disappear gain as additive with a move down the reg
+grid without re-measuring — and prefer whichever is already in hand.
+
+### OPERATING POINT MOVED TO `regsweep_r10` (Jennifer, 2026-11-19)
+
+Fine-tuning sweeps now sit on the reg sweep's **TE winner**, `regsweep_r10`
+(ssvm_reg 0.000316, effective 31.9): TE 0.60956 / AOGMu 3080 / Det FN 999 / fp 44.
+That is this dataset's stated rule — TE first, then AOGM. The `regsweep_r07` base used
+by `t10ft1` came from a judgment call about the TE plateau and is **not** the protocol
+answer; `t10ft1`'s arms stand as mechanism, but no operating point may be carried over
+from them without re-measuring on this base.
+
+**r10's cost scale is ~3x r07's and absolute shifts do NOT transfer.** The ILP objective
+is scale-invariant, so a weaker regularizer inflates every weight:
+
+| | r07 | r10 |
+|---|---|---|
+| summed per-edge cost mean | 3.06 | **9.682** |
+| appear / disappear | 2.514 / 2.394 | 9.119 / 8.430 |
+| appear / per-edge mean | 0.82 | **0.94** |
+| cohesion cost/leaf (mean, std) | −2.752, 0.225 | −7.707, 0.696 |
+| adhesion cost/leaf (mean, std) | −0.627, 0.081 | −0.387, 0.678 |
+
+The −1.0 step that won in `t10ft1` is 33 % of r07's edge budget but only 10 % of r10's,
+so **any further fine-tuning grid on this base must be expressed as a FRACTION of the
+per-edge cost mean**, not as an absolute shift.
+
+**Two consequences, both measured:**
+- **r10 is already in the long-track regime**, which is why `f8_appdis_x2` on r07
+  (TE 0.60760 / AOGMu 3103 / fn 957 / fp 55) nearly reproduces r10 (0.60956 / 3080 /
+  999 / 44) by a different knob. Its appear/disappear-to-edge ratio is 0.94 against
+  r07's 0.82. **Do not expect the appear/disappear axis to pay again on this base.**
+- **r10 is WORSE on merge level than r07** — `avoidable` **+0.0253** against +0.0201
+  (rate 0.0584 vs 0.0533, forced floor 0.0332), i.e. ~354 nodes rather than ~281. Longer
+  tracks tolerate more fusion. So moving to the TE winner enlarges the wrong-merge-level
+  problem, and the `t10ft1` conclusion ("node costs are not the route") is now being
+  tested against a bigger target with more headroom.
+
+### Next batch prepared: `t10ec1`, the edge-constant axis (NOT yet submitted)
+
+Spec `scratch_configs/sweeps/t10ec1_nc281_hrt_01_train_t10.toml`, 7 arms on the **r10**
+base, dry run clean. `f7_edgec_m1` was the only arm in `t10ft1` to beat its base on TE,
+AOGMu, fn_edges AND `avoidable` at once, from a single untuned step with no bracket
+either side. Shifts are **fractions of r10's 9.682 per-edge cost mean**: +0.30, 0,
+−0.15, −0.30 (the fractional equivalent of the step that won on r07), −0.60, −1.00
+(per-edge mean lands at exactly 0, about half the candidate edges negative) and −1.30
+(past it, to find the over-linking turnover). The three edge constants are degenerate so
+only `drift_constant` moves. The +0.30 arm exists so the fitted point is not assumed to
+be on the correct slope; it takes `drift_constant` positive, which is fine — it is a cost
+offset, not a distance. Control `e0_shift0` must reproduce r10 exactly.
+
+**The question beyond TE:** `avoidable` moved for free on this axis in `f7` and on no
+other. If it keeps moving as edges get cheaper, the wrong-merge-level nodes are an
+EDGE-BUDGET problem — the second track was unaffordable — rather than a node-attribute
+one, which would redirect the campaign away from the candidate-graph work that `t10ft1`
+otherwise points at.
+
+## Results — `t10ec1`, the edge-constant axis on `regsweep_r10` (2026-11-19)
+
+`e0_shift0` reproduces `regsweep_r10` bit-identically (TE 0.60956 / AOGMu 3080 / fn 999 /
+fp 44 / merge-level 0.0584), so the batch is readable. Shifts are fractions of this
+base's 9.682 per-edge cost mean. AOGM is the UNWEIGHTED one.
+
+| shift | TE | AOGMu | fn_nod | fp_nod | fn_edg | fp_edg | purity | TF | **avoidable** |
+|---|---|---|---|---|---|---|---|---|---|
+| +0.30 | 0.60367 | 3508 | 1256 | 15 | 1832 | 405 | **0.8229** | 0.6446 | +0.0361 |
+| **0.00** (= r10) | **0.60956** | 3080 | 999 | 44 | 1612 | 425 | 0.8118 | 0.6577 | +0.0253 |
+| −0.15 | 0.60462 | 3071 | 953 | 61 | 1602 | 455 | 0.7999 | 0.6554 | +0.0230 |
+| −0.30 | 0.60404 | 3018 | 907 | 74 | 1574 | 463 | 0.7936 | 0.6564 | +0.0230 |
+| **−0.60** | 0.60513 | **2984** | 841 | 103 | 1552 | 488 | 0.7869 | **0.6702** | +0.0207 |
+| −1.00 | 0.59656 | 3135 | 805 | 178 | 1610 | 542 | 0.7674 | 0.6593 | +0.0195 |
+| −1.30 | 0.58494 | 3186 | 786 | 214 | 1625 | 561 | 0.7528 | 0.6474 | **+0.0184** |
+
+### THE SSVM GOT THE EDGE BUDGET RIGHT FOR TE
+
+**Shift 0 is the TE maximum, bracketed on both sides** (+0.30 -> 0.60367, 0 -> 0.60956,
+−0.15 -> 0.60462), and the TE band from −0.15 to −0.60 is flat at ~0.6045, a real step
+below the fitted point rather than noise. That is a genuine validation of the fit on this
+axis, and it is the opposite of what `t10ft1/f7` implied on the r07 base — **`f7`'s free
+win was a property of the edge-GATED r07 regime, not of the method.** Do not generalize a
+fine-tuning result across operating points on this dataset.
+
+**Dearer edges are strictly bad.** `+0.30` is worse on TE, AOGM, TF and merge level at
+once (fn_nodes 999 -> 1256, avoidable 0.0253 -> 0.0361); its only gain is purity 0.8229,
+which is what starving the solution of links always buys. The axis does not want
+extending upward.
+
+### The edge budget IS the efficient merge-level lever
+
+`avoidable` falls monotonically as edges get cheaper, 0.0253 -> 0.0184, which **confirms
+the edge-budget hypothesis**: the fused nodes were held together because the second track
+was unaffordable, not by the node attributes. And it is far cheaper than the node route.
+For an IDENTICAL merge-level gain of **Δavoidable = −0.0046**:
+
+| | ΔTE | ΔAOGMu |
+|---|---|---|
+| `t10ft1/f3_cohw_x16` (cohesion x16, r07 base) | **−0.054** | **+484** |
+| `t10ec1/e4_minus0p6` (edges −0.60, r10 base) | **−0.0044** | **−96** |
+
+Same gain, ~12x cheaper in TE, and AOGM improves instead of degrading. (Caveat: different
+bases, so not strictly controlled — but an order of magnitude is well beyond what the
+base difference explains.) **This revises the `t10ft1` conclusion**: node costs are not
+the route, but the candidate graph is not the only remaining one either — the edge budget
+is a route, and the efficient one.
+
+### The operating-point choice is now a real trade — Jennifer's call
+
+- **Strict TE-then-AOGM keeps `r10` unchanged** (shift 0): TE 0.60956, and nothing here
+  beats it on TE.
+- **`e4_minus0p6` wins on everything else**: best AOGM of either sweep (**2984** against
+  r10's 3080 and r07's 2888 — note r07 is still the global AOGMu minimum), best TF
+  (**0.6702** against 0.6577), and merge level 0.0207 against 0.0253, for a TE cost of
+  **0.0044**.
+
+Given that `track_fractions` is one of this project's general targets alongside AOGM, and
+that −0.60 improves AOGM, TF and merge level simultaneously for a sub-0.005 TE loss,
+**`e4_minus0p6` looks like the better operating point** — but it loses on the dataset's
+stated primary metric, so adopting it is a deliberate choice, not a follow-on.
+
+### Next
+
+1. **Decide the operating point** (`r10` vs `e4_minus0p6`).
+2. The merge-level axis is still open at −1.30 (`avoidable` 0.0184 and falling) but the
+   TE cost is climbing steeply there; a −0.8 / −0.9 arm would locate the knee between
+   −0.60 and −1.00 cheaply if the merge level is judged worth more TE.
+3. The candidate-graph question (exclusion sets, `iogt_threshold`) is now LOWER priority
+   than it looked after `t10ft1`, since the edge budget reached a third of the avoidable
+   gap for almost nothing.
+
+## OPERATING POINT ADOPTED: `t10ec1/runs/e4_minus0p6` (Jennifer, 2026-11-19)
+
+`regsweep_r10`'s fitted weights with the edge constant shifted **−0.60 x the per-edge
+cost mean** (`drift_constant` −7.4905573956, the other two edge constants left at the
+fitted −1.6811809528822255).
+
+**TE 0.60513 / AOGMu 2984 / Det FN 841 / fp 103 / fn_edges 1552 / TF 0.6702 /
+purity 0.7869; merge-level rate 0.0538, avoidable +0.0207.**
+
+Chosen over `r10` (shift 0) deliberately: `r10` holds TE (0.60956) but `e4` wins AOGM
+(2984 vs 3080), `track_fractions` (0.6702 vs 0.6577) and merge level (+0.0207 vs
++0.0253) for a TE cost of 0.0044. `r07` still holds the global AOGMu minimum (2888) but
+is 0.006 below on TE and sits on a different fit.
+
+**The whole t10 chain, for the record:** seg `otsu_ss0.6_os1.0` (regenerated 2026-11-19
+to match t30) -> flow `flow_l4w25` -> SSVM `t10seg_ss06_k05/regsweep_r10` (k = 5,
+ssvm_reg 0.000316) -> edge constant −0.60.
+
+### Next batch submitted: `t10ml1`, the merge-level push (8 arms)
+
+Spec `scratch_configs/sweeps/t10ml1_nc281_hrt_01_train_t10.toml`, request
+`t10ml1_20261119-193757`.
+
+**It does NOT push the edge constant further, because −0.60 is the knee.** Merge-level
+gain per unit TE lost, from `t10ec1`:
+
+| | ratio |
+|---|---|
+| cumulative to −0.60 | **1.04** |
+| cumulative to −1.00 | 0.45 |
+| cumulative to −1.30 | 0.28 |
+| segment −0.60 -> −1.00 | 0.14 |
+| segment −1.00 -> −1.30 | 0.09 |
+
+Efficiency falls 7-11x past −0.60: another 0.0023 of `avoidable` costs 0.02 TE down
+there against 0.0046 for 0.0044 TE above it. One arm (`m7_edgec_m0p8`) pins the knee and
+that is all the edge axis gets.
+
+**The hypothesis: are the node attributes usable once a split is AFFORDABLE?** On r07
+they were unselective (cohesion x16 = 143 detections gained, 444 FPs created, ~3 bad
+splits per good one) — but r07 was edge-gated, so only brutal weights fired at all and
+they fired everywhere. On this base the edge budget is no longer binding. Adhesion gets
+three arms (x2/x4/**x8**, never tested on any base) because it was the efficient
+attribute on r07, and under r10's weights it is no longer the small term it was there:
+cost/leaf std 0.678 against cohesion's 0.696, where at r07 it was 0.081 against 0.225.
+Cohesion gets two, plus one interaction.
+
+**The diagnostic that decides it:** a merge-level gain with **fp_nodes roughly flat**
+means the attributes can be selective when splits are affordable. fp_nodes climbing in
+step with the gain means they cannot — and that is the null that finally sends the
+campaign to the candidate graph (exclusion sets, `iogt_threshold` annotation).
+
+## Results — `t10ml1`, the merge-level push (2026-11-19)
+
+`m0_repro` reproduces the adopted `e4_minus0p6` bit-identically. AOGM unweighted.
+
+| arm | TE | AOGMu | fn_nod | fp_nod | fn_edg | fp_edg | purity | TF | avoidable (stride 8) |
+|---|---|---|---|---|---|---|---|---|---|
+| `m0_repro` = e4 | 0.60513 | **2984** | 841 | 103 | 1552 | 488 | 0.7869 | **0.6702** | +0.0207 |
+| `m1_adhw_x2` | 0.60004 | 3084 | 841 | 156 | 1589 | 498 | 0.7807 | 0.6498 | +0.0190 |
+| `m2_adhw_x4` | 0.59278 | 3205 | 872 | 186 | 1637 | 510 | 0.7740 | 0.6366 | +0.0190 |
+| `m3_adhw_x8` | 0.57484 | 4002 | 1270 | 176 | 2022 | 534 | 0.7579 | 0.5757 | +0.0172 |
+| **`m4_cohw_x2`** | **0.60571** | 3022 | 788 | 157 | 1569 | 508 | **0.7878** | 0.6703 | +0.0195 |
+| `m5_cohw_x4` | 0.59038 | 3083 | 747 | 237 | 1596 | 503 | 0.7905 | 0.6550 | +0.0172 |
+| `m6_adh4_coh2` | 0.58479 | 3169 | 778 | 257 | 1620 | 514 | 0.7779 | 0.6438 | +0.0178 |
+| `m7_edgec_m0p8` | 0.60673 | 3042 | 826 | 140 | 1573 | 503 | 0.7764 | 0.6695 | +0.0207 |
+
+**Exact merge level, STRIDE 1 (13 996 GT nodes, not the stride-8 sample):**
+
+| arm | shared nodes | avoidable | recovered vs base |
+|---|---|---|---|
+| `m0_repro` = e4 | 765 | +0.0215 | — |
+| `m4_cohw_x2` | 749 | +0.0204 | 16 |
+| `m5_cohw_x4` | 724 | +0.0186 | **41** |
+| `m3_adhw_x8` | 726 | +0.0187 | 39 |
+| `m7_edgec_m0p8` | 762 | +0.0213 | 3 |
+
+**Use stride 1 for any final number.** Arm-to-arm gaps at stride 8 are 2-3 sampled nodes
+and the stride-8 estimate of the base (+0.0207) is biased against its exact value
+(+0.0215). Stride 8 is for screening only.
+
+### The over-sizing diagnosis was right, and it does not rescue the attributes
+
+The fusion-duration measurement (below) showed a fix costs ~2 edges for a median ONE
+frame, not a movie-long parallel track, so `t10ft1`'s cohesion grid was ~2 orders of
+magnitude too aggressive. At the corrected scale the trade is transformed — and still
+not a win:
+
+| | FN recovered | FP created | ratio |
+|---|---|---|---|
+| `t10ft1/f3_cohw_x16` (over-sized, r07) | 143 | 444 | **3.1 bad per good** |
+| `t10ml1/m4_cohw_x2` (correct scale, e4) | 53 | 54 | **1.0** |
+
+So most of the earlier damage WAS the sizing. But 1:1 is a wash in unweighted AOGM
+(2984 -> 3022), TE moves +0.0006 (inside the noise of this region), and only 16 of the
+53 recovered detections were actually fusions. **Cohesion at the right scale is
+cost-neutral, not useful.**
+
+### Adhesion is already at its optimum on this base — the r07 reading did not transfer
+
+Every adhesion arm is worse, monotonically: TE 0.60513 -> 0.60004 -> 0.59278 -> 0.57484.
+`m3_adhw_x8` is destructive rather than selective — it recovers 39 fused nodes while
+fn_nodes rises **429** and AOGMu by 1018. On r07 adhesion looked like the efficient
+attribute (`f4_adhw_x4`); under r10's weights the fit has already set it high (cost/leaf
+std 0.678 against r07's 0.081) and there is no headroom. **Another case of a
+fine-tuning result not transferring across operating points.** `m6` confirms the
+interaction is non-additive in the bad direction, as `f5` did on r07.
+
+### The edge knee is CONFIRMED and the axis is closed
+
+`m7_edgec_m0p8` recovers **3 nodes of 765** over `-0.60` while costing 58 AOGMu. Between
+−0.60 and −1.00 there is essentially nothing. −0.60 stands.
+
+### Where the campaign now stands on the merge level
+
+**[The `avoidable` figures below OVERSTATE the solver-addressable share by ~6x — see
+CORRECTIONS. 84 % of fused objects are single FRAGMENTS with no split in the pool at all.
+The genuinely addressable count is ~50 nodes movie-wide, not ~300.]**
+
+Avoidable nodes, exact: **r10 ~354 -> e4 ~301 -> best node arm ~260.** All the cost
+tuning in three batches has taken about a quarter of the gap, and the remaining ~260
+will not move without wrecking TE or AOGM. **That is the null the batch was designed to
+produce, so the candidate graph is now the indicated route** — exclusion sets,
+`iogt_threshold` annotation. **[The "mutually exclusive" suggestion that stood here was
+WRONG and is retracted — `solve_with_motile.py:286` already applies
+`motile.constraints.ExclusiveNodes(exclusion_sets)` with merge-tree conflict sets, so a
+parent already conflicts with all its descendants. See CORRECTIONS.]**
+
+**Operating point unchanged: `e4_minus0p6` still wins.** `m4_cohw_x2` ties it on TE
+(+0.0006) and TF, improves merge level by 16 nodes, and loses 38 AOGMu — not enough to
+move, but it is the one node-cost arm worth remembering.
+
+## Fusion durations — fusions are TRANSIENT (2026-11-19)
+
+`logs/nc281_hrt_t10/fusion_duration.py`, stride 1 on `e4_minus0p6`. 435 fusion episodes
+over 326 distinct GT track pairs, 807 fused pair-frames, 765 fused node-frames.
+
+| episode length | episodes | % episodes | pair-frames | % frames |
+|---|---|---|---|---|
+| 1 frame | 260 | **59.8 %** | 260 | 32.2 % |
+| 2 | 83 | 19.1 % | 166 | 20.6 % |
+| 3-5 | 81 | 18.6 % | 296 | 36.7 % |
+| 6-10 | 10 | 2.3 % | 71 | 8.8 % |
+| 11-20 | 1 | 0.2 % | 14 | 1.7 % |
+| >20 | 0 | 0 % | 0 | 0 % |
+
+Median episode **1 frame**, mean 1.86, max 14 of 120. **52.8 % of fused frames sit in
+episodes of <= 2 frames; 1.7 % in episodes > 10.** No pair is fused for anything like the
+whole movie.
+
+**This corrects the cost model used to size `t10ft1`.** A transient fusion has both GT
+tracks present on either side, so splitting it adds **no appear and no disappear** — the
+tracks continue. The fix costs one extra node that frame (roughly neutral: node costs are
+leaf-scaled, so the leaves merely redistribute) plus **two extra edges**, the second
+object's in-edge and out-edge: about **+7.75** at e4's per-edge mean of 3.873, against
+the ~367 that `t10ft1` assumed for a movie-long parallel track.
+
+Consequences:
+- **appear/disappear is irrelevant to the merge level** — **WRONG, superseded
+  2026-11-19 (see CORRECTIONS).** Merging DOES pay an appear + a disappear, because
+  `MaxParents(1)`/`MaxChildren(1)` force one neighbouring track to end and another to
+  start. The conclusion was wrong as well as the reasoning. There is no one-off track-start cost at all, rather than a small one.
+- **It explains why the EDGE constant worked and worked cheaply**: the binding constraint
+  is literally two edges for one frame, which is exactly what cheapening edges relieves.
+- **It explains cohesion's unselectivity mechanically.** Cohesion is a STATIC property of
+  a node's merge history, but whether a merged object is wrong is a PER-FRAME fact about
+  whether two cells happen to be touching at that instant. The attribute cannot see the
+  difference, which is why it splits correct and incorrect merges alike.
+
+---
+
+## CORRECTIONS, 2026-11-19 (late) — read these before acting on anything above
+
+Three conclusions from earlier today were wrong. All three were caught by Jennifer
+questioning them, and all three are settled by measurement, not argument.
+
+### 1. Appear/disappear is NOT irrelevant to the merge level — it is one of the strongest levers, in the wrong direction
+
+**The topology I missed:** `solve_with_motile.py:278-279` applies `MaxParents(1)` and
+`MaxChildren(1)` unconditionally. So a selected merged node takes at most one in-edge
+and one out-edge. With two separate tracks on either side, choosing the merged node for
+a single frame forces **one incoming track to end and one outgoing track to start** —
+**merging pays an appear + a disappear; splitting avoids them.** I had asserted the
+opposite ("splitting adds no appear/disappear", true but the wrong comparison).
+
+**But the measured sign is the opposite of what that topology predicts** (stride 1,
+13 996 GT nodes, `t10ft1` arms on the r07 base):
+
+| appear/disappear | shared | **separable** | floor | fp_edges | track ends | track starts | TE |
+|---|---|---|---|---|---|---|---|
+| x0.5 | **734** | **58** | 676 | 332 | 193 | 195 | 0.58167 |
+| x1 (base) | 776 | 101 | 675 | 377 | 82 | 79 | 0.59910 |
+| x2 | 830 | 156 | 674 | 483 | 38 | 42 | **0.60760** |
+| x4 | **882** | **208** | 674 | 620 | 19 | 28 | 0.59859 |
+
+**All of it lands in the solver-addressable part.** The segmentation floor is flat at
+674-676 across the series — as it must be, since appear/disappear cannot change which
+cells share a fragment — while `separable` spans **58 -> 208, a 3.6x range**. That makes
+appear/disappear **the strongest lever on solver-addressable fusion measured anywhere in
+this campaign**, and it is almost exactly as strong as the best node arm: halving it
+takes separable 101 -> 58 (-43) on this base, against cohesion x4's 89 -> 48 (-41) on
+the e4 base, at a similar TE cost (-0.017 against -0.015).
+
+**So the TE/fusion tension is exact and roughly linear.** The direction TE wants (x2,
+the campaign's best TE at 0.60760) is the direction that doubles solver-addressable
+fusion, 101 -> 156. There is no setting of this knob that serves both.
+
+**Why: the orphaned track does not end, it makes a WRONG LINK.** Track ends collapse
+193 -> 19 while fp_edges nearly doubles 332 -> 620. The orphan pays ~one edge (~3.9)
+instead of appear+disappear (~17.6 at e4), so merging never actually incurs the cost the
+topology predicts. Raising appear/disappear therefore does not penalise merging at all —
+it penalises the **gap**, and the gap is merging's real competitor. When the split is not
+affordably available the choice is "merged node carries one track through" versus "both
+tracks break", and merging saves one appear+disappear against that. Dearer track ends
+make merging MORE attractive.
+
+This also explains fp_nodes FALLING (109 -> 55 -> 25) while fp_edges climbs: the solver
+selects fewer objects and stitches them into longer tracks with wrong links.
+
+**Consequence:** to make the appear/disappear argument bite, the wrong-link escape must
+be closed first — a tighter `max_edge_distance`, or an edge cost that separates a
+plausible link from a desperate one. **And TE and merge level are directly opposed on
+this knob:** x2 gives the best TE in the whole campaign and the worst fusion of any arm.
+
+### 2. The fused root is ALREADY mutually exclusive with its children — retracted
+
+`solve_with_motile.py:286` applies `motile.constraints.ExclusiveNodes(exclusion_sets)`,
+and `create_multihypo_graph.compute_conflicts` builds those sets so a parent conflicts
+with every descendant. The "make it exclusive rather than merely expensive" suggestion
+was incoherent. What is actually open is the pool's COMPOSITION: `min_merge_cost` 0.0 /
+`max_merge_cost` 1.0 admit the whole tree, and `size_threshold` is a MINIMUM only —
+there is no maximum-size filter anywhere in `create_multihypo_graph.py`.
+
+### 3. Why cohesion/adhesion cannot work, and why a max-size cap also cannot
+
+Fragment composition of the solution (`m0_repro` = the adopted operating point, every
+4th frame, 3310 selected objects):
+
+| | n | merged (>=2 fragments) | leaves 1 / 2 / 3 |
+|---|---|---|---|
+| all selected | 3310 | **4.6 %** | 3158 / 138 / 14 |
+| correct (1 GT) | 3099 | 3.9 % | 2978 / 110 / 11 |
+| **fused (>=2 GT)** | 175 | **16.0 %** | **147** / 25 / 3 |
+
+**84 % of fused objects are single FRAGMENTS — they were never merged.** Two consequences
+that together close the cohesion/adhesion axis for good:
+
+- **No signal.** `cohesion = 1 - last_merge_cost` is **identically 1 for a fragment**, so
+  the attribute is CONSTANT across 84 % of the population to be discriminated. No weight
+  at any scale carries information there. The failure is informational, not a matter of
+  finding the right regime.
+- **Adverse odds on the rest.** Among objects that ARE merges, correct ones outnumber
+  fused ones **4.3 : 1** (121 against 28). A blanket anti-merge cost breaks ~4 good
+  objects per fused one it fixes — which is the mechanism behind the ~1:1 FN/FP trade
+  measured for `m4_cohw_x2`.
+
+**The max-size cap proposed earlier is retracted for the same reason.** Of what a cap
+would remove, 84-85 % are fragments with NO children to fall back to, so it converts a
+fused detection (1 TP + 1 FN) into **2 FN**:
+
+| cap (voxels) | fused caught | of which fragments (no fallback) | correct caught |
+|---|---|---|---|
+| 280 | 111 | 93 (84 %) | 34 |
+| 320 | 74 | 63 (85 %) | 5 |
+| 400 | 18 | 13 (72 %) | 1 |
+
+The volume separation is real (fused median 298 against correct 145, near-disjoint) — the
+error was measuring what to remove without checking what remained underneath.
+
+### What this means for the campaign
+
+**Fusion is a SEGMENTATION problem, not a solver one.** The fragments themselves have to
+separate those cells, so the lever is the seeding — `spot_sigma`, the watershed — not
+the ILP and not the candidate-graph gates. This reframes rather than contradicts the
+`spot_sigma` result: `ss0.4` had the best pool and the worst tracking, which now reads as
+"it did fix fusion, and produced a pool the solver could not assemble". **A targeted
+split of oversized fragments, rather than a globally finer seeding, is the shape of
+intervention this points at.**
+
+**`avoidable` was not a well-defined quantity and has been REPLACED.** It subtracted a
+centroid-distance count (`detectability.json`'s collision rate) from a voxel-containment
+count (this script's), two different criteria, and it assumed a split existed in the pool
+whenever the pool's tight candidates did not collide.
+
+**`merge_level_report.py` was rewritten 2026-11-19** to report, from one criterion
+throughout: for a selected object holding `k` GT nodes occupying `d` distinct fragments,
+`separable = d - 1` (the solver could have taken merge-tree nodes that already exist) and
+`floor = k - d` (those GT nodes share a FRAGMENT; nothing below it exists, so no cost can
+reach them). **`shared = separable + floor` exactly.** Measured at stride 1:
+
+| run | shared | **separable** | floor | fused objects |
+|---|---|---|---|---|
+| `m0_repro` (operating point) | 765 | **89** | 676 | 724 |
+| `m4_cohw_x2` | 749 | **73** | 676 | 709 |
+| `m5_cohw_x4` | 724 | **48** | 676 | 685 |
+| `f8_appdis_x2` | 830 | **156** | 674 | 777 |
+
+**The floor is constant at 674-676 across every arm**, which is the metric's own check —
+it is a property of the fragments, not of the solution, so it must not move.
+
+**This REFINES, and partly reverses, the "cohesion is useless" conclusion.** Cohesion does
+work on what it can reach: x2 takes separable 89 -> 73 and x4 takes it 89 -> 48, i.e.
+**x4 recovers 46 % of the solver-addressable fusion**. The problem is that the reachable
+target is only **89 of 13 996 GT nodes (0.64 %)**, far too small to show in TE or AOGM,
+while the collateral (splitting correct merges at 4.3 : 1) is charged against the whole
+solution. So cohesion is not blind — it is accurate on a target too small to pay for its
+side effects. **88 % of the fusion loss (676 of 765) is segmentation, not the solver.**
+
+Scripts: `logs/nc281_hrt_t10/fusion_duration.py` (episode lengths),
+`logs/nc281_hrt_t10/merge_level_report.py` (the collision counts).
+
+## WHY TE AND SEPARATING FUSED NUCLEI ARE OPPOSED — the wrong links are IDENTITY SWAPS
+
+Measured 2026-11-19 with `logs/nc281_hrt_t10/wrong_link_anatomy.py`, prompted by
+Jennifer's recollection from annotation that many nuclei travel on top of or beside each
+other for several frames. Every predicted edge whose endpoints both match a GT node is
+classified by WHOSE identity it took:
+
+| run | TP edges | wrong | **fused-pair swap** | neighbour | **stray** |
+|---|---|---|---|---|---|
+| `m0_repro` (operating point) | 12191 | 466 | **424 (91 %)** | 33 | **9 (1.9 %)** |
+| `m5_cohw_x4` | 12138 | 482 | 434 (90 %) | 35 | 13 (2.7 %) |
+| `f6_appdis_half` | 12142 | 318 | 304 (96 %) | 13 | 1 (0.3 %) |
+| `f8_appdis_x2` | 12144 | 459 | 424 (92 %) | 30 | 5 (1.1 %) |
+
+`fused-pair` = the two GT tracks are a pair this same solution fuses somewhere else;
+`neighbour` = the taken target is within 12 um of the true successor; `stray` = neither.
+
+**~91 % of wrong links are identity swaps between the closely-associated pair.** Links to
+unrelated nuclei elsewhere in the field are 1-3 %. The separated fragments are not
+choosing wild edges — they are choosing the nucleus right beside the correct one.
+
+### The accounting asymmetry that makes the opposition structural
+
+- **Fused:** the solver carries ONE nucleus through the fusion; the other is an FN for
+  those frames. **One** GT track's continuity is broken.
+- **Split, then swapped:** both nuclei have nodes, nothing distinguishes them, the links
+  cross. **Both** GT tracks are truncated at that frame.
+
+`target_effectiveness` scores the longest CONTIGUOUS matched stretch per GT track, so a
+swap damages two tracks where a fusion damages one. **Splitting without being able to
+tell the two nuclei apart converts one truncation into two.** That is why every lever
+that improves separation costs TE, and why the trade measured roughly linear on both the
+appear/disappear and cohesion axes.
+
+### What this rules out
+
+The swap target is the nucleus immediately beside the correct one, travelling with it:
+well inside any plausible `max_edge_distance`, with near-identical drift, area and
+intensity. **No reweighting of the current edge features can separate them** — the same
+wall the t30 campaign hit, where the correct missed edge was worse than its substitute on
+drift, area AND intensity simultaneously (2026-11-17). A distance cutoff is no help
+either: the stray fraction it would target is ~2 % of the problem.
+
+**So the remaining fusion loss needs information the cost model does not have** —
+something that distinguishes two adjacent nuclei from each other. Candidates, none of
+them cost tuning: appearance or texture per nucleus; sub-pixel continuity of the
+individual centroid through the fusion; or treating the pair jointly rather than as two
+independent link decisions. **Do not spend another batch on edge or node weights for
+this.**
+
+### Caveat on the numbers
+
+The matching here is greedy one-to-one nearest-within-5 um, not traccuracy's matcher, so
+the counts approximate the eval's: 466 wrong + 180 unmatched against the eval's
+fp_edges 488 for `m0_repro`. Good for the proportions, not for quoting as metrics.
+
+### A link-length cost cannot separate the swaps — CLOSED, with the paired measurement
+
+`wrong_link_anatomy.py --lengths`. For each swap, the link the solver TOOK against the
+one it MISSED, **paired out of the same source node** (both are real candidate edges, so
+this is the comparison that decides it; two population medians, as the t30 note of
+2026-11-17 used, cannot).
+
+| | `m0_repro` | `m5_cohw_x4` |
+|---|---|---|
+| paired swaps | 167 | 196 |
+| taken link, median | 3.64 um | 3.73 um |
+| missed link, median | 3.60 um | 3.34 um |
+| **paired difference, median** | **+0.25 um** | +0.33 um |
+| **taken is SHORTER** | **47.3 %** | 45.9 % |
+
+**The swap is longer by a median of 0.25 um on a 3.6 um link — 7 %, and SUB-VOXEL in xy
+(0.458 um/px). In 47 % of swaps the wrong link is the SHORTER one**, so a length cost
+would make nearly half of them more attractive. At `drift_weight` 1.65 that difference is
+0.41 of cost against a drift-cost spread of ~10.3: **4 % of one standard deviation.**
+
+**And the collateral is real.** Genuine TP links on this dataset sit at ~1.6 um median
+displacement; the swap-involved links are at ~3.6 um, about 1.25 sigma up the
+distribution, a region that contains plenty of legitimate fast-moving links. A cost tuned
+to bite at the swap scale hits those first. **Do not add a link-length term for this.**
+
+### The swaps are mostly FORCED by a fusion at the NEXT frame
+
+**60 % of swaps (249 of 416) had no matched correct alternative at all** — the true
+successor had no predicted node matched to it. So in most cases the solver was not
+choosing between two available targets: the correct target was itself missing because the
+pair is fused at t+1. Both nuclei at t compete for the single object at t+1 and one must
+lose. **No edge cost can resolve a choice with only one target.**
+
+The errors therefore chain through time — a fusion at one frame causes the swap at the
+adjacent one — which means fixing the segmentation fixes both, and fixing neither is
+reachable from the cost model.
+
+## SEGMENTATION: what the fused fragments actually are (2026-11-19)
+
+**The target is 80 % of all detection misses.** At the operating point Det FN is 841, of
+which **765 are GT nodes sharing a selected object** and **676 of those share a
+FRAGMENT** (the floor that no cost can reach). Fusion is not one error among many here —
+it is almost the whole remaining detection error.
+
+### They are stacked in Z, not side by side
+
+342 fragment-sharing GT pairs (294 fragments hold 2 cells, 16 hold 3):
+
+| | median | mean | p90 |
+|---|---|---|---|
+| **axial \|dz\|** | **4.63 um** | 4.82 | 7.40 |
+| in-plane | 1.74 um | 1.72 | 2.46 |
+
+- **89.2 % are separated mostly AXIALLY**; 10.8 % mostly in-plane.
+- Only **2.0 %** have in-plane separation >= 3 um, i.e. almost none are resolvable by
+  anything acting in xy.
+- 4.4 % sit in the same z-slice; 16.1 % within one z-step; the rest are 1-3 z-steps apart.
+
+4.63 um is **1.65 z-voxels** at 2.8 um spacing, between nuclei ~5 um across — so they
+physically overlap and are sampled about twice each along z.
+
+**This is why `spot_sigma` never fixed it.** A finer in-plane seed finds one maximum
+where there is one maximum. The whole `spot_sigma` campaign (1.0 -> 0.8 -> 0.6, with 0.5
+and 0.4 worse) was tuning the axis that is not the problem; its gains came from elsewhere.
+
+### And there is NO INTENSITY DIP to find
+
+Raw intensity sampled along the line between the two GT centroids, 141 two-cell pairs:
+
+| dip ratio (min of midpoints / mean of the two nuclei) | |
+|---|---|
+| median | **0.977** |
+| p10 / p25 / p75 | 0.825 / 0.886 / 1.056 |
+| dip deeper than 5 % | 40.4 % of pairs |
+| dip deeper than 10 % | **29.1 %** |
+| dip deeper than 20 % | 5.7 % |
+
+Even at >2 z-steps of separation only 43.6 % show a >10 % dip.
+
+**So intensity-based seeding cannot resolve these at ANY sigma, isotropic or not.**
+`threshold_labeling` seeds on `local_maxima` of a blurred image, which needs a valley;
+for ~70 % of these pairs there is no valley. An anisotropic `spot_sigma` — which
+`gaussian()` would accept as a per-axis sequence, and which MHAT has never passed, so
+the physical z-blur is currently 6.1x the xy blur — is worth knowing about but can reach
+at most the ~29 % of pairs that do have a dip. **It is not the fix.**
+
+### Where that leaves the segmentation options
+
+Any fix must use information other than the intensity profile at that frame:
+
+1. **Geometry.** Split oversized fragments on shape — a distance transform with
+   anisotropic `sampling`, or an ellipsoid/principal-axis split — which can separate two
+   overlapping blobs with no intensity valley, PROVIDED the merged outline has a neck or
+   is visibly elongated in z. **Untested: measure the z-extent and aspect ratio of fused
+   vs single-cell fragments before building this.**
+2. **Time.** Fusions are TRANSIENT — median 1 frame, 59.8 % of episodes a single frame —
+   so the two nuclei ARE separately segmented in the neighbouring frames. Propagating
+   those labels into the fused frame would split it without needing any signal at that
+   frame. The strongest fit to the measurements, and the biggest architectural change.
+3. **Accept and re-aim.** The pairs within one z-step (16 %) are likely unrecoverable at
+   this sampling whatever is done; a z-sampling change is an acquisition decision.
+
+**Whichever is chosen, the split pieces should enter as merge-tree CHILDREN of the
+existing fragment, not replace it.** That converts the 676-node floor into
+solver-addressable merges, where the levers already tuned (cohesion, the edge budget) can
+act, and leaves the solver free to keep the fused node where splitting is wrong.
+
+## THE DENSE-Z DATA SETTLES IT (2026-11-19)
+
+`data/NC281-high-resT/01_train_t10_highz.zarr` — (120, 1, **80**, 512, 512) at
+**z = 0.7 um**, same T and xy as the working dataset.
+
+**The working dataset is DECIMATED, not averaged.** Verified: `highz[t,0,0::4]` matches
+`01_train_t10` **100 % exactly**, offsets 1-3 do not (4.6 % exact). So no anti-alias
+filter was applied, and any PSF content above the 2.8 um Nyquist is aliased — which means
+the spline-reconstruction argument used earlier in this log was **invalid in principle**.
+It had to be tested on real slices, not assumed.
+
+### Intensity: CLOSED, now on real dense slices
+
+Same 141 fused pairs, nearest-voxel sampling on each dataset's own grid:
+
+| | median dip | p25 | >10 % dip | >20 % dip |
+|---|---|---|---|---|
+| sparse 2.8 um | 0.965 | 0.873 | 32.6 % | 8.5 % |
+| **dense 0.7 um, real slices** | **0.958** | 0.880 | 33.3 % | 10.6 % |
+
+Paired, the dense dip is deeper in **48.9 %** of pairs — a coin flip — median paired
+change **+0.000**, with **6.4 real samples** between the centroids instead of 1.6.
+
+**There is no intensity valley at any sampling density.** The mechanism is physical: two
+overlapping uniformly-labelled nuclei SUM at their junction (p75 of the dip ratio is
+1.056 — for a quarter of pairs the midpoint is BRIGHTER). **No seeding change of any
+kind — `spot_sigma`, an anisotropic per-axis sigma, or denser z — can separate these.**
+
+### Geometry by NECK: also closed
+
+Waist ratio, min cross-section between the pair over the mean at the two centroid
+planes, on full-z connected blobs (n = 70, median 6 z-samples apart):
+
+| | |
+|---|---|
+| median waist ratio | **0.956** |
+| narrower than 10 % | 28.6 % of pairs |
+| narrower than 20 % | 14.3 % |
+
+The merged pair is a smooth elongated blob, not two lobes with a neck. **A distance
+transform or neck-finding split reaches only ~15-30 % of cases.**
+
+### Geometry by EXTENT: this one works, and ONLY on dense z
+
+Connected blobs at 0.7 um, labelled by how many GT cells they contain:
+
+| cells in blob | n | volume median | **z-extent median** | p25-p75 |
+|---|---|---|---|---|
+| 1 (correct) | 1113 | 331 | **7.7 um** | 6.3-8.4 |
+| 2 (FUSED) | 171 | 792 | **11.9 um** | 10.5-13.3 |
+| 3+ | 68 | 1586 | 16.8 um | 14.5-18.4 |
+
+**A z-extent cut at 9.8 um (95th pct of single-cell blobs) flags 76.6 % of FUSED blobs
+and 2.1 % of correct ones — 36:1 selectivity**, against cohesion's 1:1 and the
+sparse-data volume cap's 3:1. Volume separates almost as well (331 vs 792, 2.4x).
+
+**This statistic exists only at dense z.** At 2.8 um a single nucleus spans 2.75 samples
+and a fused pair 4.25 — 1.5 samples apart and heavily quantised. At 0.7 um it is 11
+against 17. The dense data adds no optical information (Jennifer's point, and the dip
+test confirms it) — it makes the SHAPE statistic numerically meaningful.
+
+### The plan this points at
+
+1. **Segment on the dense (0.7 um) data.**
+2. **Flag over-extended blobs** by z-extent (>~9.8 um) and/or volume (>~2x the
+   single-cell median). 76.6 % of fusions caught at a 2.1 % false-flag rate.
+3. **Split them along z** — at the waist where one exists, otherwise at the midpoint,
+   with the piece count from volume / single-cell median.
+4. **Add the pieces as merge-tree CHILDREN, never replacing the parent.** A wrong split
+   is then recoverable (the solver keeps the parent) while a missing split is not, and
+   the 676-node segmentation floor becomes solver-addressable merges that the levers
+   already tuned today can act on.
+
+**Costs to plan for:** 4x the z data. The sparse 120-frame affinity array is 7.55 GB and
+peaked at 14.9 GB, so dense is ~30 GB with a ~60 GB peak — 5+ LSF slots, and
+`create_seg_hypotheses.py` holds whole-movie arrays. The optical flow must be
+regenerated at the new z sampling. The GT is annotated in world units so it transfers
+unchanged. The whole tracking chain (seg -> flow -> SSVM refit -> operating point) needs
+redoing on the new segmentation.
+
+**This also reframes the `spot_sigma` campaign retrospectively:** at sparse z a finer
+in-plane seed could not touch an axial fusion, so it only shattered objects in xy —
+which is exactly what `ss0.4` did (best pool, worst tracking). The fix was never on that
+axis.
+
+### Next batch prepared: `t10hz1`, first segmentation on the dense-z movie (NOT submitted)
+
+Spec `scratch_configs/sweeps/t10hz1_nc281_hrt_01_train_t10_highz.toml`, submit
+`scratch_configs/submit_t10hz1_nc281_hrt_01_train_t10_highz.sh`, 5 arms, dry run clean.
+**Login node, not the watcher** (it takes only tracking and SSVM sweeps).
+
+**New dataset directory** `experiments/NC281-high-resT/01_train_t10_highz/` — a different
+raw array gets its own `<D>` by the layout rule, and `bind_raw` writes `raw.toml` on the
+first run, so nothing is created by hand. **The GT is SHARED with `01_train_t10`**: geff
+positions are world micrometers, so the same `gt/manual` is correct at both samplings.
+Do not copy it.
+
+**The sigmas are being re-found, not transferred.** `threshold_labeling` calls
+`gaussian(image, spot_sigma)` with a SCALAR, which smooths isotropically in VOXELS, and
+the aspect changes 6.11:1 -> 1.53:1:
+
+| | sparse 2.8 um | dense 0.7 um |
+|---|---|---|
+| `spot_sigma` 0.6 -> physical z / xy | 1.68 / 0.275 um | **0.42** / 0.275 um |
+| to match 1.68 um of z blur | 0.6 | **2.4** (xy then 1.10 um, 4x too much) |
+
+**No scalar reproduces the sparse behaviour**, so the arms bracket both ends:
+`ss0.6` / `ss1.2` / `ss1.8` / `ss2.4` at `outline_sigma` 1.0, plus `ss1.8_os2.0` as the
+mask probe (the mask boundary is what the extent statistic will be measured on, so it
+matters more here than it did on the sparse movie). **Read fragments-per-frame first:**
+the low arms risk shattering one nucleus into z-slabs (~11 samples each, little
+smoothing), the high arms risk merging in-plane neighbours.
+
+**`cell_volume = 560`, not 140.** Same physical cell (82.2 um^3), 4x smaller voxels
+(0.1467 um^3 against 0.587). Using the sparse number would call every real nucleus a 4x
+over-merge.
+
+**An `[lsf]` trap, caught by `--dry-run`:** `launch_seg_sweep.py` reads `seg_queue` /
+`det_queue` and **defaults seg to `gpu_a100` with `seg_gpu = "num=1"`**. The tracking
+launcher's `queue` key is silently ignored, so a spec written with `queue` sends CPU-only
+otsu jobs to the GPU queue. Same class of mistake as `t10ft1`'s `track_queue`; **always
+dry-run and read the `-q` in the printed bsub lines.**
+
+**Cost:** affinities are one (120, 3, 80, 512, 512) float32 array = **30.2 GB**, 4x the
+sparse movie's 7.55 GB, so ~41 GB peak by the sparse run's 1.35 ratio — 8 slots.
+
+**This is the baseline pool, not a tracking result.** The extent-based splitter does not
+exist yet. Read the table, re-measure fused vs single-cell z-extent on the winning arm,
+then build it — with the pieces entering as merge-tree CHILDREN rather than replacing
+the fragment.
+
+## Results — `t10hz1`: DENSE Z CUTS THE SEGMENTATION FLOOR BY HALF (2026-11-19)
+
+4 of 5 arms complete (`ss2.4` still running). The headline is measurable without the
+detectability table: **GT nodes sharing one FRAGMENT**, which is exactly the floor that
+no cost can reach. Stride 2, 6992 GT nodes sampled, same criterion on both movies.
+
+| arm | ss | os | frags/GT | med frag vol | sharing a fragment | rate | vs sparse | on no fragment |
+|---|---|---|---|---|---|---|---|---|
+| SPARSE `ss0.6` (the current operating segmentation) | 0.6 | 1.0 | — | — | 326 | 0.0466 | — | 38 |
+| **DENSE `ss0.6_os1.0`** | 0.6 | 1.0 | 1.07x | 349 | **145** | **0.0207** | **−55.5 %** | 51 |
+| DENSE `ss1.2_os1.0` | 1.2 | 1.0 | 0.98x | 361 | 260 | 0.0372 | −20.2 % | 46 |
+| DENSE `ss1.8_os1.0` | 1.8 | 1.0 | 0.95x | 363 | 376 | 0.0538 | +15.3 % | 50 |
+| DENSE `ss1.8_os2.0` | 1.8 | 2.0 | 0.97x | **700** | 389 | 0.0556 | +19.3 % | **15** |
+| DENSE `ss2.4_os1.0` | 2.4 | 1.0 | 0.91x | 379 | 592 | 0.0847 | **+81.6 %** | 71 |
+
+**All 5 arms complete (`ss2.4` landed 2026-11-19 17:3x).** `ss2.4` is worst on every
+column at once — most fusion, fewest fragments, most GT nodes outside any fragment — and
+the floor runs **145 -> 260 -> 376 -> 592** with no inflection, so there is no interior
+optimum anywhere in the measured range and the best arm is still the lowest tested.
+
+**Scaled to the full movie that is ~290 shared nodes against 676 — roughly 386 of the
+841 detection misses, about 46 % of the remaining error, recovered by SAMPLING ALONE**,
+with no splitter, no new cost and no code change. The splitter was going to be needed
+because the fusions were unreachable; a large part of them are now simply not there.
+
+### The axis is monotone and the sweep brackets the WRONG side
+
+145 -> 260 -> 376 as `spot_sigma` goes 0.6 -> 1.2 -> 1.8. **Lower is better and 0.6 is
+the lowest arm**, so the bracket is one-sided. The sweep was designed around the worry
+that a small sigma would shatter nuclei into z-slabs at ~11 samples each; **that did not
+happen** — at `ss0.6` the fragment count is 1.07x the GT cell count and the median
+fragment volume is 349 voxels against ~331 for a single-cell blob. **Extend downward:
+0.2 / 0.3 / 0.45.**
+
+### Same parameter, opposite behaviour from the sparse movie
+
+On sparse z, `spot_sigma` 0.6 was the optimum and 0.4 collapsed (TE 0.417 vs 0.505). On
+dense z, lower is better. Both are consistent with the mechanism measured earlier: at
+2.8 um a finer seed cannot touch an axial fusion and only shatters objects in xy, while
+at 0.7 um it resolves genuine axial structure. **Do not carry a `spot_sigma` conclusion
+across the two movies in either direction.**
+
+### Fragment counts and the mask
+
+| arm | t=0 | t=60 | t=119 | vs GT | merge rows | median frag volume |
+|---|---|---|---|---|---|---|
+| `ss0.6_os1.0` | 109 | 126 | 134 | 1.07x | 3959 | 349 |
+| `ss1.2_os1.0` | 101 | 117 | 120 | 0.98x | 2499 | 361 |
+| `ss1.8_os1.0` | 98 | 113 | 116 | 0.95x | 2153 | 363 |
+| `ss1.8_os2.0` | 101 | 115 | 116 | 0.97x | 4388 | **700** |
+
+(GT: 100 / 119 / 126 cells.) **`outline_sigma` 2.0 is bad for this purpose** — same
+`spot_sigma`, same fragment count, 2x the merge rows and 2x the median fragment volume,
+and the worst fusion of any arm, because a fatter mask fuses foreground. Its one virtue
+is the fewest GT nodes falling outside any fragment (15 against ~50). **Keep
+`outline_sigma` at 1.0 and consider going below it.**
+
+### Still outstanding
+
+- `ss2.4_os1.0` running; the trend says it will be the worst on fusion.
+- **All 5 detectability jobs died** on the GT scale guard (the GT declares the sparse
+  movie's scale and stores world micrometers). Re-run with
+  `scratch_configs/submit_t10hz1_dets_nc281_hrt_01_train_t10_highz.sh`, which carries the
+  verified `allow_gt_scale_mismatch = true`. The segmentations are unaffected. That gives
+  recall and over-merge; it will not change the ordering above.
+- The downward extension (0.2 / 0.3 / 0.45) is the obvious next batch and can go in as a
+  `--only` addition to this sweep.
+
+### Next batch prepared: `t10hz2`, `spot_sigma` extended downward (NOT submitted)
+
+Spec `scratch_configs/sweeps/t10hz2_nc281_hrt_01_train_t10_highz.toml`, submit
+`scratch_configs/submit_t10hz2_nc281_hrt_01_train_t10_highz.sh`. 4 arms, dry run clean,
+all jobs on `local` with no GPU flag. Arms: **`ss0.45`** (baseline row), **`ss0.3`**,
+**`ss0.2`** (deliberate overshoot -- at 0.2 voxels the Gaussian is nearly a delta and
+noise sets the seed count) and **`ss0.3_os0.5`** (the untested mask direction; t10hz1
+showed os 2.0 is worse).
+
+**A NEW `sweep_id` was required, not `--only` on t10hz1.** `launch_seg_sweep.py`
+validates every label NOT being submitted against what it was launched with, and
+t10hz1's `[eval]` was corrected after its det jobs went out, so any launch against that
+spec now exits with "The spec no longer matches runs it already launched". The guard is
+correct and its own message recommends a new sweep_id for a changed `[eval]`; the side
+benefit is that these arms get working detectability instead of inheriting the five
+failures. Both sweeps use the same criterion, `cell_volume` and GT, so their
+`detectability.json` are comparable once t10hz1's are re-run.
+
+**The thing to read first is NOT the detectability table.** At this end of the axis the
+failure is over-segmentation, and detectability is blind to it -- a shattered nucleus
+still holds a candidate for its GT marker, so recall stays high while the pool fills
+with pieces the solver cannot assemble. That is precisely what sank `ss0.4` on the
+sparse movie. Read fragments-per-frame (GT: 100 / 119 / 126) and median fragment volume
+(~560 voxels for one cell at 0.7 um) beside the fragment-level fusion floor.
+
+### `t10hz1` pool metrics (detectability re-run, 2026-11-19)
+
+| arm | ss | os | recall | miss | collision | **forced** | **over-merge** | n_om |
+|---|---|---|---|---|---|---|---|---|
+| SPARSE `ss0.6` (current operating seg) | 0.6 | 1.0 | 0.9924 | 106 | 0.0657 | 0.0332 | 0.0708 | 984 |
+| **DENSE `ss0.6_os1.0`** | 0.6 | 1.0 | 0.9952 | 67 | **0.0284** | **0.0143** | **0.0066** | **92** |
+| DENSE `ss1.2_os1.0` | 1.2 | 1.0 | 0.9944 | 79 | 0.0557 | 0.0280 | 0.0105 | 146 |
+| DENSE `ss1.8_os1.0` | 1.8 | 1.0 | 0.9926 | 103 | 0.0826 | 0.0419 | 0.0192 | 267 |
+| DENSE `ss1.8_os2.0` | 1.8 | 2.0 | **0.9955** | **63** | 0.0801 | 0.0407 | **0.1326** | **1847** |
+| DENSE `ss2.4_os1.0` | 2.4 | 1.0 | 0.9883 | 164 | 0.1333 | 0.0682 | 0.0344 | 476 |
+
+`forced` = `(n_markers_collided - n_collisions) / n_markers`, the GT nodes no selection
+can separate. **It independently reproduces the fragment-level measurement** — −57 %
+here against −55.5 % there, by two different methods.
+
+**DENSE `ss0.6` beats the sparse operating segmentation on everything at once:** recall
+0.9924 -> 0.9952 (misses 106 -> 67), collision halved, **forced floor halved**
+0.0332 -> 0.0143, and **over-merge down 10.7x**, 984 over-merged nodes -> 92. The tight
+candidate is also physically SMALLER — 152 sparse voxels = 89.2 um^3 against 367 dense
+voxels = 53.8 um^3; the raw numbers are in different voxel units and must be converted
+before they are compared. This is the only change all day that improved every metric
+simultaneously; every cost lever traded one against another.
+
+**THE COLLECT TABLE RANKS THE WRONG ARM FIRST, FOR THE FOURTH TIME ON THIS DATASET.**
+`collect_seg_sweep.py` sorts on recall and puts `ss1.8_os2.0` top (0.9955 against
+`ss0.6`'s 0.9952 — four nodes) while its over-merge is **20x worse**, 1847 nodes against
+92. That is the fat-mask failure exactly: a bigger mask makes every GT marker detectable
+inside SOME blob, and recall cannot tell whether the blob holds one cell or three.
+**Rank on `forced` and `over_merge_rate`; use recall only as a gate.**
+
+`outline_sigma` is therefore closed at 1.0 from above, and `ss2.4` confirms the top of
+the `spot_sigma` bracket is bad on every column. The open direction remains downward
+(`t10hz2`, running).
+
+## Results — `t10hz2`: the `spot_sigma` axis SATURATES, and `ss0.45` is a real middle (2026-11-20)
+
+All 4 arms `completed = true`, collect clean. Two independent measurements of the same
+quantity, as in `t10hz1`: `forced` from `detectability.json`
+(`(n_markers_collided − n_collisions) / n_markers`, 13 996 markers, 120 frames) and the
+fragment-level floor from `logs/nc281_hrt_t10/seg_fragment_floor.py` (stride 2, 6992 GT
+nodes). **The script is new and reproduces `t10hz1`'s published numbers exactly** — dense
+`ss0.6` 145 shared / 0.0207, which is how it was validated before the new arms were read.
+
+| arm | ss | os | frags/GT | med frag vol | p25 | **shared** | **rate** | **forced** | recall | over-merge | n_om |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SPARSE `ss0.6` (operating seg) | 0.6 | 1.0 | — | — | — | 326 | 0.0466 | 0.0332 | 0.9924 | 0.0708 | 984 |
+| DENSE `ss0.6_os1.0` *(t10hz1)* | 0.6 | 1.0 | 1.08x | 338 | 207 | 145 | 0.0207 | 0.0143 | 0.9952 | 0.0066 | 92 |
+| **DENSE `ss0.45_os1.0`** | 0.45 | 1.0 | **1.42x** | 233 | 109 | **60** | **0.0086** | **0.0053** | 0.9954 | 0.0032 | 44 |
+| DENSE `ss0.3_os1.0` | 0.3 | 1.0 | 1.94x | 144 | 70 | **25** | **0.0036** | **0.0024** | 0.9952 | 0.0027 | 38 |
+| DENSE `ss0.2_os1.0` | 0.2 | 1.0 | 1.97x | 141 | 69 | 25 | 0.0036 | 0.0024 | 0.9952 | 0.0027 | 38 |
+| DENSE `ss0.3_os0.5` | 0.3 | 0.5 | 1.98x | **108** | **49** | 25 | 0.0036 | 0.0023 | **0.9960** | **0.0004** | **6** |
+
+(GT cells per frame 100 / 119 / 126; one nucleus ≈ 560 dense voxels.)
+
+### `ss0.2` ≈ `ss0.3` exactly — the axis is closed by saturation
+
+25 shared on both, `forced` 0.0024 on both, 33 vs 34 collisions, median fragment volume
+141 vs 144. **The predicted collapse did not happen and neither did any further gain.**
+At 0.3 voxels the Gaussian is already sub-voxel, so `local_maxima` is running on
+essentially raw data and lowering sigma has nothing left to change. The bracket is closed
+from below by saturation rather than by failure: **do not run anything below 0.3.** The
+overshoot arm did its job — it proved the end of the axis rather than winning.
+
+### `ss0.45` IS the usable middle the sweep was run to find
+
+It was the one unmeasured point between `ss0.3`'s 25 shared / 1.94x fragments and
+`ss0.6`'s 145 / 1.08x, and it does not sit on a sharp trade-off:
+
+| | fusion removed vs `ss0.6` | fragmentation paid |
+|---|---|---|
+| `ss0.45` | 145 → 60, **−59 %** | 1.08x → 1.42x |
+| `ss0.3` | 145 → 25, −83 % | 1.08x → **1.94x** |
+
+`ss0.45` buys **71 % of the available fusion reduction for 40 % of the fragmentation**.
+Against the standing rule — *rank on a tracking result, never on pool metrics* — that
+matters, because the known failure at this end of the axis is fragments competing with
+their own merge-tree roots, and its severity scales with frags/GT. On the sparse movie
+`ss0.4` had the best pool of four arms and lost **1008** detections on tracking. 1.94x is
+well inside that territory; 1.42x is the more defensible bet, and `ss0.3` is the arm that
+would show whether the sparse failure reproduces here.
+
+### `ss0.3_os0.5`'s sweep win is a MASK-SHRINKAGE ARTIFACT — do not adopt it on this table
+
+The collect table ranks it first on recall (0.9960) and its over-merge rate is **8x
+below** `ss0.3_os1.0` (0.0004 vs 0.0027, 6 over-merged nodes against 38). Both are
+artifacts of a smaller mask, and **both independent fusion measurements say it changes
+nothing**: shared is 25 on both arms, `forced` 0.0023 vs 0.0024. What actually moved is
+the mask — median fragment volume 144 → 108, p25 70 → 49, candidate `tight_volume_median`
+327 → 258.
+
+**`over_merge_rate` is only comparable at FIXED `outline_sigma`.** It counts candidates
+above a fixed volume cutoff (`cell_volume × ratio` = 1120 voxels), so any parameter that
+uniformly shrinks masks lowers it without separating a single fused pair. The same goes
+for recall at a point threshold. **This is the fifth time on this dataset that the pool
+table has ranked the wrong arm first**, and the first time the misleading column was
+`over_merge_rate` rather than recall — so the `t10hz1` rule ("rank on `forced` and
+`over_merge_rate`") is hereby narrowed: **rank on `forced`, which is the only column of
+the four that is invariant to mask size.**
+
+`outline_sigma` is now closed on both sides for this purpose: 2.0 fuses foreground
+(`t10hz1`), 0.5 only trims masks. Keep it at 1.0.
+
+## Results — `t30ft2` curvature factorial, complete except `c5` (2026-11-20)
+
+`c4` and `c6` landed overnight (track logs end 06:58 and 05:58, evals 07:19). AOGM is
+**unweighted** throughout, per the convention adopted 2026-11-19.
+
+| arm | what it sets | TE | AOGMu | Det FN | TF | purity | Edge Recall |
+|---|---|---|---|---|---|---|---|
+| `c0_repro` (control) | — | 0.53291 | 2068 | 313 | 0.57977 | 0.60898 | 0.76420 |
+| `c1_appdis_half` | appear/disappear ×0.5, no curvature | **0.49842** | 2085 | **268** | 0.54783 | 0.66734 | 0.74324 |
+| `c2_w010_be045` | discrimination 1.40, bonus ≈ 0 | 0.53539 | 2022 | 339 | 0.59123 | 0.64465 | 0.76555 |
+| `c3_w020_be045` | discrimination 2.80, bonus ≈ 0 | 0.53021 | 1972 | 346 | 0.58744 | 0.67605 | 0.76713 |
+| `r1_curv_neutral` *(t30ft1)* | discrimination 1.40, bonus −1.40 | 0.54170 | — | 298 | 0.6152 | — | — |
+| `c4_w020_be186` | discrimination 2.80, bonus −2.80 | 0.54441 | **1913** | 295 | 0.59795 | 0.61138 | **0.78291** |
+| **`c6_dw075_curv`** | r1's curvature, `drift_weight` ×0.75 | **0.54779** | 1989 | 334 | 0.59621 | 0.61421 | 0.77412 |
+| `c5_dw050_curv` | r1's curvature, `drift_weight` ×0.50 | still solving at 44.1 h of 48 h | | | | | |
+
+### The factorial answers its question: THE BONUS IS THE ACTIVE INGREDIENT
+
+Read down the bonus ≈ 0 column against the control: `c2` 0.53539 and `c3` 0.53021 against
+`c0` 0.53291 — **curvature discrimination on its own does nothing**, at either strength,
+and doubling it makes TE slightly worse. Now read across at fixed discrimination:
+1.40 goes 0.53539 → 0.54170 (`c2` → `r1`) and 2.80 goes 0.53021 → 0.54441 (`c3` → `c4`),
+**+0.0063 and +0.0142, both from the constant alone**. This confirms the decomposition
+written into the spec: the weight flips which pair is chosen, the constant pays for
+choosing one at all, and only the constant is moving TE. Curvature here is a
+per-interior-node continuation bonus wearing a smoothness signal that the solver did not
+need — its selected pairs already sat at 4.59 against the GT's 4.53.
+
+**Verdict: supported.** The prediction was written before the arms ran and the grid
+filled in as designed.
+
+### `c1_appdis_half` rules out the cheap substitute — and this is the useful negative
+
+The mechanism test was explicit: *if halving appear/disappear reproduces r1's gain,
+curvature is not the mechanism and the 1.06 M-binary machinery is not needed.* It does
+not reproduce it — **TE 0.49842, the worst arm in the batch and 0.0345 below the
+control**, while buying the batch's best Det FN (268) and a purity gain. So a flat
+per-track-end continuation reward is NOT interchangeable with a per-edge-pair one, and
+the EdgePairs machinery earns its cost after all. **Verdict: falsified** (the hypothesis
+was that it would reproduce the gain).
+
+This also re-confirms, at ×0.5, the asymmetry already recorded at ×2: appear/disappear
+moves Det FN and TE in **opposite** directions in both directions. It is a
+detection/continuity dial, not a free win, and TE is on the losing side whichever way it
+is turned.
+
+### Where this leaves the t30 operating point
+
+`c6` at TE 0.54779 is the best t30 number on this seg — above `r1_curv_neutral` (0.54170),
+which the handoff has been carrying as "beats the operating point but NOT adopted", and
+above the `regsweep_r09` operating point. `c4` is the AOGM minimum (1913) with the best
+Edge Recall (0.78291). On the dataset's stated rule — **TE first, then AOGM** — `c6` is
+the selection.
+
+**Not adopting it, per Jennifer's standing instruction that the figure bar stays at
+`r18` hi.** Recorded as the measured best, not promoted.
+
+**`c5_dw050_curv` will probably not land**: 44.1 h of a 48 h RUNLIMIT at 10:14, and its
+log has been stale since 11-19 10:09 — 24 h inside one loss-augmented solve, the
+signature recorded under the SSVM reg sweep. It is the ×0.50 point of a two-point
+interaction whose ×0.75 end already won the batch; if it dies, the interaction is
+bracketed on one side only, which is enough to keep `c6`. `r2_curv_encourage` was
+**killed at its 60 h extension** (11-20 03:47, SIGUSR2 → TERM_RUNLIMIT, no outputs), as
+predicted from its 95.0 % negative-binary fraction. Both confirm the operational rule:
+**the negative fraction, not the weight, sets whether a curvature arm lands.**
+
+## Queued — `hzflow`, the dense-z flow screen (written 2026-11-20, NOT submitted)
+
+**Jennifer chose the full dense-movie adoption chain** (2026-11-20). This is step 1 of
+three: flow -> SSVM reg sweep -> tracking on the candidate segs -> new operating point.
+It is the gate on everything, because the dense movie holds `raw.toml` + `segmentation/`
+only, and the standing rule ranks a segmentation on a TRACKING result.
+
+Configs `scratch_configs/opticalflow/NC281-high-resT/01_train_t10_highz/hzf_*.toml`,
+submit `scratch_configs/submit_hzflow_nc281_hrt_01_train_t10_highz.sh` (login node; the
+sandbox cannot `bsub`, and the sweep watcher takes only tracking/SSVM sweeps).
+
+### Why this is a Z-ONLY screen, and why that is cheap
+
+The dense movie is the same acquisition decimated 4x in z. **xy sampling (0.457755 µm)
+and cadence (10 s) are identical**, so the whole in-plane screen that selected
+`flow_l4w25` transfers verbatim — `[2d]` is byte-identical in all five arms, verified by
+a key-level diff against `01_train_t10/flow_l4w25.toml` (no missing keys, no extra keys,
+and the only differences are the intended `[3d]` ones).
+
+The one thing that genuinely breaks on transfer is the z window: `[3d] winsize` z = 5 is
+14.0 µm at 2.8 µm sampling and **3.5 µm at 0.7 µm** — a quarter of the physical context,
+on an axis whose structure did not change. `poly_sigma` z converts the same way
+(0.37 vox = 1.036 µm = 1.48 vox).
+
+| arm | `[3d]` winsize z | poly_sigma z | levels | physical window | role |
+|---|---|---|---|---|---|
+| `hzf_z05` | 5 | 0.37 | 4 | 3.5 µm | **the control** — `[3d]` transferred UNCHANGED |
+| `hzf_z11` | 11 | 1.48 | 4 | 7.7 µm | brackets below; one nucleus' measured z-extent |
+| **`hzf_z21`** | 21 | 1.48 | 4 | **14.7 µm** | **the physical match, expected winner** |
+| `hzf_z31` | 31 | 1.48 | 4 | 21.7 µm | brackets above |
+| `hzf_z21_l5` | 21 | 1.48 | **5** | 14.7 µm | pyramid depth, isolated against `hzf_z21` |
+
+**`hzf_z05` is what makes the batch decidable.** If it ties `hzf_z21`, the rescaling
+argument is wrong and the z window simply does not matter here; if it loses, the batch
+has paid for itself. Without it the screen could only say which rescaled window is best,
+never whether rescaling was needed.
+
+### Levels 5 is newly reachable, and every past z conclusion was drawn without it
+
+`min_size_for_farneback_3d(0.5, levels, poly_n=3)` is **6 / 11 / 22 / 43** at levels
+3 / 4 / 5 / 6 (checked today). The sparse movie has 20 slices, so levels 5 was impossible
+there and **the whole dataset family's z work is at levels 4 by force, not by
+measurement**. The dense movie's 80 slices pad ZERO at levels 5 and even 6. `hzf_z21_l5`
+raises `[3d] levels` only — `[2d]` stays at 4 where OpenCV's 32 px floor caps it
+(512 × 0.5⁴ = 32), so it is a genuine vz-only change rather than a both-sections sweep
+above the cap.
+
+### Cost and screening
+
+5 GPU jobs, `gpu_a100`, `-n 12`, 12 h walltime. The sparse 120-frame jobs ran
+1250–2100 s; 4x the voxels per frame puts these at ~1.5–2.5 h, `z31` and `l5` slowest.
+Memory is flat in T.
+
+Screen with `logs/nc281_hrt_t30/{flow_rank_by_density,score_flows_rank}.py
+--dataset=01_train_t10_highz` before spending any graph build. **No scale trap here** —
+both scripts divide GT world micrometers by the FLOW STORE's own axes scale, so the dense
+store is handled correctly and `allow_gt_scale_mismatch` does not apply (unlike the
+detectability jobs, which compare against the GT's declared scale). In-plane px are the
+same unit in both movies, so the <30 px crowding bin compares directly to the sparse
+screen. **Rank on that bin**; the t30 campaign burned four cheaper proxies (residual
+mean, top-1, coherence, |mean v|) which each inverted against a new arm.
+
+### Then
+
+2. **SSVM reg sweep on the winning flow.** Weights do NOT transfer — merge-cost
+   normalization moves with the merge history. On t30 this was 12–40 h per reg point and
+   **the cost is set by the weakest reg point, not the average** — budget from the tail.
+   Watch the bundle iteration count: a converged fit runs 32–38 `structsvm: ----- iteration`
+   lines; a stalled one reaches its last header within minutes and then prints only
+   Gurobi log.
+3. **Tracking on `ss0.45_os1.0` and `ss0.3_os1.0`.** `ss0.45` is the defensible bet
+   (1.42x frags/GT); `ss0.3` is the arm that shows whether the sparse `ss0.4` failure
+   reproduces — it lost 1008 detections there at comparable fragmentation. `ss0.2` and
+   `ss0.3_os0.5` are redundant with `ss0.3` and should not be tracked.
+4. **Re-measure today's cost conclusions at the new operating point** — several did not
+   survive an operating-point change on the sparse movie (adhesion, the edge constant).
+
+## Results — `hzflow`: all 5 dense-z flow arms landed clean (2026-11-20)
+
+Submitted by Jennifer 10:27:44, jobs 155653097-101, all **Successfully completed**, all 5
+`opticalflow/3d/<uid>/config.toml` carry `completed = true`. 2D and 3D stores written for
+every arm.
+
+| arm | `[3d]` winsize z | levels | run time | max mem | host |
+|---|---|---|---|---|---|
+| `hzf_z05` | 5 | 4 | **7226 s (2.01 h)** | 3981 MB | h10u12 |
+| `hzf_z11` | 11 | 4 | 5488 s (1.52 h) | 3946 MB | h10u12 |
+| `hzf_z21` | 21 | 4 | 5198 s (1.44 h) | 3874 MB | h10u28 |
+| `hzf_z31` | 31 | 4 | 5616 s (1.56 h) | 3864 MB | h10u28 |
+| `hzf_z21_l5` | 21 | 5 | 5162 s (1.43 h) | 3911 MB | h10u28 |
+
+The pre-submit estimate (1.5-2.3 h, from a measured 2D chunk rate of 2.5-3.1 chunks/s
+against the 9600-chunk 2D array, plus the sparse reference's non-2D remainder scaled 4x)
+held for all five.
+
+**`-n 12` IS ~125x OVER-PROVISIONED AND SHOULD DROP.** Peak memory was **3.86-3.98 GB**
+against 491 GB requested. On `gpu_a100` one slot is 40 GB, so **`-n 1` or `-n 2` is
+ample** for a 120-frame dense flow job. The `-n 12` was carried over unexamined from the
+sparse batch, where peak was 2455 MB — the same mistake, one movie earlier. Use `-n 2`
+for the next flow batch.
+
+**A smaller z window is SLOWER, and it is a real parameter effect rather than
+contention.** `hzf_z05` and `hzf_z11` shared host h10u12 and differ only in `[3d]`
+(winsize z 5 vs 11, poly_sigma z 0.37 vs 1.48), yet z05 took **1738 s longer**. The three
+h10u28 jobs span only 5162-5616 s despite covering winsize 21, 31 and levels 5. So the
+cost ordering on this axis is not monotone in window size and cannot be guessed; it is a
+runtime note only, with no bearing on flow quality.
+
+### Two tooling fixes the dense movie forced (both in `logs/nc281_hrt_t30/`)
+
+`flow_rank_by_density.py` and `score_flows_rank.py` each needed the same two changes,
+because the dense movie **has no `gt/` of its own** — the annotation was done once, on the
+sparse movie.
+
+1. **`--gt-dataset=NAME`** takes the GT from a different dataset directory. This is sound
+   rather than a workaround: the GT stores WORLD micrometers and both scripts divide GT
+   positions by the **flow store's own** axes scale, so the dense flow is indexed
+   correctly and the GT's declared (sparse) scale is never used. That is also why no
+   `allow_gt_scale_mismatch` equivalent is needed here, unlike the detectability jobs,
+   which do compare against the declared scale.
+2. **`_match_grid()`** repeats a GT seg frame onto a finer flow grid, per axis, integer
+   ratios only. `_region_flow` averages flow over the GT mask, and `correct_seg.zarr` is
+   (20, 512, 512) against the dense flow's (80, 512, 512) — a raw `ValueError: shape
+   mismatch` from scipy. **Repeating each annotated slice 4x is the faithful reading, not
+   a patch**: the annotator drew on 2.8 µm slices, so one drawn slice already stands for a
+   2.8 µm slab = exactly 4 dense slices. A non-integer ratio raises, because that would
+   mean the two stores are not the same geometry.
+
+Both changes are inert on every existing dataset: `--gt-dataset` defaults to `--dataset`,
+and `_match_grid` returns its input unchanged when the shapes already agree, so every t30
+and t10 number in this log stays reproducible from these files.
+
+## Results — the dense-z flow screen, and `hzt1`: **THE POOL RANKING IS INVERTED ON TRACKING** (2026-11-20)
+
+### Flow screen: rescaling z matters, and the bracket is one-sided AGAIN
+
+`flow_rank_by_density.py`, top-1 % by in-plane crowding, 13 769 GT edges. Primary bin is
+`<30 px` (11 890 edges).
+
+| flow | z window | all | **<30 px** | 30-45 | 45-60 | 60-90 | >=90 |
+|---|---|---|---|---|---|---|---|
+| `hzf_z05` *(control, `[3d]` unchanged)* | 3.5 µm | 93.46 | **92.55** | 98.60 | 98.72 | 99.57 | 100.00 |
+| `hzf_z11` | 7.7 µm | 94.05 | 93.20 | 99.07 | 98.72 | 99.78 | 100.00 |
+| `hzf_z21` *(physical match)* | 14.7 µm | 95.07 | 94.37 | 98.75 | 99.15 | 100.00 | 100.00 |
+| **`hzf_z31`** | 21.7 µm | **95.58** | **94.95** | 99.07 | 99.15 | 100.00 | 100.00 |
+| `hzf_z21_l5` | 14.7 µm, levels 5 | 95.07 | 94.37 | 98.75 | 99.15 | 100.00 | 100.00 |
+
+**The control answers the question the batch was built around: rescaling z IS needed.**
+`hzf_z05` is the worst arm on every bin, 2.4 pp below `hzf_z31` in the crowded bin. The
+transferred `[3d]` section was integrating over 3.5 µm where it had meant 14.0.
+
+**Monotone in the z window, with the best arm the LARGEST tested — one-sided again**,
+exactly as the in-plane screen behaved on the sparse movie. The optimum may sit above 31,
+and an extension (z41 / z51) is the obvious next arm if flow is ever revisited.
+
+**Corroborated by the second scorer** (`score_flows_rank.py`, same 13 769 GT edges),
+which agrees on every column and settles the ranking:
+
+| flow | top-1 % | top-2 % | top-3 % | mean rank | residual | residual std |
+|---|---|---|---|---|---|---|
+| **`hzf_z31`** | **95.58** | **99.14** | **99.69** | **1.058** | **1.8245** | **1.5865** |
+| `hzf_z21` | 95.07 | 98.93 | 99.54 | 1.070 | 1.8513 | 1.6451 |
+| `hzf_z21_l5` | 95.07 | 98.92 | 99.54 | 1.070 | 1.8512 | 1.6449 |
+| `hzf_z11` | 94.05 | 98.22 | 99.06 | 1.102 | 1.9275 | 1.8187 |
+| `hzf_z05` | 93.46 | 97.68 | 98.71 | 1.130 | 1.9716 | 2.0681 |
+
+Residual std falls monotonically with the z window, 2.0681 -> 1.5865: a wider window does
+not merely win the crowded bin, it tightens the whole error distribution. The t30 campaign
+burned four cheaper proxies that each inverted against a new arm, so two independent
+screens agreeing end to end is the strongest form this evidence takes here.
+
+**Levels 5 is inert and the axis is CLOSED.** `hzf_z21_l5` matches `hzf_z21` to every
+printed digit. The fields are not literally bit-identical — 99.9 % of voxels differ — but
+`max|a − b| = 0.009 px`, which is far below anything that moves a rank. The pyramid depth
+that the sparse movie's 20 slices made impossible turns out to buy nothing at 80.
+
+### `hzt1`: the finer segmentations LOSE, badly, and the pool table had them first
+
+4 runs, all `completed = true`, transferred weights, same GT (13 996 nodes) and matcher
+(point / 5 µm) as every other t10 number here.
+
+| run | seg | frags/GT | pool floor | **TE** | **AOGMu** | Det FN | TF | purity | Edge Recall | pred nodes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **`s060_z21`** | dense `ss0.6` | 1.08x | 145 | **0.67666** | **2098** | 386 | **0.73183** | **0.82477** | **0.93551** | 14 168 |
+| `s045_z21` | dense `ss0.45` | 1.42x | 60 | 0.56097 | 4905 | 182 | 0.62326 | 0.65693 | 0.88692 | 16 680 |
+| `s030_z21` | dense `ss0.3` | 1.94x | 25 | 0.41935 | 11 145 | **112** | 0.47100 | 0.46823 | 0.78924 | 21 745 |
+| `s045_z05` | dense `ss0.45`, flow z05 | 1.42x | 60 | 0.55451 | 4929 | 180 | 0.61432 | 0.64865 | 0.88583 | 16 692 |
+
+**The pool ordering is exactly reversed.** `t10hz2` ranked the arms `ss0.3` > `ss0.45` >
+`ss0.6` on the fusion floor (25 / 60 / 145); tracking ranks them `ss0.6` > `ss0.45` >
+`ss0.3`, and the TE spread is **0.258** — not a close call.
+
+**The AOGM components say precisely why, and the pool was not wrong about what it
+measured:**
+
+| run | fn_nodes | **fp_nodes** | fn_edges | fp_edges | ns_nodes | ws_edges |
+|---|---|---|---|---|---|---|
+| `s060_z21` | 386 | **558** | 888 | 266 | 0 | 0 |
+| `s045_z21` | 182 | **2866** | 1557 | 300 | 0 | 0 |
+| `s030_z21` | 112 | **7861** | 2902 | 270 | 0 | 0 |
+
+Detection FN falls **386 → 182 → 112**, monotone, exactly as the falling fusion floor
+promised — **the finer segmentations really do find the fused nuclei**. But false
+positives rise **558 → 2866 → 7861, a 14x explosion**, and FN edges more than triple. The
+solver finds the cells and then cannot assemble them: interior fragments compete with
+their own merge-tree roots, are selected, and break the links. This is the quantified
+form of the mechanism that sank `ss0.4` on the sparse movie, and **it reproduces on the
+dense movie at the same place in the fragmentation axis.**
+
+**The standing rule is vindicated in the strongest terms yet: rank a segmentation sweep
+on a tracking result, never on pool detectability alone.** Yesterday's conclusion that
+lower `spot_sigma` is better on dense z was a pool-only conclusion and is now falsified
+on tracking. The fusion floor is a real quantity and still the right diagnostic for what
+a cost CANNOT reach — it is simply not a ranking criterion.
+
+### *** THE CONFOUND, which must be stated with every number above ***
+
+**The weights were transferred, and `cohesion` is exactly the cost that governs
+fragment-versus-root selection.** `cohesion_weight` is **−6.44**, fit on the sparse
+`otsu_ss0.6_os1.0` merge history (3674 rows). Merge costs are normalized over the stored
+history, and these arms carry **3958 / 8722 / 16 146** rows, so the normalization — and
+with it the meaning of that weight — moves with every arm. A negative cohesion weight
+REWARDS fragments, and the arms with the most fragments are the most miscalibrated. So
+the FP explosion is partly structural (more candidates, no signal to reject them) and
+partly an artifact of a weight fit elsewhere, and the two cannot be separated from this
+sweep.
+
+What survives the confound:
+- **`s060_z21` beating the sparse operating point** — a comparison in its favor is not
+  explained by a weight fit on a seg even closer to it.
+- **`ss0.3`'s collapse** — at 7861 FP nodes and AOGMu 11 145 no plausible recalibration
+  recovers 0.258 of TE. Do not adopt it.
+- **The ordering `ss0.6` > `ss0.45`** is NOT safe yet; the gap is 0.116 TE and `ss0.6` is
+  the arm nearest the fit. **The SSVM refit decides this, and must be run on both.**
+
+### THE HEADLINE: dense z beats the sparse operating point on EVERY metric, untuned
+
+| | TE | AOGMu | Det FN | TF | purity | Edge Recall |
+|---|---|---|---|---|---|---|
+| SPARSE `t10ec1/e4_minus0p6` (operating point) | 0.60513 | 2984 | 841 | 0.67020 | 0.78687 | 0.88728 |
+| **DENSE `hzt1/s060_z21`** (transferred weights) | **0.67666** | **2098** | **386** | **0.73183** | **0.82477** | **0.93551** |
+| delta | **+0.0715** | **−886 (−30 %)** | **−455 (−54 %)** | **+0.0616** | **+0.0379** | **+0.0482** |
+
+Same GT, same matcher, same metric set; the dense evals carry
+`allow_gt_scale_mismatch = true` and nothing else differs in the comparison. **Detection
+FN is more than halved** — the 841 that framed the whole campaign is now 386 — and this
+is with weights that were never fitted to this movie. The dense-z adoption is justified
+on tracking, not just on pool metrics.
+
+### Next
+
+1. **SSVM refit on `ss0.6` and `ss0.45`** (flow `hzf_z21`), which is the only thing that
+   can rank those two. Drop `ss0.3`.
+2. The flow winner `hzf_z31` was NOT used by `hzt1`, which ran on `hzf_z21`. The flow
+   control arm puts the z05→z21 effect at **+0.0065 TE**, an order of magnitude below the
+   segmentation effect, so re-running `hzt1` on `z31` is not urgent — but the refit should
+   use `hzf_z31`, and the z window deserves one extension arm.
+
+## Queued — `hzssvm1`, the dense-z SSVM refit (written 2026-11-20, NOT submitted)
+
+Spec `scratch_configs/sweeps/hzssvm1_nc281_hrt_01_train_t10_highz.toml`. 2 segmentations
+x 11 regularizer points = **22 fits**, `stage = "ssvm"`, dry run clean. Submit with
+`sweep_request.py submit` (within the watcher's 30-run / 80-job caps).
+
+**Why.** `hzt1` ranked the dense segmentations with weights transferred from the sparse
+movie, and `cohesion_weight = −6.44` was fit on a 3674-row merge history against these
+arms' 3958 and 8722. Cohesion governs fragment-versus-root selection and a negative
+weight REWARDS fragments, so `ss0.45` was structurally disadvantaged. The refit is the
+only thing that can rank the two. `ss0.3` is dropped.
+
+Arms `s060_r02..r12` and `s045_r02..r12`; the r-numbering matches the sparse grid so
+`r10` is the same `ssvm_reg` (0.000316, the sparse winner). Flow is **`hzf_z31`**, the
+screen winner — deliberately not `hzf_z21`, which `hzt1` used.
+
+### A BLOCKER THIS UNCOVERED: the fit needs the GT on the CANDIDATE grid
+
+`gt_annotation._overlaps_for_candidate` does `gt_seg_t[cand_mask]`, so the GT label
+volume and the fragments must share a grid. The hand GT is (120, 20, 512, 512) and the
+dense fragments are (120, 80, 512, 512) — **the fit raises on the original GT.**
+Evaluation never hits this, because the point matcher works on centroids and
+`evaluate_tracking` passes `segmentation_path=None`; that is why every `hzt1` eval ran
+clean and the problem only appears now.
+
+Fix: `01_train_t10_highz/gt/manual/`, built by
+`logs/nc281_hrt_t10/make_densez_gt_seg.py` — **derived, not an annotation**, with a
+`PROVENANCE.md` saying so. `correct_tracks.zarr` is a verbatim copy; `correct_seg.zarr`
+places annotated slice k on dense slice 4k and leaves the slices between EMPTY.
+`dense[4k] == sparse[k]` was re-verified bit for bit against the raw arrays rather than
+taken from the note, so nothing is moved and nothing is invented. The spec's `gt_tracks`
+still points at the ORIGINAL sparse store.
+
+**A z-REPEAT was tried first and is wrong.** Filling 4k+1..4k+3 invents annotation the
+nucleus does not fill: GT-mask coverage by the dense fragments drops to **0.58**, against
+**0.94–0.98** for the original on the sparse grid. Injection is exact, because
+IoGT = |cand ∩ gt| / |gt| normalizes by the annotated volume.
+
+### A real constraint this measurement exposed, and it is NOT the resampling
+
+Even with exact injection, GT coverage by the dense fragments is **0.616** (identical on
+both arms) against 0.94–0.98 on the sparse movie. The cause is the segmentation, not the
+GT: dense `ss0.6`'s median fragment is **338 voxels against a ~560-voxel nucleus**, so a
+single fragment covers ~60 % of a hand-drawn mask and that is the IoGT ceiling for any
+candidate. **About 5.6 % of GT cells therefore fall below `iogt_threshold = 0.5` and
+will not be matched by the fit**, against ~0 % on the sparse movie.
+
+0.5 is kept so these fits stay comparable to the sparse ones. If that 5.6 % matters the
+knob is `iogt_threshold`, and it must move on BOTH arms or neither. **This also says
+something about the dense segmentation worth remembering: it is tight in extent while
+accurate in position** — which is invisible to the point matcher the campaign ranks on,
+and exactly why `hzt1`'s Detection FN looked so good.
+
+### Cost — the tail sets the budget
+
+On t30 fit time grew **~2.5x per quarter-decade step DOWN** the grid (11.8 → 41 → 155 →
+419 min) and two fits parked inside one loss-augmented ILP for 9–14 h. Expect `r11`/`r12`
+to be the long poles and some not to land; acceptable, since the sparse winner sits
+mid-grid at `r10`. 48 h fit walltime, 4 h eval. **Diagnose a stall by bundle iteration
+count** — a converged fit prints 32–38 `structsvm: ----- iteration N` lines.
+`ablate_curvature = true` throughout; `graph_cache = false` because 11 fits per seg would
+race on one cache key.
+
+## Results — `hzssvm1`: **`ss0.6` CONFIRMED over `ss0.45`, but the refit does NOT beat the transferred weights** (2026-11-23)
+
+All **22 of 22** fits converged (27-80 bundle iterations, no stalls) and all 22 evals
+landed. The feared tail never materialized: fit time grew ~1.5x per quarter-decade step
+down the grid, not t30's ~2.5x, and the slowest arm (`s045_r12`) took **156 min** against
+the 48 h walltime. `s060` is 3.9-22 min end to end. Collected with
+`collect_sweep.py --metric-set overlap`; AOGM is the UNWEIGHTED sum of the six counts.
+
+### The confound is removed and `ss0.6` wins at every matched point
+
+| reg | `s060` TE | `s045` TE | ΔTE | `s060` AOGMu | `s045` AOGMu |
+|---|---|---|---|---|---|
+| r02 | 0.61203 | 0.42145 | **+0.191** | 2335 | 7817 |
+| r04 | 0.65626 | 0.47709 | **+0.179** | 2255 | 6931 |
+| r06 | 0.66911 | 0.53846 | **+0.131** | 2397 | 5668 |
+| r07 | 0.67289 | 0.58472 | **+0.088** | 2571 | 4656 |
+| r09 | 0.67071 | 0.64507 | +0.026 | 2747 | 3625 |
+| r10 | **0.67529** | 0.64849 | +0.027 | 2952 | 3756 |
+| r12 | 0.66519 | 0.64623 | +0.019 | 3643 | 4095 |
+
+**`ss0.6` beats `ss0.45` on TE AND on AOGM at all 11 matched regularizer points**, by
+0.019-0.191 TE. The gap narrows toward weak regularization but never closes or inverts.
+`ss0.45`'s best AOGMu (3625, at r09) is worse than `ss0.6`'s *worst* interior point.
+**The `hzt1` ordering survives its own confound**, so the dense segmentation is settled:
+`sweeps/t10hz1/runs/ss0.6_os1.0`.
+
+The mechanism is the one `hzt1` showed, now with the weights fit in place: on the
+fragmented pool the fit goes maximally conservative rather than learning to reject
+fragments. `s045` carries **28-82 fp_nodes against 1493-2964 fn_nodes** — it buys purity
+(up to 0.9092) by declining to select, which is exactly the trade TE punishes.
+
+### But the refit LOSES to the transferred-weight run, on both metrics
+
+| | TE | AOGMu | fn_nodes | fp_nodes | fn_edges | flow |
+|---|---|---|---|---|---|---|
+| **`hzt1/s060_z21`** (sparse r10 fit + edge shift −0.60, TRANSFERRED) | **0.67666** | **2098** | **386** | 558 | **888** | `hzf_z21` |
+| `hzssvm1/s060_r10` (dense refit, TE max) | 0.67529 | 2952 | 1095 | 158 | 1458 | `hzf_z31` |
+| `hzssvm1/s060_r03` (dense refit, AOGM min) | 0.64682 | 2229 | 441 | 565 | 1010 | `hzf_z31` |
+| `hzssvm1/s060_r07` | 0.67289 | 2571 | 825 | 317 | 1223 | `hzf_z31` |
+
+**No dense refit beats the transferred weights on either metric** — and the refit ran on
+the BETTER flow (`hzf_z31` over `hzf_z21`, worth ~+0.0065 TE in the refit's favor), so the
+flow difference makes the result worse, not better. The AOGM gap is 854 (29 %) at the TE
+maximum; the arm that does approach it on AOGM (`r03`, 2229) pays 0.030 TE.
+
+**The FN classification says exactly what is wrong, and it is not the pool.** Segmentation
+miss is a **constant 67** across every arm — same seg, same candidates, that is the real
+floor. Everything else is selection:
+
+| run | FN total | seg miss | **solver miss** | matcher miss |
+|---|---|---|---|---|
+| `hzt1/s060_z21` (transferred) | 386 | 67 | **28** | 291 |
+| `hzssvm1/s060_r04` | 520 | 67 | 145 | 308 |
+| `hzssvm1/s060_r07` | 825 | 67 | 370 | 388 |
+| `hzssvm1/s060_r10` | 1095 | 67 | **522** | 506 |
+
+The dense refits leave **145-522 candidates unselected that the transferred weights do
+select**, at 28. This is the under-selection signature, and it is the same thing measured
+on Huh7: the transferred vector carries a summed edge constant of **−7.49** (the −0.60
+shift off the sparse per-edge cost mean), so edges are nearly free and marginal nodes come
+along with them, where the dense fits put the summed edge constant at only **−0.69**
+(`s060_r10`, 3 x −0.2306) to **−2.71** (`s060_r07`). **The dense fits price edges 4-11x
+dearer than the adopted sparse operating point.**
+
+Two explanations are live and are not separated by this sweep:
+
+1. **The edge budget.** Directly testable, cheap, tracking-only — the dense analogue of
+   `t10ec1`. On the sparse movie the −0.60 shift moved fn_nodes 999 -> 841 and AOGMu
+   3080 -> 2984, which is a smaller effect than the 1095 -> 386 seen here, so the shift
+   alone probably does not close the whole gap.
+2. **`iogt_threshold` and the derived GT.** GT coverage by the dense fragments is
+   **0.616** against 0.94-0.98 on the sparse movie, so ~5.6 % of GT cells sit below
+   `iogt_threshold = 0.5` and the fit sees them as NEGATIVES — i.e. it is trained to not
+   select cells that are really there. That is a mechanism which produces precisely this
+   error profile, and it is absent from the transferred weights because they were fit on
+   the sparse movie where coverage is ~0.95. Testing it costs refits, not tracking runs,
+   and the knob must move on both arms or neither.
+
+**`matcher miss` is 291 even in the best run** and tracks solver miss loosely. It is the
+5 µm point matcher against a segmentation that is tight in extent, and it is a diagnostic,
+not a lever.
+
+### Next
+
+1. **The edge-constant axis on the dense refit** — base `hzssvm1/runs/s060_r10`, shifts
+   around the sparse knee, as tracking runs with `weights_from`. Cheap and it tests
+   explanation 1 directly. Add `s060_r07`/`s060_r04` as second bases if the axis moves the
+   TE maximum, since those sit at 370/145 solver miss instead of 522.
+2. **An `iogt_threshold` arm**, if 1 does not close the gap: one lower threshold on both
+   `s060` and `s045` at r10. Tests explanation 2. Refits, so budget accordingly — `s060`
+   is cheap (15 min at r10).
+3. **The dense operating point is not adopted.** `hzt1/s060_z21` is still the best dense
+   number and is still transferred weights, which is not an operating point. Deciding
+   between "adopt the transferred vector" and "adopt a refit" is Jennifer's call and
+   should wait for 1.
+4. Unchanged from 2026-11-20: `t30_highZ` does not exist (three-value edit in
+   `cadence_sampling_figure.py`); one flow extension arm (z41/z51); `01_train_t10` has no
+   hand-tuned control; there is no `01_test_t10`.
+
+## TEST-SET ANNOTATION: the dense-to-sparse seed (2026-11-23)
+
+The optimization is PAUSED (the edge-constant batch is written up under "Results —
+`hzssvm1`" but not submitted). The new workstream is annotating `01_test_t10`, seeded
+with MHAT predictions so Jennifer corrects rather than draws.
+
+**The problem.** The best train result stands on the DENSE-z movie, but 80 planes per
+frame is not hand-correctable; the annotation must happen on the sparse 20-slice grid.
+
+**The decision: run the pipeline dense end to end and downsample the OUTPUT.** Not
+before tracking, for three reasons, the third decisive:
+
+1. `run_tracking.py:285-303` takes the world `scale` off the SEGMENTATION's axes, so a
+   downsampled seg either keeps z = 0.7 (every z distance wrong by 4x) or declares 2.8
+   and trips the seg-vs-raw `axes_mismatch` check.
+2. `create_multihypo_graph.py:299-306` indexes `raw_img[sl]`, `flow_3d[sl]`,
+   `flow_2d[sl]` with the FRAGMENTS' bounding box, so all four must share one grid.
+3. Candidate positions, `area`, the merge-history normalization and the drift costs
+   would be computed on a 20-slice grid again — that IS the sparse configuration
+   (TE 0.605 against the dense 0.677). The dense seg and flow would be paid for and
+   discarded.
+
+The track GRAPH needs no regridding: geff positions are world micrometers and dense
+voxel 4k and sparse voxel k are both at world z = 2.8k.
+
+**`[::4]` SLICING IS NOT USABLE — measured, not assumed.** On `hzt1/s060_z21`
+(14 168 nodes) it drops **314 nodes (2.22 %)**, every one with z extent under 4 dense
+slices (any run of >= 4 consecutive slices contains a multiple of 4). Of those, **76 %
+are within the 5 um match radius of a real GT cell** and **206 are interior nodes** —
+each a silent track break, the worst defect an annotation seed can carry.
+
+**The rule adopted instead** (`logs/nc281_hrt_t10/downsample_pred_seg_z.py`, the mirror
+of `make_densez_gt_seg.py`): fold each group of 4 dense planes into one output plane, so
+no node is lost for want of a sampled plane; within a group paint the LARGEST label
+first so the smallest wins contested pixels (stacked nuclei, 314 -> 60); then a
+guarantee pass returns each still-swallowed label the pixel where it spans the most of
+the group's planes (60 -> **0**, at 80 one-voxel seeds, 0.56 %). Jennifer chose the
+forced seeds over honest gaps — a one-voxel blob is clickable, a missing node is
+invisible.
+
+**It also matches the hand-annotation style, which slicing does not:**
+
+| | z extent (of 20) | volume |
+|---|---|---|
+| hand GT `01_train_t10` | median 4 | median 142 vox |
+| projection | median 3 | median 123 vox |
+| plain `[::4]` | 966 nodes 1 slice thick | median 89 vox |
+
+**Centroids are recomputed from the projected regions** (Jennifer, for consistency with
+the train annotations). Verified on the train run: 0 nodes dropped, labels and graph
+nodes in exact bijection, centroids reproduce an independent recompute to 0.0e+00, and
+GT proximity recall at 5 um falls only **0.9932 -> 0.9917** (21 of 13 996) — the z
+quantization costs essentially nothing against that radius. Centroid shift median
+1.110 um, max 3.073 um. Output at `<run>/downsampled_z4/` with a `PROVENANCE.md`; the
+source run is untouched. **`area`, `intensity`, `cohesion`, `adhesion`, `flow` and
+`num_leaves` are copied verbatim and still describe the DENSE region** — do not quote
+them off a seed store.
+
+**`01_test_t10 == 01_test_t10_highz[::4]`, verified bit for bit**, so the sparse movie
+she annotates against is exactly the dense movie's planes 0, 4, 8, ... The same holds
+for train, re-checked at the same time.
+
+### SUBMITTED by Jennifer from a login node, 2026-11-23
+
+`scratch_configs/segmentation/NC281-high-resT/01_test_t10_highz_seg.toml` +
+`submit_01_test_t10_highz_seg.sh`. Segmentation parameters are the adopted train
+values copied VERBATIM (diffed: only `raw_path`, `output_dir`, `exp_uid` differ);
+`exp_uid = "otsu_ss0.6_os1.0"`. `local`, 8 slots, 8:00 — the identical-shape train run
+peaked at 58 GB in 1704 s. No `-gpu` (otsu), no `module load gurobi` (no ILP).
+
+**NOT a seg sweep**: `launch_seg_sweep.py` requires an `[eval]` GT for detectability and
+the test set has none by construction. One run, one bsub.
+
+`01_test_t10_highz/` does not exist yet; `bind_raw` writes `raw.toml` on the first run.
+
+### Still to write for this workstream
+
+1. ~~The test flow config~~ — WRITTEN 2026-11-23, `hzf_z31` chosen on tracking by
+   `hzt2`: `scratch_configs/opticalflow/NC281-high-resT/01_test_t10_highz/hzf_z31.toml`
+   + `scratch_configs/submit_hzflow_nc281_hrt_01_test_t10_highz.sh`. `-n 2` on
+   `gpu_a100`, 6:00 (train ran 5616 s at 3864 MB peak). Waiting for Jennifer to submit;
+   it does NOT depend on the segmentation, only on `raw.toml` existing.
+2. The test **tracking** config. Open question carried from the optimization: which
+   weights seed it. `hzt2/s060_z31`'s transferred vector is the best dense result but
+   the edge-constant batch could move it, so seeding now accepts a slightly worse seed.
+
+## Results — `hzt2`: **the flow screen winner DOES win on tracking, and it is a new dense best** (2026-11-23)
+
+Request `hzt2_20261123-165738`, 2 runs + 2 evals, spec
+`scratch_configs/sweeps/hzt2_nc281_hrt_01_train_t10_highz.toml`. Submitted through the
+watcher; dry run clean (`module load gurobi` present, dependent eval gated).
+
+**Why it exists.** The test flow config must copy one of two things, and the two rules
+disagree: "copy the flow that produced the best tracking" says `hzf_z21`, "copy the best
+flow" says `hzf_z31`. The flow screen ranked `z31` first on two independent scorers, but
+**`z21 -> z31` has never been measured on tracking** — the only tracking number on the
+flow axis is +0.0065 TE for `z05 -> z21` on the `ss0.45` seg, a different step on a
+different segmentation. This dataset has burned four cheaper flow proxies that each
+inverted against a new arm, so the proxy does not get the final word.
+
+**The control is exact.** `[base]` reproduces `hzt1/runs/s060_z21/config.toml` verbatim
+(diffed key by key, weights included), and `hzf_z21` vs `hzf_z31` differ in exactly one
+value: `[3d] winsize[0]`, 21 vs 31 — 14.7 um against 21.7 um of z window. The 2D
+section, every other 3D parameter and the segmentation are identical, so any difference
+IS the z window. `track_slots = 8` matches the incumbent rather than the ~2 the job needs
+(552 s, 1.4 GB peak), because Gurobi's thread count can resolve equal-cost ties
+differently.
+
+| arm | flow | purpose |
+|---|---|---|
+| `s060_z31` | `hzf_z31` | the screen winner |
+| `s060_z21_repro` | `hzf_z21` | re-run of the incumbent, to establish the noise floor |
+
+**Decision rule (Jennifer, 2026-11-23):** beats TE 0.67666 / AOGMu 2098 -> the test flow
+copies `hzf_z31`'s parameters; does not -> it copies `hzf_z21`'s. The repro arm is what
+says whether a small difference is real: the solve should be bit-identical to `hzt1`, so
+if `z31` lands within a few 1e-4 of the incumbent the flow axis is flat here.
+
+### Result: `hzf_z31` adopted for the test flow
+
+All 4 jobs DONE in ~14 min.
+
+| run | flow | TE | AOGMu | fn_nod | fp_nod | fn_edg | fp_edg | ns | Det F1 | TF |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `hzt1/s060_z21` (incumbent) | `hzf_z21` | 0.67666 | 2098 | 386 | 558 | 888 | 266 | 0 | 0.9665 | 0.7318 |
+| `hzt2/s060_z21_repro` | `hzf_z21` | 0.67666 | 2098 | 386 | 558 | 888 | 266 | 0 | 0.9665 | 0.7318 |
+| **`hzt2/s060_z31`** | **`hzf_z31`** | **0.67841** | **2077** | 386 | 558 | **877** | **256** | 0 | 0.9665 | **0.7330** |
+
+**The repro is EXACTLY the incumbent** — TE to 6 decimals, AOGM, and all six counts.
+So the solve is deterministic on this dataset and **the noise floor for this comparison
+is literally zero**, which is what licenses reading a +0.00174 TE difference at all.
+
+**`z31` wins: TE +0.00174, AOGMu −21**, plus TF and purity. Small, and ~40x below the
+segmentation effect exactly as the earlier estimate said — but real.
+
+**The LOCATION of the difference is the proof it is not an artifact.** Node counts are
+UNCHANGED to the integer — fn_nodes 386, fp_nodes 558, ns_nodes 0, Detection F1 0.9665 on
+both arms — and the entire delta is edges: **fn_edges −11, fp_edges −10**. Flow enters
+the model only through `drift_dist` on edges, so a better flow should move edges and
+nothing else. It moved 21 edges and zero nodes.
+
+**Decision (per the pre-registered rule): the test flow copies `hzf_z31`'s parameters.**
+`hzt2/runs/s060_z31` is also now the best dense train result, superseding
+`hzt1/runs/s060_z21`, though it is still TRANSFERRED weights and still not an operating
+point — the edge-constant batch is unaffected and remains the next optimization step.
+
+**The bracket is still one-sided.** `z31` is the largest window tested and now wins
+monotonically on both proxy scorers AND on tracking, so the optimum may sit above 31. An
+extension arm (z41/z51) stays a loose end; at +0.0017 TE it is not worth blocking the
+test set for.
+
+## RUNNING — `hzdw1`, drift SLOPE x edge-constant LEVEL on the dense movie (2026-11-23)
+
+Request `hzdw1_20261123-194213`, 10 runs + 10 evals, spec
+`scratch_configs/sweeps/hzdw1_nc281_hrt_01_train_t10_highz.toml`. Dry run clean. Purpose:
+pick tracking parameters to transfer to the held-out `01_test_t10_highz`, whose
+segmentation and flow are now built. Base is `hzt2/runs/s060_z31` (TE 0.67841 / AOGMu
+2077), whose weights came from the SPARSE operating point and have never been tuned on
+the dense graph.
+
+### `drift_weight` is NOT closed here, despite the CLOSED-list entry
+
+That entry is a **t30** conclusion and its argument is narrower than it reads:
+`w * drift_dist + c` is monotone in `drift_dist`, so scaling `w` cannot reorder two
+COMPETING EDGES OUT OF THE SAME NODE. It says nothing about the edge-versus-appear trade,
+which is what the constant governs — and on t30 the measured best (`c6_dw075_curv`,
+0.54779 against r09's 0.5329) WAS a drift-weight change, at k = 0.75 with its cost mean
+held. **`drift_weight` has never been swept on t10 at all**: `t10ft1` covered cohesion /
+adhesion / appear-disappear / edge constant, `t10ec1` the edge constant alone. New
+ground, and live as an interaction.
+
+### Measured on this graph — `logs/nc281_hrt_t10/edge_cost_axes.py` (new tool)
+
+90 255 candidate edges on `s060_z31`:
+
+| attribute | mean | std | weight | cost mean | cost std |
+|---|---|---|---|---|---|
+| `drift_dist` | 6.8052 | 6.0637 | 1.650846 | **11.2343** | **10.0102** |
+| `area_diff` | 0.5994 | 0.4879 | 3.435914 | 2.0594 | 1.6764 |
+| `intensity_diff` | 47.574 | 54.387 | 0.033127 | 1.5760 | 1.8017 |
+
+Summed edge constant −10.8529. **Summed per-edge cost: mean 4.0167, std 10.9276,
+mean/std 0.368, 40.3 % negative.** Drift is **76 % of the cost mean and 92 % of the cost
+std** — it *is* the edge cost here, so a slope axis on drift is the slope axis.
+
+**Two independent readings say edges are expensive at this operating point.** 40.3 % of
+candidates carry negative cost (Huh7 reference: 79 % hand-tuned against 38-44 % for SSVM
+fits — this is the fit-like regime, even though these weights arrived via an edge shift);
+and **`appear_constant` is 2.27x the summed per-edge cost mean**, against 0.94 at sparse
+r10 and 0.82 at r07. `fn_edges = 877` is also the single largest AOGM term in the base.
+Hence a grid that leans cheaper, with one arm checking the dear direction so the sign is
+not assumed.
+
+### The two axes are orthogonal by construction — do not replace this with a raw grid
+
+Scaling `drift_weight` naively moves the edge cost's SPREAD and MEAN together, confounding
+the two questions. The house convention (`t30ft2`'s c5/c6) scales the weight and HOLDS its
+cost mean, isolating slope; level is then `t10ec1`'s parameterization, a shift in units of
+the summed per-edge cost mean:
+
+    drift_constant(k, s) = -7.4905573956 + (1 - k) * 11.2342668 + s * 4.0167113
+
+`area_constant` / `intensity_constant` stay at the fitted −1.6811809528822255 — the three
+edge constants are degenerate, so only one is swept.
+
+| | shift +0.30 | 0.00 | −0.30 | −0.60 |
+|---|---|---|---|---|
+| k = 0.75 (std 7.51) | — | `k075_sp00` | `k075_sm30` | `k075_sm60` |
+| **k = 1.00 (std 10.01)** | `k100_sp30` | **`k100_sp00` = CONTROL** | `k100_sm30` | `k100_sm60` |
+| k = 1.50 (std 15.02) | — | `k150_sp00` | `k150_sm30` | `k150_sm60` |
+
+**The centre cell is the control**: `k100_sp00` reproduces `s060_z31` exactly, and `hzt2`
+proved the solve is deterministic here (its repro matched to 6 decimals on every count).
+If `k100_sp00` does not land on TE 0.67841 / AOGMu 2077, nothing else in the grid is
+readable.
+
+Read on TE then unweighted AOGM; watch fn_edges / fp_edges down the shift axis and
+fn_nodes / fp_nodes across k. ~9 min and 1.4 GB per run.
+
+## Test-set chain status (2026-11-23)
+
+| stage | state |
+|---|---|
+| segmentation `otsu_ss0.6_os1.0` | **DONE**, `completed = true` |
+| flow `hzf_z31` | RUNNING (submitted by Jennifer) |
+| tracking | parameters pending `hzdw1` |
+| downsample to sparse grid | tool written and validated on train |
+
+**The test segmentation differs from train in a way that matters for the transfer.** Same
+parameters, same raw mean intensity (799.6 vs 799.5), but:
+
+| | train `ss0.6` | test `ss0.6` |
+|---|---|---|
+| fragments / frame | 124.8 (103-144) | **161.5 (86-224)** |
+| foreground vox / frame | 41 824 | **49 277 (+18 %)** |
+| vox per fragment | 335 | 305 (−9 %) |
+| merge-history rows | 3 958 | **5 591 (+41 %)** |
+
+The field is genuinely denser (+18 % foreground at identical exposure) with marginally
+finer splitting. Normal held-out variation — but **merge costs are normalized over the
+stored merge history, and test carries 41 % more rows, so `cohesion_weight` will not mean
+quite the same thing there.** This is the same normalization confound `hzssvm1` existed to
+remove for the segmentation comparison; it is unavoidable on a set with no GT to refit
+against, and must be stated wherever the test numbers are quoted.
+
+## Results — `hzdw1` + `hzdw2`: the edge constant is the lever, and the PREDICTION WAS WRONG (2026-11-23)
+
+15 arms, all DONE. `hzdw1`'s centre cell `k100_sp00` reproduced `s060_z31` exactly
+(TE 0.67841 / AOGMu 2077), so both grids are readable.
+
+### Dearer edges win, not cheaper
+
+Every pre-registered reading pointed the wrong way: 40.3 % of candidates carried negative
+cost (the SSVM-fit regime, against 79 % for Huh7 hand-tuning), `appear_constant` was 2.27x
+the per-edge cost mean, and `fn_edges = 877` was the largest AOGM term. **The binding
+constraint was over-selection of false-positive NODES, not under-linking.**
+
+The k = 1.00 row, every axis monotone except TE's one dip at the inherited control:
+
+| shift | DRAWS (fn_nod) | DELETES (fp_nod) | TE | AOGMu | AOGM_ctc |
+|---|---|---|---|---|---|
+| −0.60 | 365 | 619 | 0.68364 | 2159 | 5894.5 |
+| −0.30 | 379 | 577 | 0.68335 | 2104 | 5957.5 |
+| 0.00 (control) | 386 | 558 | 0.67841 | 2077 | 5989.5 |
+| +0.30 | 393 | 525 | 0.68734 | 2041 | 6015.0 |
+| +0.60 | 405 | 490 | 0.69359 | 1995 | 6071.0 |
+| **+0.90** | 426 | 448 | **0.69911** | **1969** | 6235.0 |
+
+**`k100_sp90` is the best measured dense result: TE 0.69911 / AOGMu 1969**, +0.021 TE and
+−108 AOGM over `s060_z31`. The slope axis is secondary and has an interior optimum:
+k = 1.50 is clearly bad (TE 0.67289 at shift 0), k = 0.75 and 1.00 are close, k = 0.50
+only competitive at a dear constant.
+
+**THE AXIS IS STILL NOT BRACKETED.** +0.90 is the most positive shift tested and TE and
+AOGM were both still improving. `k100_sp90` is adopted for the test transfer, and the
+extension is sweep `hzdw3` (submitted 2026-11-23) — if it finds a better point on TE+AOGM,
+the test config is superseded.
+
+### `collect_sweep`'s convergence check is unreliable on a mean-compensated spec
+
+On `hzdw1` it printed "`drift_constant` interior -> bracketed" for a winner that was the
+most positive shift tested. It compares raw `drift_constant` across the whole run set, but
+a mean-compensated spec entangles both axes in that one number: at k = 0.75 the constant
+is −4.68, numerically above k = 1.00's +0.30 shift (−6.29). **Read the at-edge warning per
+row, by hand, on any spec that compensates a constant against a weight.**
+
+### The annotation-effort reading, which is NOT the house metric
+
+For seeding a hand annotation the question is operations, not fidelity. Two corrections
+were needed to get the count right:
+
+1. **`fn_analysis`'s "matcher miss" does NOT mean a spare object is available.** It is a
+   pure nearest-neighbour distance test (`fn_analysis.py:984`) that never checks whether
+   the nearby object is already another GT node's match. traccuracy's `PointMatcher` is
+   strictly one-to-one (Hungarian + distance cap), so **a spare object within the
+   threshold of an unmatched GT node is impossible by optimality** — pairing them would
+   strictly improve the assignment. Measured: **SPARE = 0 in every arm.**
+2. Of the contested cases, **90.4 % are genuine fusions** (the claiming object's mask
+   covers the unmatched GT centroid) and 9.6 % are background. **napari has no cut
+   operation** (Jennifer), so a fusion is redrawn like anything else.
+
+So **DRAWS = `fn_nodes`, with no discount**, and DELETES = `fp_nodes`.
+
+**The unweighted AOGM is the wrong proxy for this purpose**: it weights a FN node and a FP
+node equally at 1, while in napari a FN node is a multi-slice 3D paint and a FP node is one
+click. The CTC weighting (FN 10, FP 1) encodes almost exactly that premium — and the two
+rank these 15 arms **almost exactly inversely** (`AOGM_ctc` best: `k150_sm30` 5893.0;
+`AOGMu` best: `k100_sp90` 1969, which is 13th of 15 on `AOGM_ctc`). The exchange rate along
+the row is only **2.0-4.7 deletes per extra draw**, so the minimum-effort arm depends on
+the draw:delete time ratio R: R ≤ 2 -> `k050_sp30`, R = 3 -> `k100_sp30`, R >= 5 ->
+`k100_sm60`.
+
+**Jennifer chose `k100_sp90` (2026-11-23) — best TE and best unweighted AOGM**, accepting
+426 draws against `k100_sm60`'s 365 (+61) for 171 fewer deletes, +0.0155 TE and −190 AOGMu.
+Tools: `logs/nc281_hrt_t10/edge_cost_axes.py` (new); the effort/contested analyses are
+scratchpad one-offs, recipe recorded above.
+
+## Test-set chain: tracking config written, waiting on flow (2026-11-23)
+
+| stage | state |
+|---|---|
+| seg `otsu_ss0.6_os1.0` | **DONE** |
+| flow `hzf_z31` | 2D **DONE**, 3D running (~16:04 ETA; 2D took 57 min on 2 slots against train's 58.5 on 12, so `-n 2` cost nothing) |
+| tracking `t10hz_test_sp90` | config + submit script written, **waiting for Jennifer** |
+| downsample to sparse grid | tool written and validated on train |
+
+Config `scratch_configs/tracking/NC281-high-resT/01_test_t10_highz/t10hz_test_sp90.toml`,
+submit `scratch_configs/submit_hztrack_nc281_hrt_01_test_t10_highz.sh`. Diffed against
+`hzdw2/runs/k100_sp90`: **no unexpected parameter differences** (only raw_path, output_dir,
+seg_result, exp_uid, weights_from). Filed in the train config tree per
+`scratch_configs/tracking/NC281-high-resT/README_test_datasets.md` — every value was chosen
+on train, so it carries no test-derived information. **Do not tune it against test data**;
+the moment one is, it moves under `<D>/logs/QUARANTINE/`.
+
+No eval job: the dataset has no GT, which is why it is being annotated. That is also why it
+is a plain bsub and not a watcher sweep (the watcher submits a dependent eval per run). The
+script's preflight refuses while any input is `completed = false`, which is what it is doing
+now against the running 3D flow.
+
+## RUNNING — `hzdw3`, find the FAR SIDE of the edge-constant axis (2026-11-23)
+
+Request `hzdw3_20261123-204628`, 6 runs + 6 evals, spec
+`scratch_configs/sweeps/hzdw3_nc281_hrt_01_train_t10_highz.toml`. Dry run clean.
+
+`hzdw1`+`hzdw2` walked the constant from −0.60 to +0.90 with TE and AOGM still improving
+at the top, so the axis was adopted unbracketed. This closes it.
+
+**Why it had not turned over, and why the arms are spaced wide instead of crawling by
+0.30.** The summed per-edge cost mean is `4.0167 * (1 + s)` and a track BREAK costs
+`appear + disappear = 17.55`. At s = +0.90 the mean edge costs 7.63 — only **0.43 of a
+break** — so extending a track is still a bargain and the solver has no reason to stop.
+Parity arrives near **s ≈ 3.37**:
+
+| shift | cost mean | vs a break |
+|---|---|---|
+| +0.90 (adopted) | 7.63 | 0.43 |
+| +1.20 | 8.84 | 0.50 |
+| +1.60 | 10.44 | 0.60 |
+| +2.00 | 12.05 | 0.69 |
+| +2.50 | 14.06 | 0.80 |
+| +3.00 | 16.07 | 0.92 |
+| +3.60 | 18.48 | **1.05** |
+
+k is held at 1.00 throughout: `hzdw1` found the slope axis secondary with an interior
+optimum (1.50 clearly bad, 0.75 and 1.00 close), so the interaction waits until the level
+axis is closed.
+
+**If TE is still climbing at +3.60, the edge constant is not the lever and appear/disappear
+is** — that is the pre-registered failure criterion for this batch. Watch `fn_edges`, which
+has been FALLING (877 → 864 up to +0.90): the turnover will appear there first, as the
+solver starts breaking tracks rather than paying for them. DRAWS (`fn_nodes`) is expected to
+keep climbing either way; record it with any new winner.
+
+## Results — `hzdw3`: THE EDGE-CONSTANT AXIS IS CLOSED (2026-11-23)
+
+6 arms, all DONE. The turnover is found and the axis is bracketed on both metrics.
+
+| shift | TE | AOGMu | DRAWS (fn_nod) | DELETES (fp_nod) | **fn_edges** |
+|---|---|---|---|---|---|
+| 0.00 (control) | 0.67841 | 2077 | 386 | 558 | 877 |
+| +0.90 (was adopted) | 0.69911 | 1969 | 426 | 448 | 864 |
+| **+1.20** | 0.70557 | **1920** | 446 | 398 | **856** |
+| +1.60 | 0.70811 | 1948 | 505 | 330 | 893 |
+| +2.00 | **0.70819** | 1996 | 585 | 233 | 958 |
+| +2.50 | 0.69424 | 2377 | 818 | 161 | 1179 |
+| +3.00 | 0.64093 | 3635 | 1439 | 59 | 1862 |
+| +3.60 | 0.54107 | 7787 | 3457 | 20 | 3958 |
+
+**The collapse lands where the arithmetic predicted.** Parity between the mean edge and a
+track break (`appear + disappear` = 17.55) was predicted at s ≈ 3.37; +3.00 and +3.60 fall
+apart (DRAWS 1439 then 3457, TE 0.641 then 0.541). The appear/disappear budget really is
+what bounds this axis.
+
+**`fn_edges` called the turnover first, as pre-registered** — minimum at +1.20 (856),
+rising from +1.60 onward, ahead of both the TE and AOGM turnovers. Use it as the early
+warning on any future edge-budget axis.
+
+- **AOGM minimum: +1.20 (1920)**, interior and bracketed (1969 / 1920 / 1948).
+- **TE maximum: +2.00 (0.70819)** — but +1.60 is 0.70811, a difference of **0.00008**, so
+  TE has a plateau at +1.60-2.00, not a peak. **`k100_sp200` is dismissible**: it buys that
+  0.00008 for 48 AOGM and 80 extra draws.
+- **`k100_sp90` is SUPERSEDED**, beaten on TE and AOGM by both +1.20 and +1.60.
+
+**ADOPTED for the test transfer: `hzdw3/runs/k100_sp120`** (`drift_constant`
+−2.6705038356, `drift_weight` unchanged at 1.6508457424951923). Against `k100_sp90` it is
++0.0065 TE and −49 AOGM for **+20 draws**; against `k100_sp160` it gives up 0.0025 TE to
+save 59 draws and 28 AOGM. Chosen on AOGM, which Jennifer preferred for the seeding task,
+and it happens to win the draw count among the good arms too.
+
+Still open, and marginal: the k interaction was only measured at shift 0 (k = 0.75 ≈ 1.00
+there, 1.50 clearly bad). It has not been retested at the new +1.20 level. One or two arms
+would close it, but the slope axis moved TE by ~0.01 against the level axis's ~0.03.
+
+### Test transfer updated
+
+`scratch_configs/tracking/NC281-high-resT/01_test_t10_highz/t10hz_test_sp120.toml`
+(the `_sp90` config is deleted) + the same submit script, `uid = t10hz_test_sp120`.
+Diffed against `hzdw3/runs/k100_sp120`: no unexpected parameter differences.
+
+## BASELINE ADOPTED: `hzdw3/runs/k100_sp200` (Jennifer, 2026-11-23)
+
+**The tracking baseline for `01_train_t10_highz` — the number all future work on this
+dataset is compared against.** This dataset ranks **TE first, then AOGM**, and `k100_sp200`
+is the best TE of the 21 arms in `hzdw1`+`hzdw2`+`hzdw3`.
+
+**TE 0.70819 / AOGMu 1996 / TF 0.74871 / purity 0.8766 / Node Recall 0.9582 /
+Edge Recall 0.93042 / Detection F1 0.97041.**
+Counts: fn_nodes 585, fp_nodes 233, fn_edges 958, fp_edges 220, ns_nodes 0, ws_edges 0.
+(CTC-weighted AOGM 7740.0, recorded only because the seeding analysis used it.)
+
+**The full chain:** raw `01_train_t10_highz.zarr` (120, 80, 512, 512) at z = 0.7 µm ->
+seg `sweeps/t10hz1/runs/ss0.6_os1.0` (otsu, spot_sigma 0.6, outline_sigma 1.0) ->
+flow `hzf_z31` (`[3d] winsize [31, 25, 25]`) -> tracking with the sparse SSVM vector from
+`t10ec1/runs/e4_minus0p6` and `drift_weight = 1.6508457424951923`,
+`drift_constant = 0.5428652044` (edge-constant shift +2.00 x the summed per-edge cost mean
+4.0167 measured on this graph; `area_constant` and `intensity_constant` left at the fitted
+−1.6811809528822255).
+
+### What it supersedes
+
+| reference | TE | AOGMu | status |
+|---|---|---|---|
+| `t10ec1/runs/e4_minus0p6` (SPARSE operating point) | 0.60513 | 2984 | superseded — different movie sampling |
+| `hzt1/runs/s060_z21` (first dense result, flow z21) | 0.67666 | 2098 | superseded |
+| `hzt2/runs/s060_z31` (flow z31, untuned weights) | 0.67841 | 2077 | superseded |
+| **`hzdw3/runs/k100_sp200`** | **0.70819** | **1996** | **BASELINE** |
+
+Against the sparse operating point that framed the campaign: **+0.1031 TE and −33 % AOGM**,
+from dense z sampling (+0.0715), the flow z window (+0.0017) and the edge constant (+0.0298).
+
+### Three caveats that travel with this number
+
+1. **The weights are still TRANSFERRED, not fitted here.** Everything except
+   `drift_weight`/`drift_constant` comes from the sparse SSVM fit `t10ec1/runs/e4_minus0p6`.
+   The dense refit `hzssvm1` lost to the transferred vector on both metrics, so this is the
+   best available, but it is **not an SSVM-fitted operating point** and should not be
+   described as one.
+2. **TE's peak is a plateau, not a point.** `k100_sp160` scores 0.70811 — **0.00008** below
+   — with better AOGM (1948 vs 1996) and 80 fewer fn_nodes. Nothing in a future comparison
+   should read significance into a gap of that size; treat +1.60 and +2.00 as the same
+   operating region and prefer whichever suits the purpose. The solve is deterministic
+   here (proved by `hzt2`'s bit-identical repro), so the 0.00008 is exact, not noise —
+   it is simply meaningless.
+3. **`k100_sp200` carries the HIGHEST fn_nodes of the good arms** (585 against 446 at
+   +1.20 and 386 at the control). TE rewards long correct tracks and is relatively
+   insensitive to losing isolated detections, so a TE-selected point can be detection-poor.
+   Quote Detection F1 (0.97041) or fn_nodes beside it whenever detection matters.
+
+### Still open on this axis (marginal)
+
+The k (slope) interaction was only measured at shift 0, where k = 0.75 ≈ 1.00 and 1.50 was
+clearly bad. It has not been retested at +1.20-2.00. One or two arms would close it, but
+the slope axis moved TE by ~0.01 against the level axis's ~0.03.
+
+## Test annotation seed BUILT (2026-11-23)
+
+The chain is complete. `01_test_t10_highz` now holds the full dense pipeline and the
+annotation seed is on the sparse grid.
+
+| stage | run | cost |
+|---|---|---|
+| seg | `otsu_ss0.6_os1.0` | 58 GB peak, 1704 s (8 slots, `local`) |
+| flow | `hzf_z31` (2D+3D, one job) | 3229 MB peak, 5624 s (`-n 2`, `gpu_a100`) |
+| tracking | `t10hz_test_sp120` | 1856 MB peak, **359 s** (8 slots, `local`) |
+| downsample | `t10hz_test_sp120/downsampled_z4/` | 63 s, local |
+
+**`-n 2` for flow was right**: 5624 s against the train run's 5616 s at `-n 12`. The 2D
+stage is not meaningfully CPU-parallel and the 3D stage is GPU-bound, so 12 slots bought
+nothing. Use `-n 2` for any future flow on this movie family.
+
+### The seed
+
+`<D>/tracking/t10hz_test_sp120/downsampled_z4/` — `pred_seg.zarr` (120, 20, 512, 512) at
+z = 2.8 µm, `pred_tracks.zarr`, `PROVENANCE.md`. **17 252 nodes, 16 685 edges, 0 dropped**,
+65 forced one-voxel seeds (0.38 %, against 0.56 % on train), centroid shift median 1.129 µm
+/ max 3.188 µm (the z-quantization floor; the sparse slice pitch is 2.8 µm).
+
+Verified independently of the script's own report:
+
+- topology copied **verbatim** — node and edge sets identical to the source run
+- labels and graph nodes in **exact bijection**: 17 252 each, none missing either way
+- recomputed centroids reproduce an independent pass over the written store to
+  **0.0e+00 µm**, and the z/y/x scalars agree with `centroid` exactly
+- output shape, spatial scale and frame count all match `01_test_t10.zarr`, so it
+  overlays the sparse raw being annotated
+
+**No GT-proximity check is possible here** — that is the one train check that cannot be
+repeated on test (0.9932 → 0.9917 there), and the reason this dataset is being annotated at
+all. Every internal consistency check still applies and passed.
+
+**The seed has 17 252 nodes against train's 14 168** (+21.8 %), consistent with the
+segmentation's +18 % foreground: the test field is denser, so expect proportionally more
+correction work than the train effort figures suggest.
+
+Reminder carried from the tool's docstring: `area`, `intensity`, `cohesion`, `adhesion`,
+`flow` and `num_leaves` on the seed graph are copied verbatim and **still describe the
+DENSE region**. Only `centroid` (and its z/y/x scalars) was recomputed. Do not quote the
+others off this store.
+
+## PER-CHANNEL test annotation seeds — chain set up, SEG+FLOW waiting on Jennifer (2026-11-23)
+
+The merged seed above cannot be corrected into two single-channel annotations, and the
+nuclei are labeled in two colors precisely so the annotation can be done one color at a
+time. So the whole dense-z chain is re-run once per channel, on two new datasets:
+
+| | `01_test_t10_green_highz` | `01_test_t10_red_highz` |
+|---|---|---|
+| raw | `data/NC281-high-resT/01_test_t10_green_highz.zarr` | `..._red_highz.zarr` |
+| shape | (120, 1, 80, 512, 512) uint16, z = 0.7 µm | same |
+| seg | `otsu_ss0.6_os1.0` | same |
+| flow | `hzf_z31` (2D+3D, one job) | same |
+| tracking | `t10hz_test_sp120` | same |
+
+**Every parameter is the merged test chain copied verbatim** — the three config bodies
+diff clean against
+`scratch_configs/{segmentation,opticalflow,tracking}/NC281-high-resT/01_test_t10_highz*`
+on everything but `raw_path` / `output_dir`. Nothing was selected against these datasets.
+
+**Both raws verified before anything was submitted**: `dense[:, 0, ::4] == sparse[:, 0]`
+bit for bit over all 120 frames, on **both** channels, against `01_test_t10_green.zarr`
+and `01_test_t10_red.zarr`. So each dense movie's planes 0, 4, 8 ... are exactly the
+sparse movie its seed will be annotated on, the same relation that was checked for the
+merged pair.
+
+### Two caveats that travel with these two seeds
+
+1. **The weights come from the MERGED train movie.** There is no per-channel dense-z
+   train set, and selecting on these datasets is not an option — they are the held-out
+   set being annotated. Direction of the transfer error is unknown but bounded by the
+   same argument as the merged test transfer.
+2. **Merge-history length moves again.** Merge costs are normalized over the stored
+   history, so `cohesion_weight = -6.44` means something slightly different on each
+   movie. The merged test seg carried 5591 rows against train's 3958 (+41 %); a single
+   channel holds fewer nuclei than the merge of both, so each per-channel history should
+   be SHORTER than the merged test one and closer to train's. Record the actual row
+   counts when the segmentations land — they are the cheapest available check on how far
+   this transfer is being stretched.
+
+A third point is worth stating because it cuts the other way: `spot_sigma` trades against
+nuclei sharing one fragment, and splitting the colors removes exactly the pairs that
+differ in color. Per-channel sparsity should only help the segmentation, so the merged
+`ss0.6` is if anything conservative here.
+
+### Handover state
+
+- **Jennifer runs** `scratch_configs/submit_hzsegflow_nc281_hrt_01_test_t10_channels.sh`
+  from a login/submit host: 4 jobs, seg (`-n 8`, `local`, 8:00) and flow (`-n 2`,
+  `gpu_a100`, 6:00) per channel, each flow gated on its own channel's seg with
+  `ended()` — they do not share data, the gate only stops the two stages racing to write
+  that dataset's `raw.toml`. Dry-run clean against a stubbed `bsub`.
+- **Claude runs** `scratch_configs/run_hztrack_nc281_hrt_01_test_t10_channels.sh` on the
+  interactive node (started 16:57, 6 h deadline): it polls for each channel's three input
+  runs to exist and be `completed`, then tracks and downsamples that channel, one at a
+  time, and is idempotent on re-run. Log
+  `logs/nc281_hrt_t10/test_channels_runner.log`.
+- **Difference from the merged run:** these two solve in the interactive session rather
+  than under `bsub -n 8`. The merged test run matched 8 threads so it would reproduce the
+  train arm it inherited; these are new datasets with nothing to reproduce. **Gurobi
+  takes its thread count from the HOST, not from the LSF allocation** — both runs
+  reported `Thread count was 16 (of 128 available processors)` on a one-slot session, so
+  "single core" (as this entry first said) is wrong: 16 threads timeshare the one core
+  the slot's affinity grants. Nothing is stolen and both solves finished in under 9 s,
+  but the thread count is not 8, not 1, and not under the script's control. Ties can
+  break differently, so **these runs are not bit-comparable with an 8-thread re-run** —
+  it does not make the solution worse.
+- **No eval stage, by design.** Neither dataset has ground truth; generating it is the
+  point.
+
+### Results — both per-channel seeds BUILT (2026-11-23 19:19)
+
+The chain ran clean on both channels. Green tracked 18:40–18:46, red 19:13–19:18; each
+downsample took under a minute.
+
+| | merged (`01_test_t10_highz`) | green | red |
+|---|---|---|---|
+| seg wall / peak | 1704 s / 58 GB (8 slots) | 1060 s / 58029 MB | 2914 s / 58022 MB |
+| **merge-history rows** | 5591 | **2261** | **1298** |
+| flow wall / peak | 5624 s / 3229 MB | 5108 s / 3273 MB | 5099 s / 3246 MB |
+| tracking wall | 359 s (8 slots) | 343 s | 310 s |
+| Gurobi solve | — | 8.76 s, gap 0.0088 % | 1.88 s, gap 0.0066 % |
+| **seed nodes / edges** | 17 252 / 16 685 | **9064 / 8769** | **8438 / 8222** |
+| forced 1-voxel seeds | 65 (0.38 %) | 55 (0.61 %) | 4 (0.05 %) |
+| centroid shift (µm) | med 1.129 / max 3.188 | med 1.136 / max 3.113 | med 1.119 / max 2.707 |
+| nodes dropped | 0 | 0 | 0 |
+
+Resource notes for the next per-channel run: **segmentation peaks at 58 GB on a single
+channel, exactly as on the merged movie**, so `-n 8` is required and is not slack — the
+peak is set by the whole-movie arrays, not by how many nuclei are in them. Its wall time
+is not: green took 1060 s and red 2914 s against the merged movie's 1704 s, so the
+channels differ by 2.7x on the same input shape. Flow was 5108 / 5099 s at `-n 2`,
+confirming again that the stage does not scale with slots (the merged train run took
+5616 s at `-n 12`).
+
+**The two channels add up.** 9064 + 8438 = 17 502 seed nodes against the merged movie's
+17 252, a 1.4 % excess — about what splitting the colors should produce, since a nucleus
+that the merge fused with a differently colored neighbor becomes two separate objects.
+That agreement is the main evidence that the transferred operating point behaved sanely
+on movies it was not selected on.
+
+**Each seed verified independently of the script's own report:** topology copied verbatim
+(node and edge sets identical to the source run on both channels), labels and graph nodes
+in exact bijection (9064 and 8438, none missing either way), and output shape, spatial
+scale and frame count matching `01_test_t10_green.zarr` / `01_test_t10_red.zarr`
+((120, 20, 512, 512), z = 2.8 µm), so each overlays the sparse raw being annotated. As on
+the merged seed, **no GT-proximity check is possible** — that is the one train check that
+cannot be repeated here, and the reason these sets are being annotated.
+
+**Correction to the prediction logged above.** Merge-history length was predicted to come
+out "shorter than the merged test seg's and probably closer to train's". Shorter: yes,
+both. Closer to train (3958 rows): **no.** Green at 2261 is 1.75x off train where the
+merged test was 1.41x off, and red at 1298 is **3.05x** off — the largest stretch on this
+axis so far, in the opposite direction from the merged test's. So `cohesion_weight`
+= −6.44 is normalized over a history roughly a third the length it was fitted on for red.
+No GT exists to refit against, so nothing can be done about it here; it is recorded as the
+cheapest available measure of how far the transfer is stretched, and red is the arm to
+distrust first if either seed looks poor in napari.
+
+**Red is the cleaner seed on every internal measure** — fewer forced seeds by an order of
+magnitude (4 against 55), smaller centroid shifts, and a merge history under half green's,
+all consistent with the red channel simply being sparser. Expect the green correction pass
+to be the heavier one.
+
+### Seeds to annotate
+
+```
+<D>/tracking/t10hz_test_sp120/downsampled_z4/     for <D> in
+  experiments/NC281-high-resT/01_test_t10_green_highz
+  experiments/NC281-high-resT/01_test_t10_red_highz
+```
+Each holds `pred_seg.zarr` (120, 20, 512, 512) at z = 2.8 µm, `pred_tracks.zarr` and
+`PROVENANCE.md`. Carried from the tool's docstring: `area`, `intensity`, `cohesion`,
+`adhesion`, `flow` and `num_leaves` are copied verbatim and **still describe the DENSE
+region**; only `centroid` (and its z/y/x scalars) was recomputed. Do not quote the others
+off these stores.
+
+**The worktree was edited between the flow and the tracking, and it does not affect these
+runs.** `scripts/04_tracking/run_tracking.py`, `solve_many_weights.py` and
+`tests/test_graph_cache.py` were modified at 17:21–17:22, after the segmentations and
+flows had started (16:57) but before either tracking run (18:40, 19:13) — so the two
+tracking solves imported a `run_tracking.py` that differs from the one behind the merged
+test run. Checked rather than assumed: the diff does two things, and both are inert here.
+It adds the raw movie's path and axes to `input_fingerprint`, which only ever feeds the
+**graph-cache key**, and both configs set `graph_cache = false`. And it lifts the existing
+seg-vs-raw axes check into `check_seg_axes_match_raw` so it also runs before a cache hit;
+the check itself is unchanged (`seg_group` is the constant `"fragments"`). Nothing in
+graph construction, cost computation or the solve was touched. Worth knowing the cluster
+worktree is live while jobs read it.
+
+## TEST ANNOTATION COMPLETE — `01_test_t10` GT finalized (2026-12-03)
+
+The held-out annotation is finished. `01_test_t10/gt/manual/` is the ground truth: a hand
+annotation with no other copy, covered by the no-delete rule in `CLAUDE.md`.
+
+### Timeline
+
+| | finished | intermediate saves retained |
+|---|---|---|
+| green (`01_test_t10_green/gt/manual`) | 11-30 14:19 | `correct_tracks_{123,2848,3506,4520,6409}.zarr` (11-24 to 11-25) |
+| red (`01_test_t10_red/gt/manual`) | 12-02 13:27 | `correct_tracks_{3001,5050,8034}.zarr` (11-30 to 12-01) |
+| combined + curated (`01_test_t10/gt/manual`) | 12-03 13:57 | `uncurated/` holds the pre-curation combine |
+
+**Do not delete any of those numbered stores** — they are `correct_tracks.zarr` files and
+the rule covers them.
+
+### Correction against the seeds
+
+| | seed nodes / edges | final GT nodes / edges | net |
+|---|---|---|---|
+| green | 9064 / 8769 | 8997 / 8814 | **-67 nodes** (-0.7 %), +45 edges |
+| red | 8438 / 8222 | 8699 / 8544 | **+261 nodes** (+3.1 %), +322 edges |
+
+Red was predicted to be the cleaner seed and green the heavier correction pass (4 forced
+one-voxel seeds against 55, a merge history under half green's). **Elapsed time followed
+that prediction and the node counts did not**: green spanned 11-24 to 11-30 with 5
+intermediate saves, red 11-30 to 12-02 with 3, while green ended 67 nodes *below* its seed
+and red 261 *above*, so red took the most additions. Neither elapsed time nor net node
+count is a measurement of effort; they are recorded because they are the only evidence
+available on how a seed's internal measures map to correction work, and they disagree.
+
+### The combine (`uncurated/combine_summary.json`)
+
+Intensity fit green 1.00036 / red 0.22282, offset -177.86, residual std 0.787 (backgrounds
+798 / 799). **Every annotated node mapped at its own centroid** — `center` 8997 / 8699,
+`miss` 0, `neighborhood` 0 — with 3 green and 1 red labels whose id differed from the
+label. 4 red nodes had no mask in the combined volume (t 70, 71, 79, 91).
+
+`nodes_out` 17 696 = 8997 + 8699 and `edges_out` 17 358 = 8814 + 8544 **exactly**, so the
+combine added and dropped nothing.
+
+Contested voxels 30 997 over 2806 collision nodes, 1180 context nodes, **165 review pairs,
+all 165 marked done** in `collisions/collision_review_done.csv`. Reasons: 136 plain
+`large overlap`, 21 recording how much of one channel's mask was kept (16-50 %, one of
+which also split red), 4 outright splits (3 green, 1 red), and 4 where red lost its whole
+mask.
+
+### The curation pass (`FINALIZED_FROM.json`)
+
+10 nodes deleted, 5 of them redrawn as new ids 17697-17701, each inheriting `channel` and
+`source_node_id` from the node it replaces. Positions are mask world centroids and the
+finalize moved none of them (max change **8.5e-14 um**).
+
+**The arithmetic reconciles exactly, checked independently of the script's own report:**
+17 696 - 10 + 5 = **17 691** nodes and 17 358 - 5 = **17 353** edges, matching the written
+store. By channel, green 3 deleted / 3 redrawn -> net 0 -> 8997 and red 7 deleted / 2
+redrawn -> net -5 -> 8694; the store's `channel` prop reads 8997 / 8694.
+
+### The GT, against train
+
+| | `01_train_t10` | `01_test_t10` |
+|---|---|---|
+| nodes / edges | 13 996 / 13 769 | **17 691 / 17 353** (+26.4 %) |
+| frames | 120 (0-119) | 120 (0-119) |
+| tracks | 227 | **338** (+48.9 %) |
+| nodes / frame | 116.6 | **147.4** |
+| nodes / track | 61.7 | **52.3** |
+| divisions / merges | 0 / 0 | **0 / 0** |
+| channel split | green 7232 / red 6764 | green 8997 / red 8694 |
+
+**Zero divisions**, as on train — Division F1 stays undefined on this dataset and
+`divisions = false` remains right.
+
+**The test field is denser AND its tracks are shorter**, which the seed already implied
+from +18 % foreground and +21.8 % seed nodes. TE is an edge-duration fraction, so a lower
+test TE is partly the dataset and not the transfer; any train-vs-test sentence has to say
+so.
+
+### What has NOT been done
+
+Nothing has been evaluated. No eval config exists for any test dataset and no
+`evaluation/` directory exists under `01_test_t10_highz`, `01_test_t10_green_highz` or
+`01_test_t10_red_highz`. The three items under "Before the first test number" in the
+HANDOFF block are open, and **the operating point that was RUN on test (`sp120`) is not
+the one ADOPTED on train (`sp200`)**.

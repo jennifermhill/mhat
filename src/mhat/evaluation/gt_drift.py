@@ -15,6 +15,7 @@ from numpy import linalg
 
 from mhat.evaluation._report import Report
 from mhat.opticalflow.utils import open_flow_raw
+from mhat.utils import get_axes_metadata
 
 
 def _open_flow(flow_dir):
@@ -54,6 +55,32 @@ def flow_variants(flow_dirs):
             "used_by_run": True,
         }
     ]
+
+
+def _flow_grid_scale(variants, names):
+    """Voxel size of the flow grid, or None when no flow records its axes.
+
+    This, not the GT's declared scale, is what a world-unit GT position must be
+    divided by to index the flow: the grid is the frame of reference being
+    sampled. The two usually agree, but a GT may declare a scale its positions
+    are not in -- ``primary_nk_cells/01_cells`` declares 1.0 on every axis while
+    storing micrometers, which is exactly what ``allow_gt_scale_mismatch`` in
+    the eval config exists to permit. Indexing with that declared scale lands on
+    the wrong voxels, and silently: the indices are clipped into range, so the
+    flow rows of the report come back plausible and wrong (on that dataset 935
+    of 1070 GT nodes clipped onto the top z slice, and y/x landed at roughly
+    half position). The same scale converts flow voxels to world units, so a
+    mis-declared GT corrupted the magnitudes too.
+    """
+    for variant in variants:
+        for key in ("flow_3d", "flow_2d"):
+            arr = variant.get(key)
+            if arr is None:
+                continue
+            axes = [a for a in get_axes_metadata(arr) if a.get("type") != "time"]
+            if len(axes) == len(names):
+                return np.array([a["scale"] for a in axes], dtype=float)
+    return None
 
 
 def _flow_frames(variant, t):
@@ -192,7 +219,10 @@ def compare_gt_drift(
     scale = [a.scale if a.scale is not None else 1.0 for a in axes] or [1.0] * (
         len(names) + 1
     )
-    scale_spatial = np.array(scale[-len(names) :], dtype=float)
+    gt_scale = np.array(scale[-len(names) :], dtype=float)
+    variants = flow_variants(flow_dirs)
+    flow_scale = _flow_grid_scale(variants, names)
+    scale_spatial = gt_scale if flow_scale is None else flow_scale
 
     edges = list(gt_graph.edges())
     if not edges:
@@ -222,6 +252,13 @@ def compare_gt_drift(
         f"GT edges: {len(edges)}   spatial axes: {names}   "
         f"scale: {[round(float(s), 4) for s in scale_spatial]}"
     )
+    if flow_scale is not None and not np.allclose(flow_scale, gt_scale):
+        report.line(
+            f"  NOTE: the GT declares scale "
+            f"{[round(float(s), 4) for s in gt_scale]}, which its positions are "
+            "not in. Sampling uses the flow grid's own scale above, so the "
+            "lookup lands on the right voxels."
+        )
 
     # Prefer averaging the flow over each GT segment, which is what
     # nodes_from_segmentation does; fall back to sampling at the centroid.
@@ -244,7 +281,6 @@ def compare_gt_drift(
         )
     )
 
-    variants = flow_variants(flow_dirs)
     if not variants:
         report.line("No optical flow for this run (no flow_result in its config).")
 

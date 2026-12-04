@@ -395,6 +395,120 @@ def read_name_map_and_scale(tracks_path: Path):
     return node_name_map, scale
 
 
+# How far outside the movie a ground-truth position may still lie, in
+# prediction voxels. Annotations do sit slightly outside: primary_nk_cells has a
+# node at z = -0.35 um on a 2 um grid, a sixth of a voxel past the first slice.
+POSITION_SLACK_VOXELS = 3.0
+
+
+def world_field_of_view(pred_data_dir: Path, scale):
+    """(low, high) world bounds of the movie the prediction was made on.
+
+    Measured from ``pred_seg.zarr``, which has the raw's shape, so every object
+    either graph can describe lies inside it. Returns None when the run has no
+    segmentation -- the one case where the extent cannot be had from the run
+    alone.
+    """
+    seg_path = Path(pred_data_dir) / "pred_seg.zarr"
+    if not seg_path.exists():
+        return None
+    spatial_shape = zarr.open(str(seg_path), mode="r").shape[1:]  # drop time
+    spatial_scale = np.asarray(scale[-len(spatial_shape) :], dtype=float)
+    return np.zeros(len(spatial_shape)), (
+        np.asarray(spatial_shape, dtype=float) * spatial_scale
+    )
+
+
+def check_gt_positions_in_view(gt_tracks_path: Path, pred_data_dir: Path, scale):
+    """``check_positions_fit`` against the field of view of one tracking run."""
+    bounds = world_field_of_view(pred_data_dir, scale)
+    if bounds is None:
+        print(
+            f"Note: {pred_data_dir} has no pred_seg.zarr, so the movie's extent "
+            f"is unknown and the ground truth's positions cannot be checked "
+            f"against it."
+        )
+        return
+    check_positions_fit(
+        gt_tracks_path, bounds, scale, f"the prediction in {pred_data_dir}"
+    )
+
+
+def check_positions_fit(gt_tracks_path: Path, bounds, scale, measured):
+    """Raise unless the ground truth's positions can be world units on this movie.
+
+    Positions are matched as stored, so what has to hold is that both graphs are
+    in the same units on the same movie. That is NOT the same claim as "both
+    stores declare the same voxel size", which is what this used to check:
+
+    - Equal scales are not necessary. A ground truth annotated on a 2.8 um z
+      grid and scored against a 0.7 um run of the same sample declares a
+      different scale while its positions are the same world micrometers
+      (NC281-high-resT's ``_highz`` runs). The old check refused that outright,
+      which is why an ``allow_gt_scale_mismatch`` opt-out had to exist.
+    - Equal scales are not sufficient. ``get_axes_metadata`` hands a zarr with
+      no axes metadata unit scale, so a segmentation without axes gives a
+      prediction declaring 1.0 -- against which a ground truth storing voxel
+      indices and declaring 1.0 passes, and is matched in the wrong units.
+
+    What is checked instead is the positions themselves: they must fit inside
+    the movie. A ground truth storing voxel indices overshoots on any axis whose
+    voxel is under one world unit -- every micrometer-per-pixel axis in this
+    repo -- and one belonging to a larger movie overshoots too. The declared
+    scales are reported by the caller either way, so a cross-grid comparison
+    still says so in the log.
+
+    The limitation worth knowing: positions that are uniformly too SMALL fit
+    inside the movie and pass. Voxel indices on a movie whose every axis is
+    coarser than one world unit would be such a case. No dataset here is in that
+    regime (every xy axis is sub-micrometer), and the store-level check --
+    ``logs/gt_scale_fix/audit_gt_scale.py``, which compares each ground truth's
+    declared scale with its dataset's ``raw.toml`` -- covers it from the other
+    side.
+
+    ``bounds`` is (low, high) per spatial axis, in world units, and ``measured``
+    names what they were taken from, for the message. Skipped, with a note, when
+    the ground truth's axes carry no position range (older stores). Never
+    "repaired" by deleting a store: a hand annotation can be the only copy of
+    itself.
+    """
+    axes = [
+        a
+        for a in (geff.GeffMetadata.read(gt_tracks_path).axes or [])
+        if a.type != "time"
+    ]
+    lows = [a.min for a in axes]
+    highs = [a.max for a in axes]
+    if not axes or any(v is None for v in (*lows, *highs)):
+        print(
+            f"Note: {gt_tracks_path} records no position range on its axes, so "
+            f"its positions cannot be checked against the prediction's movie."
+        )
+        return
+    low, high = bounds
+    slack = POSITION_SLACK_VOXELS * np.asarray(scale[-len(low) :], dtype=float)
+    gt_low = np.asarray(lows, dtype=float)
+    gt_high = np.asarray(highs, dtype=float)
+    outside = (gt_low < low - slack) | (gt_high > high + slack)
+    if not outside.any():
+        return
+    rows = "\n".join(
+        f"    {axis.name}: ground truth {lo:.6g}..{hi:.6g}, movie 0..{top:.6g}"
+        f"{'   <-- outside' if bad else ''}"
+        for axis, lo, hi, top, bad in zip(
+            axes, gt_low, gt_high, high, outside, strict=True
+        )
+    )
+    raise ValueError(
+        f"{gt_tracks_path} stores positions that do not fit the movie "
+        f"{measured} was made on:\n{rows}\n"
+        f"Positions are matched as stored, in world units, so a ground truth "
+        f"that does not fit is in other units (voxel indices rather than world) "
+        f"or belongs to another movie. Repair the store in place -- never delete "
+        f"it, it can be the only copy of its annotations."
+    )
+
+
 def evaluate_tracking(
     config,
     gt_tracks_path: Path,
@@ -453,30 +567,18 @@ def evaluate_tracking(
 
     # Node positions are matched as stored, in world units; neither store's
     # scale is applied to them (funtracks' `scale` only affects segmentations,
-    # which are loaded separately here). The prediction's scale is what is
-    # passed along. So a ground truth declaring a different spatial scale than
-    # the prediction was probably converted from a raw movie with other
-    # metadata, and its positions are in other units -- point matching would
-    # compare them with the prediction's without complaint. Stop, unless the
-    # config says the mismatch is known and harmless
-    # (`allow_gt_scale_mismatch = true`): primary_nk_cells/01_cells declares
-    # unit scale but stores its positions in micrometers already. Never repair
-    # by deleting the store -- it can be the only copy of its annotations.
+    # which are loaded separately here), and the prediction's scale is what is
+    # passed along. So what has to hold is that both are in the same units on
+    # the same movie -- checked on the positions, not on the declared scales.
+    check_gt_positions_in_view(gt_tracks_path, pred_data_dir, scale)
     if not np.allclose(gt_own_scale[1:], scale[1:], rtol=1e-6, atol=0.0):
-        msg = (
-            f"{gt_tracks_path} declares spatial scale {gt_own_scale[1:]} but "
-            f"the prediction declares {scale[1:]}. Positions are matched as "
-            f"stored, so if the two are in different units the matching is "
-            f"wrong."
+        print(
+            f"Note: {gt_tracks_path} declares spatial scale {gt_own_scale[1:]} "
+            f"and the prediction declares {scale[1:]}, so this scores a ground "
+            f"truth across grids (e.g. a sparse-z annotation against a dense-z "
+            f"run). Its positions fit this movie, so they are world units in "
+            f"both and the matching is right."
         )
-        if not config.get("allow_gt_scale_mismatch", False):
-            raise ValueError(
-                msg + " If the ground truth's positions are already in the "
-                "prediction's units (e.g. a unit-scale GT in micrometers), set "
-                "`allow_gt_scale_mismatch = true` in the eval config; "
-                "otherwise repair the store in place -- do not delete it."
-            )
-        print(f"Note: {msg} Continuing: allow_gt_scale_mismatch is set.")
 
     # Segmentations are loaded by remap_seg_to_track_ids, not funtracks -- see
     # the note there about funtracks scaling the time index.

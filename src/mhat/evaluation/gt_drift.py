@@ -64,8 +64,8 @@ def _flow_grid_scale(variants, names):
     divided by to index the flow: the grid is the frame of reference being
     sampled. The two usually agree, but a GT may declare a scale its positions
     are not in -- ``primary_nk_cells/01_cells`` declared 1.0 on every axis while
-    storing micrometers (corrected on disk 2026-12-04), which is exactly what
-    ``allow_gt_scale_mismatch`` in the eval config exists to permit. A store's
+    storing micrometers (corrected on disk 2026-12-04), which the old
+    ``allow_gt_scale_mismatch`` eval-config flag existed to permit. A store's
     declaration is not a guarantee, so this still reads the grid it samples
     rather than trusting it. Indexing with the declared scale lands on
     the wrong voxels, and silently: the indices are clipped into range, so the

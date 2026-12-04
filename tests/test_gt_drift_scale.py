@@ -2,8 +2,8 @@
 
 ``compare_gt_drift`` turns each GT world position into a voxel index to look the
 flow up. It used the scale declared by the GT geff, which is wrong whenever the
-GT declares a scale its positions are not in -- the case
-``allow_gt_scale_mismatch = true`` exists to permit, and the one
+GT declares a scale its positions are not in -- the case the
+removed ``allow_gt_scale_mismatch`` flag used to permit, and the one
 ``primary_nk_cells/01_cells`` was in until its metadata was corrected on disk
 (2026-12-04): unit scale declared, micrometers stored.
 

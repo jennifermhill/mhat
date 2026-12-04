@@ -169,9 +169,6 @@ def matching_settings(eval_config):
             eval_config.get("iou_threshold", IOU_DEFAULT_THRESHOLD)
         )
         settings["one_to_one"] = bool(eval_config.get("one_to_one", False))
-    settings["allow_gt_scale_mismatch"] = bool(
-        eval_config.get("allow_gt_scale_mismatch", False)
-    )
     return settings
 
 
@@ -666,6 +663,10 @@ def evaluate(
     """Per-frame, per-GT-node detectability for one segmentation run."""
     import zarr
 
+    from mhat.evaluation.evaluate_tracking import (
+        check_positions_fit,
+        resolve_geff_store,
+    )
     from mhat.utils import get_axes_metadata, spatial_axis_names
 
     fragments = zarr.open(Path(seg_dir) / "data.zarr", "r")["fragments"]
@@ -692,19 +693,22 @@ def evaluate(
             f"Ground truth and segmentation disagree about their spatial axes: "
             f"{pos_names} vs {spatial_axis_names(axes)}."
         )
+    # Same check as the tracking eval (evaluate_tracking.load_tracking_graphs):
+    # the GT's positions must fit inside the movie, not agree with its declared
+    # scale. The movie's extent is the fragments' shape times their scale.
+    check_positions_fit(
+        resolve_geff_store(settings["gt_tracks"]).tracks,
+        (np.zeros(len(scale)), np.asarray(fragments.shape[1:]) * np.asarray(scale)),
+        scale,
+        f"the segmentation in {seg_dir}",
+    )
     if not np.allclose(gt_scale[1:], track_scale[1:], rtol=1e-6, atol=0.0):
-        msg = (
-            f"{settings['gt_tracks']} declares spatial scale {gt_scale[1:]} but "
-            f"the segmentation's nodes would have {track_scale[1:]}. Positions are "
-            f"matched as stored, so if the two are in different units the "
-            f"matching is wrong."
+        print(
+            f"Note: {settings['gt_tracks']} declares spatial scale {gt_scale[1:]} "
+            f"and the segmentation's nodes would have {track_scale[1:]}; its "
+            f"positions fit this movie, so they are world units in both.",
+            flush=True,
         )
-        if not settings.get("allow_gt_scale_mismatch"):
-            raise ValueError(
-                msg + " Set `allow_gt_scale_mismatch = true` in the eval config "
-                "only if the GT positions are already in the segmentation's units."
-            )
-        print(f"Note: {msg} Continuing: allow_gt_scale_mismatch is set.")
 
     merge_path = Path(seg_dir) / "merge_history.csv"
     merge_history = (
